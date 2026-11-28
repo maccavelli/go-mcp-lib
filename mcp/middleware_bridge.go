@@ -60,7 +60,14 @@ func middlewareRequest(method string, source sdk.Request) (Request, error) {
 	case "notifications/cancelled":
 		return ownedMiddlewareRequest[p.CancelledNotificationParams](source)
 	case "notifications/progress":
-		return ownedMiddlewareRequest[p.ProgressNotificationParams](source)
+		view, err := ownedMiddlewareRequest[p.ProgressNotificationParams](source)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateProgress(view.(*RequestContext[p.ProgressNotificationParams]).Params); err != nil {
+			return nil, err
+		}
+		return view, nil
 	case "notifications/message":
 		return ownedMiddlewareRequest[p.LoggingMessageNotificationParams](source)
 	case "notifications/resources/updated":
@@ -200,6 +207,12 @@ func restoreMiddlewareResult(method string, source any, prototype reflect.Type) 
 		if reflect.TypeOf(source) != reflect.TypeOf(expected) {
 			return nil, typed(ErrProtocol, "wrong tools/call result type", nil)
 		}
+		if result, ok := source.(*p.CallToolResult); ok {
+			return ownedToolResult(result)
+		}
+		if input, ok := source.(*p.InputRequiredResult); ok {
+			return sdkbridge.InputRequired[sdk.CallToolResult](input)
+		}
 		return sdkbridge.ToSDK[sdk.CallToolResult](&source)
 	case "prompts/get":
 		expected = (*p.GetPromptResult)(nil)
@@ -234,8 +247,14 @@ func restoreMiddlewareResult(method string, source any, prototype reflect.Type) 
 	// results can only transform the sealed representation returned by dispatch.
 	switch method {
 	case "prompts/get":
+		if input, ok := source.(*p.InputRequiredResult); ok {
+			return sdkbridge.InputRequired[sdk.GetPromptResult](input)
+		}
 		return sdkbridge.ToSDK[sdk.GetPromptResult](&source)
 	case "resources/read":
+		if input, ok := source.(*p.InputRequiredResult); ok {
+			return sdkbridge.InputRequired[sdk.ReadResourceResult](input)
+		}
 		return sdkbridge.ToSDK[sdk.ReadResourceResult](&source)
 	case "tools/list":
 		return sdkbridge.ToSDK[sdk.ListToolsResult](&source)
@@ -309,6 +328,34 @@ func receivingMiddleware(link Middleware) sdk.Middleware {
 			template := prototype
 			mu.Unlock()
 			return restoreMiddlewareResult(method, result, template)
+		}
+	}
+}
+
+func observationMiddleware(link Middleware) sdk.Middleware {
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		ordinary := receivingMiddleware(link)(next)
+		return func(ctx context.Context, method string, source sdk.Request) (sdk.Result, error) {
+			if _, err := middlewareRequest(method, source); err != nil {
+				cause := mandatoryGate(ctx, method, source)
+				if cause == nil {
+					cause = err
+				}
+				rejection := typed(ErrProtocol, "rejected before user middleware", cause)
+				// Observation is trusted and must see rejected operations too. The
+				// invalid payload is represented by an empty owned view, never sent
+				// through dispatch or offered to application middleware.
+				handler := link(func(context.Context, string, Request) (any, error) { return nil, rejection })
+				if handler == nil {
+					return nil, typed(ErrProtocol, "observation returned nil handler", nil)
+				}
+				_, observed := handler(ctx, method, &RequestContext[p.JSONValue]{})
+				if observed != nil {
+					return nil, observed
+				}
+				return nil, rejection
+			}
+			return ordinary(ctx, method, source)
 		}
 	}
 }

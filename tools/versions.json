@@ -6,6 +6,10 @@
 		"verified": true
 	},
 	"runtime-dependencies": {
+		"github.com/google/jsonschema-go": {
+			"version": "v0.4.3",
+			"require-status": "direct; public type inference only; canonical validation remains v6.0.3"
+		},
 		"github.com/modelcontextprotocol/go-sdk": {
 			"version": "v1.8.0",
 			"require-status": "pinned in plan; added to go.mod require list when stage 2 source first imports it"

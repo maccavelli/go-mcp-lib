@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	legacyjson "encoding/json"
 	"errors"
-	"fmt"
+	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -11,11 +13,30 @@ import (
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
 )
 
+// InputHandler fulfills an owned input request with a method-matched response.
+// Its envelope signature is independent of removable feature-specific DTOs.
+type InputHandler func(context.Context, *mcplib.InputRequest) (*mcplib.InputResponse, error)
+
 // ClientOptions are validated once at construction and immutable
 // thereafter. Only modern (non-deprecated) protocol features are
 // configurable here; the SDK's deprecated sampling entry points are
 // deliberately absent from the owned surface.
 type ClientOptions struct {
+	// SubscriptionsAcknowledged reports establishment of SDK subscription streams.
+	// Subscribe starts a stream; this notification confirms the accepted URIs.
+	SubscriptionsAcknowledged func(context.Context, *RequestContext[mcplib.SubscriptionsAcknowledgedNotificationParams])
+	// Sampling, Roots and Elicitation fulfill modern input-required rounds using
+	// owned DTOs. Nil callbacks advertise no corresponding capability.
+	Sampling    InputHandler
+	Roots       InputHandler
+	Elicitation InputHandler
+	// ResourceUpdated and Progress receive connection-scoped notifications.
+	ResourceUpdated func(context.Context, *mcplib.ResourceUpdatedNotificationParams)
+	Progress        func(context.Context, *mcplib.ProgressNotificationParams)
+	// List change handlers opt in to the SDK-managed subscription streams.
+	ToolsChanged     func(context.Context)
+	PromptsChanged   func(context.Context)
+	ResourcesChanged func(context.Context)
 	// Implementation identifies the client on the wire. Required.
 	Implementation *mcplib.Implementation
 }
@@ -23,6 +44,9 @@ type ClientOptions struct {
 func (o *ClientOptions) validate() error {
 	if o == nil || o.Implementation == nil {
 		return errors.New("mcp: ClientOptions.Implementation is required")
+	}
+	if o.Implementation.Name == "" || o.Implementation.Version == "" {
+		return typed(ErrRegistration, "implementation name and version are required", nil)
 	}
 	return nil
 }
@@ -36,40 +60,101 @@ type Client struct {
 // NewClient validates options and constructs the owned handle.
 func NewClient(opts *ClientOptions) (*Client, error) {
 	if err := opts.validate(); err != nil {
-		return nil, err
+		return nil, typed(ErrRegistration, err.Error(), err)
 	}
-	impl := &sdk.Implementation{
-		Name:    opts.Implementation.Name,
-		Title:   opts.Implementation.Title,
-		Version: opts.Implementation.Version,
+	owned := *opts
+	impl, err := cloneValue(opts.Implementation)
+	if err != nil {
+		return nil, typed(ErrRegistration, "implementation rejected", err)
 	}
-	return &Client{
-		sdk:  sdk.NewClient(impl, &sdk.ClientOptions{}),
-		opts: *opts,
-	}, nil
+	owned.Implementation = impl
+	capabilities := clientCapabilities(owned)
+	body, err := codec.Marshal(capabilities, codec.DefaultBounds())
+	if err != nil {
+		return nil, typed(ErrRegistration, "client capabilities rejected", err)
+	}
+	var sdkCapabilities sdk.ClientCapabilities
+	if err := legacyjson.Unmarshal(body, &sdkCapabilities); err != nil {
+		return nil, typed(ErrRegistration, "client capabilities rejected", err)
+	}
+	sdkOptions := &sdk.ClientOptions{Capabilities: &sdkCapabilities, MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true}}
+	if owned.ResourceUpdated != nil {
+		sdkOptions.ResourceUpdatedHandler = func(ctx context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
+			owned.ResourceUpdated(ctx, mustClone(req.Params))
+		}
+	}
+	if owned.Progress != nil {
+		sdkOptions.ProgressNotificationHandler = func(ctx context.Context, req *sdk.ProgressNotificationClientRequest) {
+			owned.Progress(ctx, mustClone(req.Params))
+		}
+	}
+	if owned.ToolsChanged != nil {
+		sdkOptions.ToolListChangedHandler = func(ctx context.Context, _ *sdk.ToolListChangedRequest) { owned.ToolsChanged(ctx) }
+	}
+	if owned.PromptsChanged != nil {
+		sdkOptions.PromptListChangedHandler = func(ctx context.Context, _ *sdk.PromptListChangedRequest) { owned.PromptsChanged(ctx) }
+	}
+	if owned.ResourcesChanged != nil {
+		sdkOptions.ResourceListChangedHandler = func(ctx context.Context, _ *sdk.ResourceListChangedRequest) { owned.ResourcesChanged(ctx) }
+	}
+	client := &Client{
+		sdk:  sdk.NewClient(impl, sdkOptions),
+		opts: owned,
+	}
+	client.sdk.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if err := validateClientNotification(method, request); err != nil {
+				return nil, err
+			}
+			if method == "notifications/subscriptions/acknowledged" && owned.SubscriptionsAcknowledged != nil {
+				view, err := ownedMiddlewareRequest[mcplib.SubscriptionsAcknowledgedNotificationParams](request)
+				if err != nil {
+					return nil, err
+				}
+				notification := view.(*RequestContext[mcplib.SubscriptionsAcknowledgedNotificationParams])
+				if session, ok := request.GetSession().(*sdk.ClientSession); ok {
+					notification.clientSession = &ClientSession{sdk: session, opts: owned}
+				}
+				owned.SubscriptionsAcknowledged(ctx, notification)
+			}
+			return next(ctx, method, request)
+		}
+	})
+	client.sdk.AddSendingMiddleware(withoutResponseCache)
+	return client, nil
 }
 
 // Options returns the validated immutable options.
 func (c *Client) Options() ClientOptions {
-	return c.opts
+	result := c.opts
+	result.Implementation = mustClone(c.opts.Implementation)
+	return result
 }
 
 // Connect attaches the client to a transport and performs the
 // initialization handshake with the caller's deadline.
 func (c *Client) Connect(ctx context.Context, t Transport) (*ClientSession, error) {
-	if t == nil {
-		return nil, errors.New("mcp: transport is required")
+	if c == nil {
+		return nil, typed(ErrTransport, "client is required", nil)
 	}
-	sess, err := c.sdk.Connect(ctx, t.transport(), nil)
+	if ctx.Err() != nil {
+		return nil, operationError(ctx, ErrTransport, "connect cancelled", ctx.Err())
+	}
+	underlying := transporthandle.Claim(t)
+	if underlying == nil {
+		return nil, typed(ErrTransport, "valid unused transport is required", nil)
+	}
+	sess, err := c.sdk.Connect(ctx, underlying, nil)
 	if err != nil {
 		return nil, typed(ErrTransport, "connect", err)
 	}
-	return &ClientSession{sdk: sess}, nil
+	return &ClientSession{sdk: sess, opts: c.opts}, nil
 }
 
 // ClientSession is an owned client-side connection handle.
 type ClientSession struct {
-	sdk *sdk.ClientSession
+	sdk  *sdk.ClientSession
+	opts ClientOptions
 }
 
 // ID returns the connection's stable session identifier.
@@ -86,7 +171,7 @@ func (s *ClientSession) Ping(ctx context.Context) error {
 		return errors.New("mcp: session is closed")
 	}
 	if err := s.sdk.Ping(ctx, nil); err != nil {
-		return fmt.Errorf("mcp: ping: %w", err)
+		return operationError(ctx, ErrTransport, "ping failed", err)
 	}
 	return nil
 }
@@ -97,17 +182,21 @@ func (s *ClientSession) Close() error {
 		return nil
 	}
 	if err := s.sdk.Close(); err != nil {
-		return fmt.Errorf("mcp: close: %w", err)
+		return typed(ErrTransport, "close failed", err)
 	}
 	return nil
 }
 
 // ListTools discovers the server's tools with the caller's deadline.
-func (s *ClientSession) ListTools(ctx context.Context) (*mcplib.ListToolsResult, error) {
+func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (*mcplib.ListToolsResult, error) {
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
-	result, err := s.sdk.ListTools(ctx, nil)
+	params, err := pagination[sdk.ListToolsParams](s, parameters)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.sdk.ListTools(ctx, params)
 	if err != nil {
 		return nil, typed(ErrToolCall, "list tools", err)
 	}
@@ -115,11 +204,15 @@ func (s *ClientSession) ListTools(ctx context.Context) (*mcplib.ListToolsResult,
 }
 
 // ListResources discovers the server's static resources.
-func (s *ClientSession) ListResources(ctx context.Context) (*mcplib.ListResourcesResult, error) {
+func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (*mcplib.ListResourcesResult, error) {
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
-	result, err := s.sdk.ListResources(ctx, nil)
+	params, err := pagination[sdk.ListResourcesParams](s, parameters)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.sdk.ListResources(ctx, params)
 	if err != nil {
 		return nil, typed(ErrToolCall, "list resources", err)
 	}
@@ -134,11 +227,7 @@ func (s *ClientSession) ReadResource(ctx context.Context, uri string) (*mcplib.R
 	if uri == "" {
 		return nil, errors.New("mcp: resource URI is required")
 	}
-	result, err := s.sdk.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
-	if err != nil {
-		return nil, typed(ErrToolCall, "read resource", err)
-	}
-	return convertClientResult[mcplib.ReadResourceResult]("read resource", result)
+	return s.ReadResourceWithParams(ctx, &mcplib.ReadResourceRequestParams{URI: uri})
 }
 
 // Subscribe asks the server to notify this session of resource
@@ -150,7 +239,19 @@ func (s *ClientSession) Subscribe(ctx context.Context, uri string) error {
 	if uri == "" {
 		return errors.New("mcp: resource URI is required")
 	}
-	err := s.sdk.Subscribe(ctx, &sdk.SubscribeParams{URI: uri})
+	if err := validateAbsoluteURI(uri); err != nil {
+		return typed(ErrProtocol, "subscription URI rejected", err)
+	}
+	capabilities, err := s.Capabilities()
+	if err != nil {
+		return err
+	}
+	resources, present := capabilities.Resources.Get()
+	subscribe, enabled := resources.Subscribe.Get()
+	if !present || !enabled || !subscribe {
+		return typed(ErrProtocol, "resource subscriptions unavailable", nil)
+	}
+	err = s.sdk.Subscribe(ctx, &sdk.SubscribeParams{URI: uri})
 	if err != nil {
 		return typed(ErrToolCall, "subscribe", err)
 	}
@@ -180,18 +281,18 @@ func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map
 	if name == "" {
 		return nil, errors.New("mcp: tool name is required")
 	}
-	result, err := s.sdk.CallTool(ctx, &sdk.CallToolParams{
-		Name:      name,
-		Arguments: arguments,
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, typed(ErrCancelled,
-				fmt.Sprintf("tool %q", name), ctx.Err())
-		}
-		return nil, typed(ErrToolCall, name, err)
+	if arguments == nil {
+		arguments = map[string]any{}
 	}
-	return convertClientResult[mcplib.CallToolResult](name, result)
+	body, err := codec.Marshal(arguments, codec.DefaultBounds())
+	if err != nil {
+		return nil, typed(ErrProtocol, "tool arguments rejected", err)
+	}
+	var value mcplib.CallToolRequestParamsFieldsArguments
+	if err := codec.Unmarshal(body, &value, codec.DefaultBounds()); err != nil {
+		return nil, typed(ErrProtocol, "tool arguments rejected", err)
+	}
+	return s.CallToolWithParams(ctx, &mcplib.CallToolRequestParams{Name: name, Arguments: mcplib.Present(value)})
 }
 
 func convertClientResult[Owned, SDK any](operation string, source *SDK) (*Owned, error) {

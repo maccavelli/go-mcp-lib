@@ -1,0 +1,388 @@
+package consumer_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/maccavelli/go-mcp-lib/codec"
+	m "github.com/maccavelli/go-mcp-lib/mcp"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+	"github.com/maccavelli/go-mcp-lib/transport"
+)
+
+func TestR5MiddlewareOrder(t *testing.T) {
+	s := server(t, nil)
+	var mu sync.Mutex
+	var trace []string
+	record := func(value string) { mu.Lock(); defer mu.Unlock(); trace = append(trace, value) }
+	link := func(name string) m.Middleware {
+		return func(next m.MethodHandler) m.MethodHandler {
+			return func(ctx context.Context, method string, request m.Request) (any, error) {
+				if method != "tools/call" {
+					return next(ctx, method, request)
+				}
+				record(name + "-before")
+				result, err := next(ctx, method, request)
+				record(name + "-after")
+				return result, err
+			}
+		}
+	}
+	add(t, s, "order", func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+		record("handler")
+		return nil, output{Count: 1}, nil
+	})
+	for _, err := range []error{s.Observation(link("observe")), s.Authorize(link("auth")), s.Admission(link("admit")), s.UseMiddleware(link("user1")), s.UseMiddleware(link("user2"))} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	connection, ctx := pair(t, s, nil)
+	if _, err := connection.CallTool(ctx, "order", map[string]any{"count": 1}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"observe-before", "auth-before", "admit-before", "user1-before", "user2-before", "handler", "user2-after", "user1-after", "admit-after", "auth-after", "observe-after"}
+	if !reflect.DeepEqual(trace, want) {
+		t.Errorf("FAIL live declared link order: %v", trace)
+	}
+	trace = nil
+	if err := s.UseMiddleware(link("user3")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connection.CallTool(ctx, "order", map[string]any{"count": 1}); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"observe-before", "auth-before", "admit-before", "user1-before", "user2-before", "user3-before", "handler", "user3-after", "user2-after", "user1-after", "admit-after", "auth-after", "observe-after"}
+	if !reflect.DeepEqual(trace, want) {
+		t.Errorf("FAIL live configuration snapshot or duplicate installation: %v", trace)
+	}
+	denied := server(t, nil)
+	var called atomic.Int32
+	add(t, denied, "denied", func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+		called.Add(1)
+		return nil, output{}, nil
+	})
+	if err := denied.UseMiddleware(func(next m.MethodHandler) m.MethodHandler {
+		return func(ctx context.Context, method string, req m.Request) (any, error) {
+			if method == "tools/call" {
+				called.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := denied.Admission(func(next m.MethodHandler) m.MethodHandler {
+		return func(ctx context.Context, method string, req m.Request) (any, error) {
+			if method == "tools/call" {
+				return nil, &m.TypedError{Kind: m.ErrOverload, Msg: "denied"}
+			}
+			return next(ctx, method, req)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	client, deniedCtx := pair(t, denied, nil)
+	if _, err := client.CallTool(deniedCtx, "denied", map[string]any{"count": 1}); err == nil || called.Load() != 0 {
+		t.Errorf("FAIL admission denial ran user side effects: %d %v", called.Load(), err)
+	}
+}
+
+func TestR5PromptInputGuards(t *testing.T) {
+	s := server(t, nil)
+	var handlers, users atomic.Int32
+	if err := m.AddPrompt(s, &m.PromptRegistration{Name: "required", Arguments: []*p.PromptArgument{{Name: "value", Required: true}}}, func(context.Context, *m.PromptRequest) (*p.GetPromptResult, error) {
+		handlers.Add(1)
+		return decoded[p.GetPromptResult](t, `{"resultType":"complete","messages":[]}`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UseMiddleware(func(next m.MethodHandler) m.MethodHandler {
+		return func(ctx context.Context, method string, req m.Request) (any, error) {
+			if method == "prompts/get" {
+				users.Add(1)
+				req.(*m.PromptRequest).Params.Arguments = p.Present(p.GetPromptRequestParamsFieldsArguments{})
+			}
+			return next(ctx, method, req)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	client, ctx := pair(t, s, nil)
+	if _, err := client.GetPrompt(ctx, "required", nil); err == nil || users.Load() != 0 || handlers.Load() != 0 {
+		t.Error("FAIL prompt declaration bypass before user middleware")
+	}
+	if _, err := client.GetPrompt(ctx, "required", map[string]string{"value": "valid"}); err == nil || users.Load() != 1 || handlers.Load() != 0 {
+		t.Error("FAIL transformed prompt bypass reached handler")
+	}
+}
+
+func TestR5RuntimeEdges(t *testing.T) {
+	t.Run("authorized-identity", testR5AuthorizedIdentity)
+	t.Run("run-and-consumed-handles", func(t *testing.T) {
+		s := server(t, nil)
+		a, b := transport.InMemory()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx, a) }()
+		client, err := m.NewClient(&m.ClientOptions{Implementation: &p.Implementation{Name: "run", Version: "1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection, err := client.Connect(ctx, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = connection.Close() }()
+		if _, err := s.Connect(ctx, a); !errors.Is(err, m.ErrTransport) {
+			t.Errorf("FAIL consumed server handle reused: %v", err)
+		}
+		if _, err := client.Connect(ctx, b); !errors.Is(err, m.ErrTransport) {
+			t.Errorf("FAIL consumed client handle reused: %v", err)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) || !errors.Is(err, m.ErrCancelled) {
+				t.Errorf("FAIL Run cancellation: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("FAIL Run did not close original connection")
+		}
+	})
+	t.Run("notifications", func(t *testing.T) {
+		progress := make(chan *p.ProgressNotificationParams, 2)
+		updated := make(chan string, 2)
+		acked := make(chan struct{}, 2)
+		s := server(t, &m.ServerOptions{ResourceSubscriptions: true})
+		add(t, s, "progress", func(ctx context.Context, request *m.ToolRequest, _ input) (*p.CallToolResult, output, error) {
+			err := request.Session().NotifyProgressWithParams(ctx, &p.ProgressNotificationParams{ProgressToken: json.Number("7"), Progress: 1, Message: "complete"})
+			return nil, output{Count: 1}, err
+		})
+		if err := m.AddResource(s, &m.ResourceRegistration{Name: "notify", URI: "file:///notify"}, func(context.Context, *m.ResourceRequest) (*p.ReadResourceResult, error) {
+			return decoded[p.ReadResourceResult](t, `{"resultType":"complete","contents":[],"cacheScope":"private","ttlMs":0}`), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		client, ctx := pair(t, s, &m.ClientOptions{Progress: func(_ context.Context, value *p.ProgressNotificationParams) { progress <- value }, ResourceUpdated: func(_ context.Context, value *p.ResourceUpdatedNotificationParams) { updated <- value.URI }, SubscriptionsAcknowledged: func(_ context.Context, request *m.RequestContext[p.SubscriptionsAcknowledgedNotificationParams]) {
+			if request.ClientConnection() == nil {
+				t.Error("FAIL acknowledgment missing connection")
+			}
+			acked <- struct{}{}
+		}})
+		params := decoded[p.CallToolRequestParams](t, `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"progressToken":7},"name":"progress","arguments":{"count":1}}`)
+		if _, err := client.CallToolWithParams(ctx, params); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case value := <-progress:
+			body, err := codec.Marshal(value, codec.DefaultBounds())
+			if err != nil || !strings.Contains(string(body), `"progressToken":7`) {
+				t.Errorf("FAIL numeric progress: %s %v", body, err)
+			}
+		case <-ctx.Done():
+			t.Fatal("FAIL progress not delivered")
+		}
+		if err := client.Subscribe(ctx, "file:///notify"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-acked:
+		case <-ctx.Done():
+			t.Fatal("FAIL resource subscription never acknowledged")
+		}
+		if err := s.ResourceUpdated(ctx, &p.ResourceUpdatedNotificationParams{URI: "file:///notify"}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case uri := <-updated:
+			if uri != "file:///notify" {
+				t.Error("FAIL resource update routing")
+			}
+		case <-ctx.Done():
+			t.Fatal("FAIL resource update not delivered")
+		}
+		if err := client.Unsubscribe(ctx, "file:///notify"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("same-server-connections", func(t *testing.T) {
+		s := server(t, nil)
+		blocked := make(chan struct{})
+		release := make(chan struct{})
+		var once sync.Once
+		unblock := func() { once.Do(func() { close(release) }) }
+		defer unblock()
+		add(t, s, "shared", func(ctx context.Context, _ *m.ToolRequest, value input) (*p.CallToolResult, output, error) {
+			if value.Count == 1 {
+				close(blocked)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, output{}, ctx.Err()
+				}
+			}
+			return nil, output{Count: value.Count}, nil
+		})
+		a, ctx := pair(t, s, nil)
+		b, _ := pair(t, s, nil)
+		done := make(chan *p.CallToolResult, 1)
+		go func() {
+			result, err := a.CallTool(ctx, "shared", map[string]any{"count": 1})
+			if err != nil {
+				t.Error(err)
+			}
+			done <- result
+		}()
+		select {
+		case <-blocked:
+		case <-ctx.Done():
+			t.Fatal("FAIL first connection not blocked")
+		}
+		result, err := b.CallTool(ctx, "shared", map[string]any{"count": 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := codec.Marshal(result, codec.DefaultBounds())
+		if err != nil || !strings.Contains(string(body), `"count":2`) {
+			t.Errorf("FAIL unrelated connection response: %s %v", body, err)
+		}
+		unblock()
+		select {
+		case result := <-done:
+			body, err := codec.Marshal(result, codec.DefaultBounds())
+			if err != nil || !strings.Contains(string(body), `"count":1`) {
+				t.Errorf("FAIL blocked connection response: %s %v", body, err)
+			}
+		case <-ctx.Done():
+			t.Fatal("FAIL released connection did not complete")
+		}
+	})
+}
+
+func testR5AuthorizedIdentity(t *testing.T) {
+	for _, method := range []string{"completion/complete", "subscriptions/listen"} {
+		t.Run(method, func(t *testing.T) {
+			for _, mutate := range []bool{false, true} {
+				name := "valid"
+				if mutate {
+					name = "redirected"
+				}
+				t.Run(name, func(t *testing.T) {
+					var authorized, users, handlers atomic.Int32
+					outcomes := make(chan error, 2)
+					acknowledged := make(chan []string, 2)
+					s := server(t, &m.ServerOptions{ResourceSubscriptions: true, Completion: func(context.Context, *m.RequestContext[p.CompleteRequestParams]) (*p.CompleteResult, error) {
+						handlers.Add(1)
+						return decoded[p.CompleteResult](t, `{"resultType":"complete","completion":{"values":[]}}`), nil
+					}})
+					for _, uri := range []string{"file:///allowed", "file:///other"} {
+						if err := m.AddResource(s, &m.ResourceRegistration{Name: uri, URI: uri}, func(context.Context, *m.ResourceRequest) (*p.ReadResourceResult, error) {
+							return decoded[p.ReadResourceResult](t, `{"resultType":"complete","contents":[],"cacheScope":"private","ttlMs":0}`), nil
+						}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					scoped := func(current string, request m.Request) bool {
+						if current != method {
+							return false
+						}
+						if current == "subscriptions/listen" {
+							values, _ := request.(*m.RequestContext[p.SubscriptionsListenRequestParams]).Params.Notifications.ResourceSubscriptions.Get()
+							return len(values) > 0
+						}
+						return true
+					}
+					if err := s.Observation(func(next m.MethodHandler) m.MethodHandler {
+						return func(ctx context.Context, current string, request m.Request) (any, error) {
+							capture := scoped(current, request)
+							result, err := next(ctx, current, request)
+							if capture {
+								outcomes <- err
+							}
+							return result, err
+						}
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.Authorize(func(next m.MethodHandler) m.MethodHandler {
+						return func(ctx context.Context, current string, request m.Request) (any, error) {
+							if scoped(current, request) {
+								authorized.Add(1)
+								body, err := codec.Marshal(request.Parameters(), codec.DefaultBounds())
+								if err != nil || strings.Contains(string(body), "other") {
+									t.Error("FAIL authorization did not see original identity")
+								}
+							}
+							return next(ctx, current, request)
+						}
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.UseMiddleware(func(next m.MethodHandler) m.MethodHandler {
+						return func(ctx context.Context, current string, request m.Request) (any, error) {
+							if scoped(current, request) {
+								users.Add(1)
+								if mutate && current == "completion/complete" {
+									request.(*m.RequestContext[p.CompleteRequestParams]).Params.Ref = decoded[p.CompleteRequestParams](t, `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"ref":{"type":"ref/prompt","name":"other"},"argument":{"name":"value","value":"x"}}`).Ref
+								}
+								if mutate && current == "subscriptions/listen" {
+									request.(*m.RequestContext[p.SubscriptionsListenRequestParams]).Params.Notifications.ResourceSubscriptions = p.Present([]string{"file:///other"})
+								}
+							}
+							return next(ctx, current, request)
+						}
+					}); err != nil {
+						t.Fatal(err)
+					}
+					client, ctx := pair(t, s, &m.ClientOptions{SubscriptionsAcknowledged: func(_ context.Context, request *m.RequestContext[p.SubscriptionsAcknowledgedNotificationParams]) {
+						if values, _ := request.Params.Notifications.ResourceSubscriptions.Get(); len(values) > 0 {
+							acknowledged <- values
+						}
+					}})
+					if method == "completion/complete" {
+						params := decoded[p.CompleteRequestParams](t, `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"ref":{"type":"ref/prompt","name":"allowed"},"argument":{"name":"value","value":"x"}}`)
+						_, err := client.Complete(ctx, params)
+						wantHandlers := int32(1)
+						if mutate {
+							wantHandlers = 0
+						}
+						if (err != nil) != mutate || handlers.Load() != wantHandlers {
+							t.Errorf("FAIL completion authorization identity: redirected=%v handlers=%d error=%v", mutate, handlers.Load(), err)
+						}
+					} else {
+						if err := client.Subscribe(ctx, "file:///allowed"); err != nil {
+							t.Fatal(err)
+						}
+						select {
+						case values := <-acknowledged:
+							if mutate || !reflect.DeepEqual(values, []string{"file:///allowed"}) {
+								t.Errorf("FAIL subscription authorization identity: redirected=%v acknowledged=%v", mutate, values)
+							}
+						case err := <-outcomes:
+							if !mutate || !errors.Is(err, m.ErrProtocol) {
+								t.Errorf("FAIL subscription authorization identity: redirected=%v error=%v", mutate, err)
+							}
+						case <-ctx.Done():
+							t.Fatal("FAIL subscription authorization identity: no acknowledged or rejected outcome")
+						}
+						if err := client.Unsubscribe(ctx, "file:///allowed"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if authorized.Load() != 1 || users.Load() != 1 {
+						t.Errorf("FAIL authorization identity path not exercised: authorized=%d users=%d", authorized.Load(), users.Load())
+					}
+				})
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
@@ -34,6 +35,10 @@ func TestTypedErrorClassification(t *testing.T) {
 }
 
 func TestCallToolCancelledClassifies(t *testing.T) {
+	synctest.Test(t, testCallToolCancelledClassifies)
+}
+
+func testCallToolCancelledClassifies(t *testing.T) {
 	server := newTestServer(t)
 	stalled := make(chan struct{})
 	release := make(chan struct{})

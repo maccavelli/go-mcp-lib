@@ -1,5 +1,17 @@
 # 0010 — Stage 6 Report: Owned Runtime APIs and Standard Feature Coverage
 
+**Current evidence annotation — 2026-11-28:** the status, middleware ordering,
+feature omissions, transport-interface description and deferrals below are
+historical. R5's owned runtime under `mcp/`, opaque `transport/` handles,
+independent SDK-free consumer, mandatory dispatch/final-output enforcement,
+actual sampling/roots/elicitation fulfillment and stable envelope signatures
+are qualified. R4 completed the actual SDK codec differentials. See
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit, RA18–RA20 and G23–G25 mapping, and the current
+[architecture](../architecture.md). Original observations remain intact.
+The stdio constructor is a connection seam, not Stage 7 wire/lifecycle policy;
+actual stdio/HTTP/SSE consumer readiness remains a separate qualification.
+
 Status: complete
 Date: 2026-11-25
 Governing pair: `0002-MADR-build-schema-driven-mcp-framework.md` /

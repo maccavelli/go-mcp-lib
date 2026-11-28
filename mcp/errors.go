@@ -1,14 +1,20 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 )
 
 // Error kinds are sentinel values for errors.Is classification. Each
 // carries a bounded, sanitized public message; diagnostics stay with
 // the error chain, never the wire.
 var (
+	// ErrInternal classifies an unexpected internal operation failure.
+	ErrInternal = errors.New("mcp: internal error")
+
 	// ErrProtocol is a wire-level protocol violation: malformed
 	// frames, invalid JSON-RPC shapes, unsupported revisions.
 	ErrProtocol = errors.New("mcp: protocol error")
@@ -46,10 +52,32 @@ type TypedError struct {
 }
 
 func (e *TypedError) Error() string {
-	if e.Cause != nil {
-		return fmt.Sprintf("%v: %s: %v", e.Kind, e.Msg, e.Cause)
+	return fmt.Sprintf("%v: %s", publicKind(e.Kind), publicMessage(e.Msg))
+}
+
+func publicKind(kind error) error {
+	switch kind {
+	case ErrProtocol, ErrRegistration, ErrToolCall, ErrTransport, ErrResourceLimit, ErrOverload, ErrCancelled, ErrInternal:
+		return kind
+	default:
+		return ErrInternal
 	}
-	return fmt.Sprintf("%v: %s", e.Kind, e.Msg)
+}
+
+func publicMessage(message string) string {
+	var result strings.Builder
+	count := 0
+	for _, char := range message {
+		if count == 200 {
+			break
+		}
+		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) || char == '\u2028' || char == '\u2029' {
+			char = ' '
+		}
+		result.WriteRune(char)
+		count++
+	}
+	return result.String()
 }
 
 func (e *TypedError) Unwrap() error { return e.Cause }
@@ -71,5 +99,16 @@ func (e *TypedError) As(target any) bool {
 // classify maps transport and registration call sites to typed
 // errors. Callers wrap their specific context message.
 func typed(kind error, msg string, cause error) *TypedError {
-	return &TypedError{Kind: kind, Msg: msg, Cause: cause}
+	return &TypedError{Kind: kind, Msg: publicMessage(msg), Cause: cause}
+}
+
+func operationError(ctx context.Context, kind error, message string, cause error) error {
+	if ctx.Err() != nil {
+		return typed(ErrCancelled, "operation cancelled", ctx.Err())
+	}
+	return typed(kind, message, cause)
+}
+
+func errorsAsProtocol(err error, result **TypedError) bool {
+	return errors.As(err, result) && errors.Is(err, ErrProtocol)
 }

@@ -6,6 +6,15 @@ associated-madr: 0002-MADR-build-schema-driven-mcp-framework.md
 
 # Stage 0 grounding and framework inventory
 
+**Current evidence annotation — 2026-11-28:** this report's metadata and entries
+below describe the original investigation, including failed approaches. B01's
+accepted Option D is now exercised by the actual owned runtime for tools,
+prompts and resources. R1–R5 prerequisite repairs are qualified; see
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and acceptance mapping. Stage 7 transport policy and
+the later complete conformance/readiness exits remain unimplemented. Original
+observations are retained; prototype results alone are not release evidence.
+
 Execution of [0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
 under [0002-MADR-build-schema-driven-mcp-framework.md](../decisions/0002-MADR-build-schema-driven-mcp-framework.md).
 

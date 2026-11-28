@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -11,22 +12,10 @@ import (
 // canonical results cross the private SDK bridge through their wire codecs.
 type Middleware func(MethodHandler) MethodHandler
 
-// serverChain assembles the mandated ordering around the SDK's final
-// handler. From outermost to innermost:
-//
-//  1. mandatory enforcement (raw/schema/version) — never skippable,
-//     never reorderable; not user middleware at all
-//  2. observation — surrounds the whole operation
-//  3. application authorization — precedes side effects
-//  4. admission — precedes handler execution
-//  5. the SDK's own dispatch to the registered handler
-//  6. result validation — after the handler and after any
-//     transformation middleware the SDK runs
-//
-// User middleware is inserted between observation and authorization:
-// it may observe and transform, but the mandatory layer sits outside
-// it and admission sits inside it, so user code can neither bypass
-// enforcement nor jump the admission queue.
+// serverChain snapshots observation, mandatory ingress, final-output validation,
+// authorization, admission, user links and SDK dispatch, in that nesting order.
+// Result validation runs on return after user transformations and short-circuits.
+// Observation is trusted: it surrounds rejections as well as successful dispatch.
 type serverChain struct {
 	observe  Middleware // observation: surrounds everything user-visible
 	user     []Middleware
@@ -49,8 +38,8 @@ func (c *serverChain) enforce(inner sdk.MethodHandler) sdk.MethodHandler {
 // wrap builds the full chain around the SDK's final handler.
 func (c *serverChain) wrap(final sdk.MethodHandler) sdk.MethodHandler {
 	next := final
-	if c.validate != nil {
-		next = c.validate(next)
+	for i := len(c.user) - 1; i >= 0; i-- {
+		next = receivingMiddleware(c.user[i])(next)
 	}
 	if c.admit != nil {
 		next = receivingMiddleware(c.admit)(next)
@@ -58,16 +47,17 @@ func (c *serverChain) wrap(final sdk.MethodHandler) sdk.MethodHandler {
 	if c.auth != nil {
 		next = receivingMiddleware(c.auth)(next)
 	}
-	for i := len(c.user) - 1; i >= 0; i-- {
-		next = receivingMiddleware(c.user[i])(next)
+	if c.validate != nil {
+		next = c.validate(next)
 	}
+	next = c.enforce(next)
 	if c.observe != nil {
-		next = receivingMiddleware(c.observe)(next)
+		next = observationMiddleware(c.observe)(next)
 	}
-	return c.enforce(next)
+	return next
 }
 
-// outputValidation returns the chain's innermost validation link for
+// outputValidation returns the chain's final-result validation link for
 // a server: results validate after the handler and after every
 // transformation middleware, before emission. Tools with a declared
 // output schema have their structured content checked; undeclared
@@ -85,8 +75,11 @@ func (s *Server) outputValidation() sdk.Middleware {
 				return result, err
 			}
 			toolResult, ok := result.(*sdk.CallToolResult)
-			if !ok || toolResult == nil || toolResult.StructuredContent == nil {
+			if !ok || toolResult == nil || toolResult.NeedsInput() || toolResult.IsError {
 				return result, err
+			}
+			if toolResult.StructuredContent == nil && s.output.required(call.Params.Name) {
+				return nil, typed(ErrToolCall, "required structured output is missing", nil)
 			}
 			if verr := s.output.check(call.Params.Name, toolResult.StructuredContent); verr != nil {
 				// Reject the emission: the result never leaves with a
@@ -107,7 +100,7 @@ func mandatoryGate(ctx context.Context, method string, req sdk.Request) error {
 	// Raw-byte and schema validation occur in the guarded transports
 	// (stage 7) before the SDK parses; this gate asserts the contract
 	// at dispatch level and rejects structurally invalid requests.
-	if req == nil {
+	if req == nil || reflect.ValueOf(req).IsNil() {
 		return errors.New("nil request")
 	}
 	return nil
@@ -128,20 +121,7 @@ func (s *Server) UseMiddleware(m ...Middleware) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.userChain = append(s.userChain, m...)
-	// Re-install the chain on the SDK so the new links take effect for
-	// future connections.
-	s.sdk.AddReceivingMiddleware(s.rebuildReceiving()...)
 	return nil
-}
-
-// rebuildReceiving wraps the owned chain into SDK middleware form.
-// The SDK chain receives only what sits inside the mandatory gate.
-func (s *Server) rebuildReceiving() []sdk.Middleware {
-	sdkLinks := make([]sdk.Middleware, 0, len(s.userChain))
-	for _, link := range s.userChain {
-		sdkLinks = append(sdkLinks, receivingMiddleware(link))
-	}
-	return sdkLinks
 }
 
 // Observation installs the observation layer, which surrounds every

@@ -1,0 +1,732 @@
+package consumer_test
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+
+	"github.com/maccavelli/go-mcp-lib/codec"
+	m "github.com/maccavelli/go-mcp-lib/mcp"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+	"github.com/maccavelli/go-mcp-lib/transport"
+)
+
+type input struct {
+	Count int `json:"count"`
+}
+type output struct {
+	Count int `json:"count"`
+}
+
+func decoded[T any](t *testing.T, source string) *T {
+	t.Helper()
+	var value T
+	if err := codec.Unmarshal([]byte(source), &value, codec.DefaultBounds()); err != nil {
+		t.Fatal(err)
+	}
+	return &value
+}
+
+func server(t *testing.T, options *m.ServerOptions) *m.Server {
+	t.Helper()
+	if options == nil {
+		options = &m.ServerOptions{}
+	}
+	options.Implementation = &p.Implementation{Name: "contract-server", Version: "1"}
+	result, err := m.NewServer(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func pair(t *testing.T, server *m.Server, options *m.ClientOptions) (*m.ClientSession, context.Context) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	a, b := transport.InMemory()
+	connection, err := server.Connect(ctx, a)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	if options == nil {
+		options = &m.ClientOptions{}
+	}
+	options.Implementation = &p.Implementation{Name: "contract-client", Version: "1"}
+	client, err := m.NewClient(options)
+	if err != nil {
+		cancel()
+		_ = connection.Close()
+		t.Fatal(err)
+	}
+	session, err := client.Connect(ctx, b)
+	if err != nil {
+		cancel()
+		_ = connection.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); _ = session.Close(); _ = connection.Close() })
+	return session, ctx
+}
+
+func add(t *testing.T, s *m.Server, name string, handler m.ToolHandler[input, output]) {
+	t.Helper()
+	if err := m.AddTool(s, &m.ToolRegistration{Name: name}, handler); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validResult(t *testing.T, raw string) *p.CallToolResult {
+	t.Helper()
+	return decoded[p.CallToolResult](t, `{"resultType":"complete","content":[],"structuredContent":`+raw+`}`)
+}
+
+func TestRepairA18LiveEnforcement(t *testing.T) {
+	for _, mode := range []string{"allowed", "denied", "invalid-input", "transformed-output", "missing-output", "short-circuit", "identity-change"} {
+		t.Run(mode, func(t *testing.T) {
+			s := server(t, nil)
+			var handler, user, auth, admit, observed atomic.Int32
+			add(t, s, "call", func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+				handler.Add(1)
+				return nil, output{Count: 1}, nil
+			})
+			for index := 0; index < 2; index++ {
+				if err := s.UseMiddleware(func(next m.MethodHandler) m.MethodHandler {
+					return func(ctx context.Context, method string, req m.Request) (any, error) {
+						if method != "tools/call" {
+							return next(ctx, method, req)
+						}
+						user.Add(1)
+						if mode == "short-circuit" {
+							return validResult(t, `{"count":"invalid"}`), nil
+						}
+						if mode == "identity-change" {
+							req.(*m.ToolRequest).Params.Name = "other"
+						}
+						result, err := next(ctx, method, req)
+						if err == nil && mode == "transformed-output" {
+							result.(*p.CallToolResult).StructuredContent = p.Present(jsontext.Value(`{"count":"invalid"}`))
+						}
+						if err == nil && mode == "missing-output" {
+							result.(*p.CallToolResult).StructuredContent = p.Field[jsontext.Value]{}
+						}
+						return result, err
+					}
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Authorize(func(next m.MethodHandler) m.MethodHandler {
+				return func(ctx context.Context, method string, req m.Request) (any, error) {
+					if method == "tools/call" {
+						auth.Add(1)
+						if mode == "denied" {
+							return nil, &m.TypedError{Kind: m.ErrProtocol, Msg: "denied"}
+						}
+					}
+					return next(ctx, method, req)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Admission(func(next m.MethodHandler) m.MethodHandler {
+				return func(ctx context.Context, method string, req m.Request) (any, error) {
+					if method == "tools/call" {
+						admit.Add(1)
+					}
+					return next(ctx, method, req)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Observation(func(next m.MethodHandler) m.MethodHandler {
+				return func(ctx context.Context, method string, req m.Request) (any, error) {
+					result, err := next(ctx, method, req)
+					if method == "tools/call" {
+						observed.Add(1)
+					}
+					return result, err
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			session, ctx := pair(t, s, nil)
+			arguments := map[string]any{"count": 1}
+			if mode == "invalid-input" {
+				arguments["count"] = "wrong"
+			}
+			_, err := session.CallTool(ctx, "call", arguments)
+			if (err == nil) != (mode == "allowed") {
+				t.Errorf("FAIL live enforcement mode=%s error=%v", mode, err)
+			}
+			if observed.Load() != 1 {
+				t.Errorf("FAIL observation did not surround operation: %d", observed.Load())
+			}
+			wantHandler, wantUser, wantAuth, wantAdmit := int32(1), int32(2), int32(1), int32(1)
+			switch mode {
+			case "invalid-input":
+				wantHandler, wantUser, wantAuth, wantAdmit = 0, 0, 0, 0
+			case "denied":
+				wantHandler, wantUser, wantAdmit = 0, 0, 0
+			case "short-circuit":
+				wantHandler, wantUser = 0, 1
+			case "identity-change":
+				wantHandler = 0
+			}
+			if handler.Load() != wantHandler || user.Load() != wantUser || auth.Load() != wantAuth || admit.Load() != wantAdmit {
+				t.Errorf("FAIL live layer counts: handler=%d user=%d auth=%d admit=%d", handler.Load(), user.Load(), auth.Load(), admit.Load())
+			}
+		})
+	}
+}
+
+func TestRepairA19CanonicalRuntime(t *testing.T) {
+	s := server(t, &m.ServerOptions{PageSize: 1, Completion: func(context.Context, *m.RequestContext[p.CompleteRequestParams]) (*p.CompleteResult, error) {
+		return decoded[p.CompleteResult](t, `{"resultType":"complete","completion":{"values":["completed"],"total":1,"hasMore":false}}`), nil
+	}})
+	for _, name := range []string{"one", "two"} {
+		add(t, s, name, func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+			return nil, output{Count: 2}, nil
+		})
+	}
+	if err := m.AddPrompt(s, &m.PromptRegistration{Name: "prompt", Title: "Prompt", Arguments: []*p.PromptArgument{{Name: "argument", Required: true}}}, func(context.Context, *m.PromptRequest) (*p.GetPromptResult, error) {
+		return decoded[p.GetPromptResult](t, `{"resultType":"complete","messages":[{"role":"user","content":{"type":"text","text":"prompt"}}]}`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resource := func(_ context.Context, req *m.ResourceRequest) (*p.ReadResourceResult, error) {
+		return decoded[p.ReadResourceResult](t, `{"resultType":"complete","ttlMs":0,"cacheScope":"private","contents":[{"uri":"`+req.Params.URI+`","text":"resource"}]}`), nil
+	}
+	if err := m.AddResource(s, &m.ResourceRegistration{Name: "resource", URI: "file:///value", Title: "Resource"}, resource); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddResourceTemplate(s, &m.ResourceTemplateRegistration{Name: "template", URITemplate: "file:///template/{name}"}, resource); err != nil {
+		t.Fatal(err)
+	}
+	session, ctx := pair(t, s, nil)
+	caps, err := session.Capabilities()
+	if err != nil || !caps.Tools.IsPresent() || !caps.Resources.IsPresent() || !caps.Prompts.IsPresent() || !caps.Completions.IsPresent() || caps.Logging.IsPresent() {
+		t.Fatalf("FAIL discovery capabilities: %+v %v", caps, err)
+	}
+	if result, err := session.Discover(ctx); err != nil || result == nil || len(result.SupportedVersions) != 1 || result.SupportedVersions[0] != "2026-07-28" {
+		t.Errorf("FAIL public discovery: %+v %v", result, err)
+	}
+	first, err := session.ListTools(ctx)
+	if err != nil || len(first.Tools) != 1 {
+		t.Fatalf("FAIL first tool page: %+v %v", first, err)
+	}
+	cursor, ok := first.NextCursor.Get()
+	if !ok {
+		t.Fatal("FAIL pagination cursor absent")
+	}
+	second, err := session.ListTools(ctx, &p.PaginatedRequestParams{Cursor: p.Present(cursor)})
+	if err != nil || len(second.Tools) != 1 || first.Tools[0].Name == second.Tools[0].Name {
+		t.Errorf("FAIL second tool page: %+v %v", second, err)
+	}
+	if _, err := session.ListTools(ctx, &p.PaginatedRequestParams{Cursor: p.Present("!invalid!")}); err == nil {
+		t.Error("FAIL malformed cursor accepted")
+	}
+	if _, err := session.ListPrompts(ctx); err != nil {
+		t.Error(err)
+	}
+	if _, err := session.GetPrompt(ctx, "prompt", map[string]string{"argument": "provided"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := session.GetPrompt(ctx, "prompt", nil); err == nil {
+		t.Error("FAIL required prompt argument accepted absent")
+	}
+	if _, err := session.ListResources(ctx); err != nil {
+		t.Error(err)
+	}
+	if _, err := session.ListResourceTemplates(ctx); err != nil {
+		t.Error(err)
+	}
+	for _, uri := range []string{"file:///value", "file:///template/item"} {
+		if _, err := session.ReadResource(ctx, uri); err != nil {
+			t.Error(err)
+		}
+	}
+	completion := decoded[p.CompleteRequestParams](t, `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"ref":{"type":"ref/prompt","name":"prompt"},"argument":{"name":"argument","value":"c"}}`)
+	if result, err := session.Complete(ctx, completion); err != nil || result == nil {
+		t.Errorf("FAIL completion: %+v %v", result, err)
+	}
+	empty := server(t, nil)
+	emptySession, emptyCtx := pair(t, empty, nil)
+	if _, err := emptySession.ListTools(emptyCtx); err == nil {
+		t.Error("FAIL disabled tools capability executed")
+	}
+	if _, err := emptySession.Complete(emptyCtx, completion); err == nil {
+		t.Error("FAIL disabled completion capability executed")
+	}
+	var zero transport.Handle
+	if _, err := empty.Connect(emptyCtx, zero); !errors.Is(err, m.ErrTransport) {
+		t.Errorf("FAIL zero transport accepted: %v", err)
+	}
+	// Identical names remain independent across servers/connections.
+	blocked := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHandler := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseHandler()
+	left, right := server(t, nil), server(t, nil)
+	add(t, left, "same", func(ctx context.Context, _ *m.ToolRequest, _ input) (*p.CallToolResult, output, error) {
+		close(blocked)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil, output{Count: 1}, nil
+	})
+	add(t, right, "same", func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+		return nil, output{Count: 2}, nil
+	})
+	a, aCtx := pair(t, left, nil)
+	b, bCtx := pair(t, right, nil)
+	done := make(chan *p.CallToolResult, 1)
+	go func() {
+		result, err := a.CallTool(aCtx, "same", map[string]any{"count": 1})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- result
+	}()
+	select {
+	case <-blocked:
+	case <-ctx.Done():
+		t.Fatal("FAIL blocked handler not entered")
+	}
+	if result, err := b.CallTool(bCtx, "same", map[string]any{"count": 1}); err != nil || result == nil {
+		t.Errorf("FAIL cross-instance isolation: %v", err)
+	} else {
+		body, err := codec.Marshal(result, codec.DefaultBounds())
+		if err != nil || !strings.Contains(string(body), `"count":2`) {
+			t.Errorf("FAIL unrelated response routed incorrectly: %s %v", body, err)
+		}
+	}
+	releaseHandler()
+	select {
+	case result := <-done:
+		body, err := codec.Marshal(result, codec.DefaultBounds())
+		if err != nil || !strings.Contains(string(body), `"count":1`) {
+			t.Errorf("FAIL blocked response routed incorrectly: %s %v", body, err)
+		}
+	case <-ctx.Done():
+		t.Error("FAIL cancelled connection did not return")
+	}
+}
+
+func TestRepairA20RuntimeContracts(t *testing.T) {
+	implementation := &p.Implementation{Name: "immutable", Version: "1", Icons: []p.Icon{{Source: "https://example.invalid/icon", Sizes: []string{"16x16"}}}}
+	s, err := m.NewServer(&m.ServerOptions{Implementation: implementation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	implementation.Icons[0].Sizes[0] = "mutated"
+	options := s.Options()
+	options.Implementation.Icons[0].Sizes[0] = "retrieved mutation"
+	if s.Options().Implementation.Icons[0].Sizes[0] != "16x16" {
+		t.Error("FAIL mutable server options")
+	}
+	c, err := m.NewClient(&m.ClientOptions{Implementation: implementation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientOptions := c.Options()
+	clientOptions.Implementation.Icons[0].Sizes[0] = "changed"
+	if c.Options().Implementation.Icons[0].Sizes[0] != "mutated" {
+		t.Error("FAIL mutable client options")
+	}
+	handler := func(context.Context, *m.ToolRequest, input) (*p.CallToolResult, output, error) {
+		return nil, output{Count: 1}, nil
+	}
+	for _, schema := range []any{map[string]any{"type": "invalid"}, map[string]any{"type": "string"}, map[string]any{"type": "object", "properties": map[string]any{"count": map[string]any{"type": "integer", "x-mcp-header": "bad header"}}}} {
+		if err := m.AddTool(s, &m.ToolRegistration{Name: "retry", InputSchema: schema}, handler); !errors.Is(err, m.ErrRegistration) {
+			t.Errorf("FAIL declaration error: %v", err)
+		}
+	}
+	if err := m.AddTool(s, &m.ToolRegistration{Name: "retry"}, handler); err != nil {
+		t.Errorf("FAIL corrected registration retry: %v", err)
+	}
+	base := errors.New("fixture-secret-token")
+	classified := &m.TypedError{Kind: m.ErrToolCall, Cause: base, Msg: strings.Repeat("界", 250) + "\n"}
+	if strings.Contains(classified.Error(), "fixture-secret-token") || !utf8.ValidString(classified.Error()) || len([]rune(classified.Error())) > 230 {
+		t.Error("FAIL private cause leaked or public bound broken")
+	}
+	var got *m.TypedError
+	if !errors.Is(classified, base) || !errors.Is(classified, m.ErrToolCall) || !errors.As(classified, &got) {
+		t.Error("FAIL error Is/As contract")
+	}
+	// Inferred output metadata must match the final validation contract.
+	session, ctx := pair(t, s, nil)
+	tools, err := session.ListTools(ctx)
+	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].OutputSchema == nil {
+		t.Errorf("FAIL output schema not advertised: %+v %v", tools, err)
+	}
+	t.Run("exact-default-and-immutable-schema", func(t *testing.T) {
+		local := server(t, nil)
+		schema := map[string]any{"type": "object", "properties": map[string]any{"count": map[string]any{"type": "integer", "default": json.Number("9007199254740993"), "const": json.Number("9007199254740993")}}}
+		var calls atomic.Int32
+		reg := &m.ToolRegistration{Name: "exact", InputSchema: schema, OutputSchema: map[string]any{"type": "string"}}
+		if err := m.AddTool(local, reg, func(_ context.Context, _ *m.ToolRequest, value map[string]any) (*p.CallToolResult, string, error) {
+			calls.Add(1)
+			if value["count"] != json.Number("9007199254740993") {
+				t.Errorf("FAIL exact default rounded: %+v", value)
+			}
+			return nil, "string-output", nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		reg.Name = "mutated"
+		schema["properties"].(map[string]any)["count"].(map[string]any)["const"] = json.Number("9007199254740992")
+		connection, callCtx := pair(t, local, nil)
+		result, err := connection.CallTool(callCtx, "exact", nil)
+		if err != nil || result == nil || calls.Load() != 1 {
+			t.Fatalf("FAIL exact defaults or primitive output: %+v %v", result, err)
+		}
+		if _, err := connection.CallTool(callCtx, "exact", map[string]any{"count": json.Number("9007199254740992")}); err == nil || calls.Load() != 1 {
+			t.Error("FAIL adjacent integer reached handler")
+		}
+	})
+	t.Run("pointer-output-and-namespace-concurrency", func(t *testing.T) {
+		local := server(t, nil)
+		var group sync.WaitGroup
+		var registered atomic.Int32
+		for index := 0; index < 8; index++ {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				err := m.AddTool(local, &m.ToolRegistration{Name: "unique"}, func(context.Context, *m.ToolRequest, *input) (*p.CallToolResult, *output, error) {
+					return nil, nil, nil
+				})
+				if err == nil {
+					registered.Add(1)
+				} else if !errors.Is(err, m.ErrRegistration) {
+					t.Errorf("FAIL concurrent registration classification: %v", err)
+				}
+			}()
+		}
+		group.Wait()
+		if registered.Load() != 1 {
+			t.Errorf("FAIL concurrent registration count %d", registered.Load())
+		}
+		connection, callCtx := pair(t, local, nil)
+		if _, err := connection.CallTool(callCtx, "unique", map[string]any{"count": 0}); err != nil {
+			t.Errorf("FAIL nil pointer output normalization: %v", err)
+		}
+	})
+	t.Run("programmer-panic-propagates", func(t *testing.T) {
+		defer func() {
+			if recover() != panicMarker {
+				t.Error("FAIL programmer fault swallowed or replaced")
+			}
+		}()
+		_ = m.AddTool(s, &m.ToolRegistration{Name: "panic", InputSchema: panicSchema{}}, handler)
+	})
+	t.Run("generated-v2-explicit-schema", func(t *testing.T) {
+		local := server(t, nil)
+		handler := func(_ context.Context, _ *m.ToolRequest, value p.TextContent) (*p.CallToolResult, any, error) {
+			if value.Type != "text" || value.Text != "native" {
+				t.Error("FAIL generated v2 typed input")
+			}
+			return nil, nil, nil
+		}
+		if err := m.AddTool(local, &m.ToolRegistration{Name: "generated"}, handler); !errors.Is(err, m.ErrRegistration) {
+			t.Errorf("FAIL incompatible v2 inference silently accepted: %v", err)
+		}
+		schema := map[string]any{"type": "object", "properties": map[string]any{"type": map[string]any{"const": "text"}, "text": map[string]any{"type": "string"}}, "required": []string{"type", "text"}}
+		if err := m.AddTool(local, &m.ToolRegistration{Name: "generated", InputSchema: schema}, handler); err != nil {
+			t.Fatal(err)
+		}
+		connection, callCtx := pair(t, local, nil)
+		if _, err := connection.CallTool(callCtx, "generated", map[string]any{"type": "text", "text": "native"}); err != nil {
+			t.Errorf("FAIL generated v2 explicit-schema round trip: %v", err)
+		}
+	})
+}
+
+var panicMarker = errors.New("private programmer fault")
+
+type panicSchema struct{}
+
+func (panicSchema) MarshalJSONTo(*jsontext.Encoder) error { panic(panicMarker) }
+
+func TestG23OwnedFulfillment(t *testing.T) {
+	requests := decoded[p.InputRequiredResult](t, `{"resultType":"input_required","requestState":"round-1","inputRequests":{"sample":{"method":"sampling/createMessage","params":{"maxTokens":2,"messages":[{"role":"user","content":{"type":"text","text":"sample me"}}]}},"roots":{"method":"roots/list"},"elicit":{"method":"elicitation/create","params":{"mode":"form","message":"confirm","requestedSchema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}}}}`)
+	for _, method := range []string{"tool", "prompt", "resource"} {
+		t.Run(method, func(t *testing.T) {
+			s := server(t, nil)
+			var calls, callbacks atomic.Int32
+			inspect := func(state p.Field[string], responses p.Field[p.InputResponses]) bool {
+				calls.Add(1)
+				value, present := state.Get()
+				if !present {
+					return false
+				}
+				if value != "round-1" {
+					t.Error("FAIL request state lost")
+				}
+				values, ok := responses.Get()
+				if !ok || len(values.Additional) != 3 {
+					t.Error("FAIL input responses absent")
+					return true
+				}
+				roots, err := values.Additional["roots"].AsListRootsResult()
+				if err != nil || len(roots.Roots) != 1 || roots.Roots[0].URI != "file:///configured" {
+					t.Errorf("FAIL configured roots: %+v %v", roots, err)
+				}
+				sample, err := values.Additional["sample"].AsCreateMessageResult()
+				if err != nil || sample.Model != "owned-model" || sample.Role != "assistant" {
+					t.Errorf("FAIL sampling callback output: %+v %v", sample, err)
+				}
+				elicit, err := values.Additional["elicit"].AsElicitResult()
+				if err != nil || elicit.Action != "accept" {
+					t.Errorf("FAIL elicitation callback output: %+v %v", elicit, err)
+				}
+				return true
+			}
+			switch method {
+			case "tool":
+				add(t, s, "fulfill", func(_ context.Context, req *m.ToolRequest, _ input) (*p.CallToolResult, output, error) {
+					if !inspect(req.Params.RequestState, req.Params.InputResponses) {
+						return nil, output{}, req.RequireInput(requests)
+					}
+					return nil, output{Count: 3}, nil
+				})
+			case "prompt":
+				if err := m.AddPrompt(s, &m.PromptRegistration{Name: "fulfill"}, func(_ context.Context, req *m.PromptRequest) (*p.GetPromptResult, error) {
+					if !inspect(req.Params.RequestState, req.Params.InputResponses) {
+						return nil, req.RequireInput(requests)
+					}
+					return decoded[p.GetPromptResult](t, `{"resultType":"complete","messages":[]}`), nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			case "resource":
+				if err := m.AddResource(s, &m.ResourceRegistration{Name: "fulfill", URI: "file:///fulfill"}, func(_ context.Context, req *m.ResourceRequest) (*p.ReadResourceResult, error) {
+					if !inspect(req.Params.RequestState, req.Params.InputResponses) {
+						return nil, req.RequireInput(requests)
+					}
+					return decoded[p.ReadResourceResult](t, `{"resultType":"complete","contents":[],"cacheScope":"private","ttlMs":0}`), nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			session, ctx := pair(t, s, &m.ClientOptions{
+				Sampling: func(_ context.Context, request *p.InputRequest) (*p.InputResponse, error) {
+					callbacks.Add(1)
+					input, err := request.AsCreateMessageRequest()
+					if err != nil || len(input.Params.Messages) != 1 {
+						t.Error("FAIL sampling input lost")
+					}
+					return decoded[p.InputResponse](t, `{"role":"assistant","model":"owned-model","content":{"type":"text","text":"actual callback"}}`), nil
+				},
+				Roots: func(_ context.Context, request *p.InputRequest) (*p.InputResponse, error) {
+					callbacks.Add(1)
+					if _, err := request.AsListRootsRequest(); err != nil {
+						t.Error("FAIL roots input lost")
+					}
+					return decoded[p.InputResponse](t, `{"roots":[{"uri":"file:///configured","name":"configured"}]}`), nil
+				},
+				Elicitation: func(_ context.Context, request *p.InputRequest) (*p.InputResponse, error) {
+					callbacks.Add(1)
+					if _, err := request.AsElicitRequest(); err != nil {
+						t.Error("FAIL elicitation input lost")
+					}
+					return decoded[p.InputResponse](t, `{"action":"accept","content":{"ok":true}}`), nil
+				},
+			})
+			var err error
+			switch method {
+			case "tool":
+				_, err = session.CallTool(ctx, "fulfill", map[string]any{"count": 1})
+			case "prompt":
+				_, err = session.GetPrompt(ctx, "fulfill", nil)
+			case "resource":
+				_, err = session.ReadResource(ctx, "file:///fulfill")
+			}
+			if err != nil || calls.Load() != 2 || callbacks.Load() != 3 {
+				t.Errorf("FAIL owned fulfillment method=%s calls=%d callbacks=%d error=%v", method, calls.Load(), callbacks.Load(), err)
+			}
+		})
+	}
+}
+
+func TestG24InputDiscriminators(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"role":"wrong","model":"x","content":{"type":"text","text":"x"}}`, `{"roots":null}`, `{"action":"wrong"}`} {
+		var result p.InputResponse
+		if err := codec.Unmarshal([]byte(raw), &result, codec.DefaultBounds()); err == nil {
+			t.Errorf("FAIL input discriminator accepted %s", raw)
+		}
+	}
+}
+
+func TestG23OwnedFulfillmentFailures(t *testing.T) {
+	for _, mode := range []string{"absent", "cancelled", "wrong-response", "invalid-response", "repeated", "handler-error"} {
+		t.Run(mode, func(t *testing.T) {
+			scenario := func(t *testing.T) {
+				s := server(t, nil)
+				var calls, callbacks atomic.Int32
+				callbackStarted := make(chan struct{})
+				requests := decoded[p.InputRequiredResult](t, `{"resultType":"input_required","requestState":"continue","inputRequests":{"roots":{"method":"roots/list"}}}`)
+				add(t, s, "rounds", func(_ context.Context, req *m.ToolRequest, _ input) (*p.CallToolResult, output, error) {
+					calls.Add(1)
+					if mode == "handler-error" {
+						return nil, output{}, errors.New("private callback secret")
+					}
+					return nil, output{}, req.RequireInput(requests)
+				})
+				options := &m.ClientOptions{}
+				if mode != "absent" {
+					options.Roots = func(ctx context.Context, _ *p.InputRequest) (*p.InputResponse, error) {
+						callbacks.Add(1)
+						if mode == "cancelled" {
+							close(callbackStarted)
+							<-ctx.Done()
+							return nil, ctx.Err()
+						}
+						if mode == "wrong-response" {
+							return decoded[p.InputResponse](t, `{"action":"accept"}`), nil
+						}
+						if mode == "invalid-response" {
+							return &p.InputResponse{}, nil
+						}
+						return decoded[p.InputResponse](t, `{"roots":[]}`), nil
+					}
+				}
+				session, ctx := pair(t, s, options)
+				if mode == "cancelled" {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+					defer cancel()
+				}
+				var result *p.CallToolResult
+				var err error
+				if mode == "cancelled" {
+					done := make(chan struct{})
+					go func() {
+						result, err = session.CallTool(ctx, "rounds", map[string]any{"count": 1})
+						close(done)
+					}()
+					select {
+					case <-callbackStarted:
+					case <-done:
+						t.Fatalf("FAIL cancellation boundary not exercised before return: %v", err)
+					}
+					<-done
+				} else {
+					result, err = session.CallTool(ctx, "rounds", map[string]any{"count": 1})
+				}
+				if mode == "handler-error" {
+					if err != nil || result == nil {
+						t.Errorf("FAIL tool-error construction: %+v %v", result, err)
+					} else {
+						isError, _ := result.IsError.Get()
+						if !isError {
+							t.Error("FAIL tool error not marked")
+						}
+						body, _ := codec.Marshal(result, codec.DefaultBounds())
+						if strings.Contains(string(body), "private callback secret") {
+							t.Error("FAIL handler secret exposed")
+						}
+					}
+				} else if err == nil {
+					t.Error("FAIL fulfillment failure returned success")
+				}
+				if mode == "repeated" {
+					if calls.Load() != 10 || callbacks.Load() != 9 {
+						t.Errorf("FAIL bounded explicit rounds calls=%d callbacks=%d", calls.Load(), callbacks.Load())
+					}
+				} else if calls.Load() != 1 {
+					t.Errorf("FAIL terminal failure blindly reissued side effects: %d", calls.Load())
+				}
+				switch mode {
+				case "cancelled":
+					if callbacks.Load() != 1 || !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, m.ErrCancelled) {
+						t.Errorf("FAIL cancellation boundary not exercised callbacks=%d error=%v", callbacks.Load(), err)
+					}
+				case "wrong-response", "invalid-response":
+					if callbacks.Load() != 1 || !errors.Is(err, m.ErrProtocol) {
+						t.Errorf("FAIL invalid callback response not exercised callbacks=%d error=%v", callbacks.Load(), err)
+					}
+				case "absent":
+					if callbacks.Load() != 0 || !errors.Is(err, m.ErrProtocol) {
+						t.Errorf("FAIL absent callback classification: %v", err)
+					}
+				case "repeated":
+					if !errors.Is(err, m.ErrResourceLimit) {
+						t.Errorf("FAIL round-limit classification: %v", err)
+					}
+				}
+			}
+			if mode == "cancelled" {
+				synctest.Test(t, scenario)
+			} else {
+				scenario(t)
+			}
+		})
+	}
+}
+
+func TestG25BridgeRemovalBoundary(t *testing.T) {
+	// No runtime SDK handle or extraction method may be reachable from consumers.
+	for _, typ := range []reflect.Type{reflect.TypeFor[m.Server](), reflect.TypeFor[m.Client](), reflect.TypeFor[m.ClientSession](), reflect.TypeFor[transport.Handle]()} {
+		for _, receiver := range []reflect.Type{typ, reflect.PointerTo(typ)} {
+			for index := 0; index < receiver.NumMethod(); index++ {
+				method := receiver.Method(index)
+				if exposesRuntime(method.Type, map[reflect.Type]bool{}) {
+					t.Errorf("FAIL SDK runtime escaped: %v", method)
+				}
+			}
+		}
+	}
+}
+
+func exposesRuntime(typ reflect.Type, seen map[reflect.Type]bool) bool {
+	if seen[typ] {
+		return false
+	}
+	seen[typ] = true
+	if strings.HasPrefix(typ.PkgPath(), "github.com/"+"modelcontextprotocol/") {
+		switch typ.Name() {
+		case "Client", "Server", "ClientSession", "ServerSession", "Connection", "Transport", "InputRequest", "InputResponse", "Request", "MethodHandler":
+			return true
+		}
+	}
+	if typ.PkgPath() != "" && !strings.HasPrefix(typ.PkgPath(), "github.com/maccavelli/go-mcp-lib") && !strings.HasPrefix(typ.PkgPath(), "github.com/"+"modelcontextprotocol/") {
+		return false
+	}
+	switch typ.Kind() {
+	case reflect.Pointer, reflect.Array, reflect.Slice, reflect.Chan:
+		return exposesRuntime(typ.Elem(), seen)
+	case reflect.Map:
+		return exposesRuntime(typ.Key(), seen) || exposesRuntime(typ.Elem(), seen)
+	case reflect.Func:
+		for index := 0; index < typ.NumIn(); index++ {
+			if exposesRuntime(typ.In(index), seen) {
+				return true
+			}
+		}
+		for index := 0; index < typ.NumOut(); index++ {
+			if exposesRuntime(typ.Out(index), seen) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for index := 0; index < typ.NumField(); index++ {
+			field := typ.Field(index)
+			if field.IsExported() && exposesRuntime(field.Type, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}

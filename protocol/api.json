@@ -6,7 +6,7 @@
   "sdk-module": "github.com/modelcontextprotocol/go-sdk",
   "sdk-version": "v1.8.0",
   "sdk-module-sum": "h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=",
-  "sdk-context-sha256": "b6f8c43eed4ca771695ddf38ed62597a67e4033d21eb0a2f9848381f9bc386b9",
+  "sdk-context-sha256": "83aaceee3b229df6b8f31965d38c4f0bba60c02dec25d8bf98633d32b6e47199",
   "declarations": [
     {
       "name": "Annotations",

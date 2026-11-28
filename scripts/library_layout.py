@@ -8,7 +8,9 @@ from pathlib import Path
 
 MODULE = "github.com/maccavelli/go-mcp-lib"
 PACKAGES = {"mcp": "mcp", "mcp/internal/sdkbridge": "sdkbridge",
-            "codec": "codec", "protocol": "protocol", "internal/validation": "validation"}
+            "codec": "codec", "protocol": "protocol", "internal/validation": "validation",
+            "transport": "transport", "internal/transporthandle": "transporthandle",
+            "internal/contracttest": "contracttest"}
 
 
 def module_path(path: Path) -> str:
@@ -70,6 +72,8 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
                 reason = "independent capability imports runtime"
             elif owner.startswith(private) and imported == runtime:
                 reason = "private bridge imports its owning runtime"
+            elif owner == runtime and imported == MODULE + "/transport":
+                reason = "runtime imports public transport constructors"
             elif owner != runtime and not owner.startswith(runtime + "/") and imported.startswith(private):
                 reason = "sibling imports runtime-private implementation"
             if reason:

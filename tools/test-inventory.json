@@ -282,6 +282,38 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestSDKResultProjection"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestConsumerImportGuard"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestPublicConsumer"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestInternalTransportOwnership"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestOpaqueHandles"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestForeignResponseCacheDisabled"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge",
+        "test": "TestInputCodecDiscriminators"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge",
+        "test": "TestInputRequestParamsBoundary"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge",
+        "test": "TestInputRequiredRootsAdapter"
       }
     ],
     "generator": [

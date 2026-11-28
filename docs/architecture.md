@@ -12,6 +12,9 @@ the prepared toolchain and dependency versions are pinned in
 go.mod                         runtime module; no Go files at the repository root
 mcp/                           owned server/client runtime, sessions and registrations
   internal/sdkbridge/          private SDK value conversions for the runtime
+transport/                     opaque connection constructors; wire guards remain Stage 7
+internal/transporthandle/      private shared transport ownership and single-use claim
+internal/contracttest/         independent SDK-free consumer modules and contract fixtures
 codec/                         independent strict raw-JSON API
 protocol/                      generated wire data, codecs, schema and contract inventories
 internal/validation/           shared schema validation and its colocated fixtures/tests
@@ -23,7 +26,7 @@ tools/                         pinned tool metadata, test inventories and retain
 docs/                          decisions, execution records, reports and task guides
 ```
 
-Consumers import `github.com/maccavelli/go-mcp-lib/mcp`, `/codec` or `/protocol`
+Consumers import `github.com/maccavelli/go-mcp-lib/mcp`, `/transport`, `/codec` or `/protocol`
 for the capability they need. The module root has no compatibility facade.
 The generator under `cmd/mcpgen/` is executable maintainer tooling, separate
 from the library's imports and dependency graph.
@@ -43,6 +46,29 @@ allowed SDK data-type closure.
 bridge. The bridge does not import its owning runtime. Go's internal-package
 rule prevents unrelated sibling packages from importing the bridge. Library
 packages do not import command tooling.
+
+`transport` and `mcp` share an opaque handle through
+`internal/transporthandle`; neither public package imports the other. A handle
+retains the original SDK transport/connection and permits one connection claim,
+including across value copies. Public constructors supply in-memory and stdio
+handles. They do not yet implement Stage 7's raw-frame, HTTP/SSE or lifecycle
+policy, and the public handle has no SDK extraction method.
+
+One receiving bridge takes a fresh operation snapshot. Trusted observation
+wraps mandatory validation/capability checks, authorization, admission, user
+middleware and SDK dispatch. Final output validation also covers transformed
+and short-circuit results. Configuration snapshots are detached; rejected
+declarations leave registration/output state available for corrected retry.
+Classified public errors have bounded sanitized messages and private causes.
+Application response caching is disabled at both SDK-facing boundaries.
+
+Owned input callbacks use `InputHandler` over generated request/response
+envelopes for sampling, roots and elicitation. The private bridge validates
+canonical inputs before using the SDK's public map codecs; SDK automatic
+fulfillment is disabled. Bounded owned fulfillment preserves request state and
+rejects mismatched response variants and blind retries after terminal errors.
+The pinned roots decoder needs a detached empty-params projection for a valid
+omitted params field; explicit null still rejects.
 
 Unit tests and external consumer tests live with their owning packages. The
 generator module retains its own integration tests and fixtures. Root-module
@@ -112,15 +138,22 @@ Owned codecs preserve exact raw numbers, field presence, unknown members and
 native JSON v2 semantics. Differential tests exercise actual SDK legacy hooks.
 The pinned SDK's dynamic `any` decoding can round large numbers; a passing owned
 codec differential does not establish lossless SDK transport behavior. R5 and
-the guarded transport stages retain their separate live-boundary obligations.
+the guarded transport stages have separate live-boundary obligations; runtime
+dispatch evidence does not qualify outer raw-frame handling.
 
 ## Completion status
 
 The [framework PLAN](decisions/0002-PLAN-build-schema-driven-mcp-framework.md)
-records qualification by phase. R2/R3 generation/publication and R4
-codec/canonical-validation repairs are qualified. R5 runtime integration and
-Stage 7 transport guards remain pending.
+records qualification by phase. R1–R5 prerequisite repairs are qualified,
+including runtime integration and the independent public consumer. Stage 7
+transport guards are the next implementation stage, pending owner review and
+execution approval.
 Complete conformance, preflight receipts and security integration remain later
 work; passing the local foundation does not establish those unfinished exits.
+The first consumer is `mcp-server-magictools`. Its stdio, Streamable HTTP
+JSON/SSE, downstream clients and application helpers require a compatibility
+assessment and migration after guarded transport qualification. R5 permits
+useful API/in-memory exploration; it does not establish that application as
+ready for actual transport adoption or provide a tagged release.
 Operator host configuration, skills and global Git hooks are maintained outside
 the repository. Upstream-forge configuration is outside this local Make scope.

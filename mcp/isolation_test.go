@@ -155,7 +155,7 @@ func newPair(t *testing.T, server *Server) *pair {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = server.sdk.Connect(ctx, serverTransport.transport(), nil)
+		_, _ = server.Connect(ctx, serverTransport)
 	}()
 	client, err := NewClient(&ClientOptions{
 		Implementation: &mcplib.Implementation{Name: "pair-client", Version: "1.0.0"},

@@ -1,5 +1,14 @@
 # 0006-REPORT — Stage 3 execution: emission and API contract qualification
 
+**Current evidence annotation — 2026-11-28:** the original completion claim,
+disposition counts and placeholder limits below are historical. R2/R3's
+reviewed generated API, alias closure, complete candidate and publication
+repairs are qualified; R4/R5 provide actual codec/runtime integration and
+native minimum/preferred compiler evidence. See
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and RA09–RA11 mapping. Original observations remain
+intact; cross-compilation alone is not native execution or release evidence.
+
 Execution evidence for stage 3 of
 [0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md).
 

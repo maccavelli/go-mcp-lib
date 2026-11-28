@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-27
+date: 2026-11-28
 ---
 
 # Build a schema-driven MCP framework around the upstream Go SDK
@@ -1254,6 +1254,89 @@ the additional WSL runner, CGO-free ordinary operation and race-only CGO.
   and divergence of an entire SDK merely to supply enhancements.
 
 ## More Information
+
+### Qualification evidence 2026-11-28 — R1–R5 prerequisite repairs qualified
+
+The paired PLAN's dated R5 exit supersedes the earlier unqualified execution
+notes below. R1–R5 prerequisite repairs are qualified, including the actual
+SDK-free consumer, live Option D callbacks, stable callback-signature deletion
+proof, mandatory dispatch/final-output guards, minimum/preferred compiler
+matrices on all three native targets, additional WSL, separate physical-Linux
+race checks, actual bypass plants and the canonical Make pre-add/lint exit.
+The original Stage 0–6 reports retain historical observations with links to
+that current evidence; they are not standalone release certificates.
+
+The Windows floor event loss was reproduced in the common runner with a
+preferred-compiler producer. Inspecting file metadata instead of its shared
+output cursor fixes capture while preserving limits, timeouts, retained output
+and strict event accounting. Real native producer comparisons and deliberately
+missing/altered records verify the repair. Only verified synthetic payload logs
+are released by the stress probe; ordinary and unexpected gate logs remain.
+Linux's full temporary-volume failures are preserved as failures; same-source
+verification on a volume with sufficient capacity passed without changing
+assertions or pins. The PLAN records the identities and exact results.
+
+No architectural scope is being reduced: Stage 7 transport/raw-frame/lifecycle
+policy is unimplemented, and later resource/readiness/conformance/security and
+release obligations remain. R5 qualifies the owned runtime boundary, not an
+application's production transport use. Stage 7 execution and the first
+consumer's migration still require the owner's separate authorization.
+
+### Owner update 2026-11-28 — First consumer
+
+| Case | Owner ruling |
+| :--- | :--- |
+| First consumer ordering | decided — `mcp-server-magictools` is the first consumer; its actual compatibility and transport checks precede a readiness claim. |
+
+The owner named `mcp-server-magictools` as the first consumer. This supersedes
+the earlier first-consumer ordering for gobble; the client/server capability
+requirements and Option D ruling remain. R5's canonical runtime/API exit is
+the integration checkpoint. Stage 7's guarded transport and lifecycle exit is
+required before that runtime evidence can qualify actual stdio/HTTP use. A
+consumer-specific compatibility assessment is read-only until its implementation
+is separately authorized; this update does not authorize another repository's
+mutation or claim consumer readiness.
+
+### Qualification evidence 2026-11-28 — Stable input callback envelopes
+
+Option D's runtime callback slots now use the owned `InputHandler` signature
+over generated `InputRequest`/`InputResponse` envelopes, independent of
+feature-specific parameter/result names. The private adapter selects the
+capability-specific callback and rejects a response variant of the wrong
+method. Real callback/state/response cases through tools, prompts and resources
+and the response-variant bypass plant passed the preferred native matrix.
+
+G25's scratch design proof now deletes eleven generated sampling/roots message
+DTOs and their dependent declaration helpers, removes private method
+projections and replaces private fulfillment with unsupported-operation stubs.
+A stable-signature consumer still compiles. Introducing a dependency on a
+deleted roots DTO fails compilation; separately changing the input-handler
+signature fails consumer compilation. Those controls passed on all three
+preferred native targets and WSL. This establishes the retained callback
+signature boundary; application logic using a removed feature's deleted helper
+would still need migration. No hypothetical future SDK has been qualified,
+no stub is installed in the live runtime, and the separate Windows minimum-
+compiler event rejection in the PLAN leaves R5 as a whole unqualified.
+
+### Qualification evidence 2026-11-27 — Optional roots params in Option D
+
+R5's pass-3 probe found a concrete limit in the existing public-codec assumption:
+the pinned SDK map decoder rejects a canonical `roots/list` input request whose
+optional `params` is absent with `unexpected end of JSON input`; the same SDK
+decoder accepts an empty params object. Owned canonical decoding accepts both
+valid forms and rejects explicit null. Preserve that owned contract. The
+private bridge may project the already validated absent form to an empty SDK
+params object in a detached copy before invoking the public SDK codec. This
+refines G23/G24's existing conversion boundary; it grants no relaxation of
+canonical validation, deprecated-symbol policy or immutable caller inputs.
+
+`TestInputRequiredRootsAdapter` exercises absent and empty valid controls,
+explicit-null rejection, the actual SDK decoder difference and unchanged owned
+bytes. The live SDK-free consumer exercises the omitted form through tools,
+prompts and resources. A scratch plant removing the adaptation failed with
+`FAIL valid omitted roots params rejected`. These observations establish the
+specific codec boundary; R5 as a whole remains unqualified pending the PLAN's
+race, plant, matrix and pre-add exits.
 
 ### Amendment 2026-11-27 — Functional runtime placement accepted
 

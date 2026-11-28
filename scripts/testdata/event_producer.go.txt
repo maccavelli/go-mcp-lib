@@ -1,0 +1,21 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	count, err := strconv.Atoi(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	payload := strings.Repeat("x", 96)
+	for sequence := 0; sequence < count; sequence++ {
+		if _, err := fmt.Fprintf(os.Stdout, "%08d %s\n", sequence, payload); err != nil {
+			panic(err)
+		}
+	}
+}

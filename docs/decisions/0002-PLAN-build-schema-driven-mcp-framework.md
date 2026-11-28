@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-11-27
+date: 2026-11-28
 associated-madr: 0002-MADR-build-schema-driven-mcp-framework.md
 ---
 
@@ -26,11 +26,15 @@ installed-tree qualification passed on 2026-11-27. The coherent R2/R3 commit is
 `d1276de4761aa77d6d3389370e6781c049753131`, including the qualified Make/hook
 repair and pass-7 installed checks described below.
 R4 codec/canonical-validator qualification passed on 2026-11-27, as recorded
-in pass 7 below. R5 and Stage 7 remain pending.
+in pass 7 below. R5's qualified exit is recorded on 2026-11-28 after the
+approved passes 11–14. Earlier unqualified entries remain historical evidence.
+Stage 7 is the next implementation stage, pending owner review and execution
+approval.
 The owner committed and pushed the R2 work in progress as `5c00e36` on
 2026-11-26. That historical checkpoint was not a qualified R2/R3 exit;
 the reviewed contract has now been safely published and requalified locally.
-The overall PLAN remains in-progress. Stage 7 is not ready to start.
+The overall PLAN remains in-progress. R1–R5 prerequisite repairs are qualified;
+this does not authorize Stage 7, publish a release or migrate a consumer.
 
 The 2026-11-25 research refinement below evaluates three implementation options
 per repair and specifies the recommended work. It is a reviewable planning
@@ -833,7 +837,8 @@ passing. Stage 7 remains pending prerequisite evidence and execution approval.
 
 #### Repair acceptance mapping
 
-These are planned maintained groups, not existing tests. Python groups are
+The original planning inventory below is now implemented and qualified through
+R1–R5; see the dated execution entries for actual locations and results. Python groups are
 `unittest.TestCase` classes with named test methods; Go groups are top-level Go
 tests with named subcases. Gate reconciliation uses the exact group IDs.
 The full expected-state matrix is in MADR RA01–RA20 and the steps above.
@@ -1706,6 +1711,582 @@ re-run qualification, rather than pairing old generated code with new inputs.
   occurred without its separate explicit authorization.
 
 ## Execution Record
+
+### 2026-11-28 — R5 qualified exit and prerequisite reconciliation
+
+R5 meets its written prerequisite-repair exit. The earlier Windows floor stream
+failure was reproduced in the capture runner with the preferred compiler as
+well, repaired without weakening accounting, and requalified with the actual
+minimum compiler. No open R5 case is being deferred to obtain this exit.
+Stage 7 remains a distinct, unstarted implementation/review boundary.
+
+| Acceptance or evidence owner | Qualified result |
+| :--- | :--- |
+| RA01–RA04 / R1 | Reviewed required inventory and all 23 maintained gate/preparation tests pass; malformed, missing, skipped, duplicate, failed and unfinished event streams still fail. Actual generated/handwritten lint plants passed through `make lint`. |
+| RA05–RA11 / R2 | Complete pinned input/model/mapping and actual-candidate checks pass; reviewed API/alias closure and real schema codecs remain qualified after the runtime changes. |
+| RA12–RA14 / R3 | Existing publication/recovery/CLI integration tests pass in both compiler matrices; installed generation is drift-free. Only reviewed provenance metadata changed during R5 publication; schema/SDK versions and emitted Go bytes remain fixed. |
+| RA15–RA17 / R4 | Raw guards, exact-number/canonical profile, actual SDK differentials and original fixture reconciliation pass; real raw/validator/SDK bypass plants were caught. |
+| RA18 / R5 | Actual dispatch enforces capability/input, authorization and admission before user effects; final output checks cover transforms and short circuits; each middleware link runs once. |
+| RA19 / R5 | Independent temporary consumer imports only public library packages, with no direct SDK import or workspace assistance. Canonical operations, notifications, connection ownership and two-server/two-connection isolation pass. |
+| RA20 / R5 | Declaration rollback/retry, immutable snapshots, schema inference/defaults, exact values, bounded private-cause errors, cancellation and disabled application caching pass. |
+| G23 / G24 | Real sampling, roots and elicitation callbacks/state run through tools, prompts and resources; malformed/wrong-method responses, missing callbacks, cancellation, terminal failure and empty-round bounds are tested. Actual SDK discriminator and omitted-roots-param differences have negative controls. |
+| G25 | Removing eleven real generated feature DTOs plus dependent helpers in scratch preserves the envelope callback signature. A deleted-DTO signature plant and a changed callback signature both fail compilation as intended. No stub enters production. |
+| Native and compiler matrix | Go 1.27.4 and Go 1.27.0 functional/generation qualification pass on Windows/amd64, physical Linux/amd64 and macOS/arm64. WSL is additional preferred-compiler evidence. Each run accounts 2,149 runtime test/subtest events across eight packages and 347 generator events across twelve packages. |
+| Race / CGO | Physical Linux passes the preferred-compiler runtime and independent-consumer race checks with CGO enabled only for race. Ordinary preparation, vet, tests, generation and cross-target builds keep CGO disabled. |
+| Final canonical pre-add | `make pre-add-check` on native macOS: exit 0, 160s; both modules formatted, vetted, freshly tested and checked by golangci-lint plus standalone Revive, including generated files; zero lint findings. |
+
+Pass-14 producer/checker source identity is
+`092ea0ad8d3c09ce5bfd2017ffead34f089fb07498fe53dfd8e96411fc16e40f`.
+The queued `python3 -B -u scripts/qualify_output_retention.py --allow-network`
+checks exited 0 on Windows (40s), macOS (15s) and physical Linux (24s).
+Each compares two native compiler versions, three capture modes and three
+rounds: all eighteen captures retain 65,536 exact records / 6,946,816 bytes,
+SHA-256 `844f072291ad2fa1bc9f05a1d44c183a66ead10d76ea1e791e943c787ae67f44`.
+Each also passes all 23 checker tests, source preservation and both deliberate
+producer mutations: `FAIL producer records were lost` and `FAIL producer
+records were changed`. The controls compile and execute the altered scratch
+producers successfully before crediting those exact oracle failures.
+
+The first pass-14 physical-Linux driver exited 1 during pinned linter linking:
+`mapping output file failed: no space left on device`. Its bytes/checker leaves
+passed, but that driver is not credited as successful. A wrapper dispatch to
+WSL failed before checks because its Python script path was missing; a direct
+physical-host invocation initially could not locate the queue wrapper. Both
+are retained as failed orchestration, not product evidence. The verified
+shipped queue then ran the unchanged physical-Linux scratch copy. Changing
+only `TMPDIR` left Go's independently configured `GOTMPDIR` on the full volume
+and still failed preparation. Setting both to a private directory on the
+verified cache volume resolved the execution precondition: pinned linter,
+dependency/schema/conformance preparation, bytes, checker controls and source
+preservation all pass. No compiler/tool pin, assertion, test, timeout or output
+limit changed; other projects' files and logs were not removed. This is
+same-source verification within pass 14, not a new source repair revision.
+
+The full preferred matrix retains pass-9 source identity and results below;
+the repaired floor/capture lanes retain pass-12 identity and results. Passes
+13–14 change only synthetic producer/oracle tests and their verified payload
+cleanup. Runtime/generator Go bytes, generated output and the pass-12 production
+capture implementation remain unchanged. Reuse those equivalent passing leaves;
+do not repeat unrelated full suites for record annotations alone. The deliberately
+interrupted duplicate pre-add remains exit 130 and receives no passing credit.
+
+Original Stage 0–6 reports now carry dated annotations linking to this execution
+record; their original observations and failed completion claims remain intact.
+The architecture and index identify the current package/API state. This closes
+the audit's prerequisite repair work, not the full framework acceptance plan.
+Stage 7 still owns outer raw-frame/version/stdio/HTTP/SSE and lifecycle guards;
+Stages 8–10 retain quotas/observation, complete readiness/conformance/security
+integration and release documentation. Review this evidence before authorizing
+Stage 7. No Stage 7 source, tag, push or other-repository mutation is included.
+
+The first consumer is `mcp-server-magictools`. A read-only dependency/use check
+found Go 1.26.11 with preferred 1.27.4, SDK v1.6.1 and mcplib v1.4.1, plus stdio,
+Streamable HTTP JSON/SSE, downstream stdio clients and application helpers.
+R5 is a useful API/in-memory integration checkpoint; it is not a drop-in
+replacement for those dependencies. Guarded transport qualification in Stage 7
+and explicit consumer compatibility/migration checks precede an actual-use
+readiness claim. Consumer changes require their own authorization.
+
+### 2026-11-28 — R5 pass 13 storage failure; pass 14 bounds synthetic artifacts
+
+The expanded regression passed on native Windows: both deliberately altered
+scratch binaries compiled/executed successfully, then the unchanged oracle
+reported `FAIL producer records were lost` and `FAIL producer records were
+changed`. The physical-Linux run failed its execution precondition with
+`OSError: [Errno 28] No space left on device`; no Linux broken-producer result
+was credited. Its temporary volume had about 2.4 MB available. The interrupted
+duplicate workspace resides on a different volume, so deleting it would not
+resolve the temporary-space failure and it was left untouched.
+
+Identified twelve completed synthetic transcripts by exact expected length and
+SHA-256, empty stderr, their creation wave and the owned log-directory shape.
+Copied those 83,361,792 bytes to the cache volume, verified destination hashes,
+then reclaimed their temporary-volume copies. A private archive manifest retains
+their locations and identities. Application streams, unexpected outputs and
+failure logs were not removed. Available temporary space rose to 85,721,088
+bytes at that observation.
+
+Pass 14 makes only the producer probe and its regression release their own
+deterministic data transcripts after successful byte/oracle verification.
+Unexpected/corrupt output remains retained; ordinary gate/product log retention
+is unchanged. Re-run the affected producer/checker controls on the native fleet.
+Runtime/generator implementation, pins, generated output, gate limits and strict
+accounting remain unchanged from the passing qualification and pre-add results.
+
+### 2026-11-28 — R5 pass 12 exit; pass 13 verifies the regression's own oracles
+
+The metadata-monitoring repair passed all eighteen exact-byte comparisons and
+all 23 checker regressions on native Windows, physical Linux and native macOS.
+The rejected Windows minimum-compiler qualification now passes both modules,
+strict accounting and generated checks; the complete repaired-capture driver
+exited 0 after 219s on Windows. Physical Linux's floor, empty-round control and
+preferred-compiler race run exited 0 after 752s. The macOS capture driver exited
+0 after 12s and the final canonical `make pre-add-check` passed both modules,
+formatting, vet, fresh accounted tests and both lint owners, exit 0 after 160s.
+
+A fleet reroute was dispatched after the macOS pre-add job had already finished.
+Stopped only that unnecessary duplicate through its own runner handler, exit
+130, with its remote process group terminated. It is not qualification evidence;
+the completed macOS pre-add is the required passing result. No owned verification
+job was intentionally left running for handoff.
+
+Pass 13 completes the new regression's explicit broken-input obligation: use
+the same length/hash oracle for the valid real Go producer and two deliberately
+altered scratch producer binaries, one omitting a record and one changing bytes
+without changing length. Require successful compilation/execution before
+crediting the exact assertion failures. The production capture implementation,
+runtime/generator Go sources, pins and published generation remain unchanged
+from their passing results. Re-run the checker controls on the native fleet;
+do not repeat unrelated module/compiler leaves solely for this oracle test.
+
+### 2026-11-28 — R5 pass 11 reproduced retained-output loss; pass 12 repair
+
+The native Windows byte probe reproduced loss with the preferred Go 1.27.4
+producer, so a Go 1.27.0-specific test-converter explanation is not supported.
+The actual runner retained 65,536 exact records once, then lost 1,272 bytes and
+954 bytes in two subsequent captures. The metadata-monitored file sink and pipe
+sink each retained all 6,946,816 expected bytes in all three runs, with identical
+SHA-256 `844f072291ad2fa1bc9f05a1d44c183a66ead10d76ea1e791e943c787ae67f44`.
+The independent oracle rejected a deliberately removed record. The command
+exited 1 on the observed losses and an independent floor-selection diagnostic:
+offline automatic toolchain selection refused checksum-database verification.
+No floor-producer comparison is claimed from that pass.
+
+Pass 12 changes only size monitoring in `gate_common.run`: inspect open-file
+metadata with `os.fstat`, without querying the output cursor shared with the
+child. Preserve the output limit, timeout, process termination, retained bytes
+and strict test accounting. Add a maintained real-producer byte/hash regression
+to the existing A02 checker tests. Repair the probe's offline compiler lookup
+to use the already prepared official toolchain executable directly, verify its
+exact version/native target and retain its executable hash. Rerun both producer
+versions and all capture modes, checker failure controls and the rejected native
+Windows floor qualification. This is a common-runner repair, not an SDK pin or
+runtime behavior change; requalify its affected capture paths on the fleet.
+
+### 2026-11-28 — R5 deviation: passes 11–14 approved
+
+The owner selected A, approving passes 11–14 for the recorded native Windows
+minimum-compiler event loss, an evidence-based capture/converter repair,
+deliberate corruption controls and affected qualification. Execute the accepted
+`0002-MADR-build-schema-driven-mcp-framework.md` and this PLAN. Preserve both
+compiler pins, every native target and test outcome, strict event accounting,
+all existing deadlines and ordinary CGO-off/race-only CGO-on execution. Commit
+the coherent R5 phase on main only after all remaining exits pass. No push,
+tag, other-repository mutation or Stage 7 implementation is authorized.
+
+Pass 11 adds a bounded retained-output probe and a standard-library Go producer
+fixture. Compile identical numbered-record output with each pinned native
+compiler; compare the actual runner, a file-metadata-monitored file sink and a
+pipe sink against independent exact bytes. Record counts, hashes and the first
+different record. Show that the oracle rejects deliberately removed bytes.
+This isolates output retention from test-event conversion before changing the
+production runner. Any unresolved reporter issue still requires evidence, not
+an assumed compiler bug. Pass 15 requires a new allowance.
+
+### 2026-11-28 — R5 native preferred matrix passed; Windows floor events rejected
+
+Pass-9 source identity:
+`3ba40f7882e062155ffe430a22d2e9507735b06c8348201c23f33245274732d7`.
+Each preferred run prepared the unchanged Go 1.27.4/tool pins, passed both
+modules' formatting, standalone vet, fresh accounted tests and both lint owners,
+then passed layout/review controls, eighteen live runtime bypass plants, the
+eleven-DTO removal proof, both signature controls, prior raw/validator/SDK
+plants, actual six-target candidate qualification, generated drift and source
+preservation. Actual commands are the queued
+`python3 -B -u scripts/qualify_r5.py --allow-network` runs.
+
+| Environment | Exit and elapsed | Result |
+| :--- | :--- | :--- |
+| Native Windows/amd64, preferred Go 1.27.4 | 0; 299s | Qualified for the written R5 preferred checks |
+| Physical Linux/amd64, preferred Go 1.27.4 | 0; 840s | Qualified for the same checks; slower generator/recovery execution is not a skipped case |
+| Native macOS/arm64, preferred Go 1.27.4 | 0; 285s | Qualified for the same checks |
+| Additional WSL Linux/amd64, preferred Go 1.27.4 | 0; 212s | Qualified; original stopped distro state restored |
+| Native macOS/arm64, minimum Go 1.27.0 | 0; 227s | Both modules' fresh accounted tests and six-target generated check passed |
+| Native Windows/amd64, minimum Go 1.27.0 | 1; 255s | Generator and generated check passed; runtime event accounting rejected three inconsistent/missing transitions |
+
+Native macOS reported 2,149 passing runtime test/subtest events across eight
+packages and 347 generator events across twelve packages, with no unapproved
+skips or missing required groups. `make gate-selftest` also passed on macOS,
+exit 0 after 14s, including real handwritten/generated documentation/naming
+plants through `make lint`. Pass 10's independent public empty-round proof
+passed on native Windows, exit 0 after 6s; the three-operation valid control
+bounded empty rounds at three calls, and the compilable bound bypass failed its
+exact counter assertion. Its live runtime/generator implementation is unchanged
+from pass 9. The physical-Linux floor/empty/race run remains admitted in its
+race-aware queue; append its completed result before handoff.
+
+Windows floor evidence is retained rather than waived. In the first runtime
+stream, the `uniqueItems.json` group
+`uniqueItems=false_with_an_array_of_items` starts but has no terminal event; its
+`non-unique_array_extended_from_[false,_true]_is_valid` child starts without a
+terminal event. The next group,
+`uniqueItems=false_with_an_array_of_items_and_additionalItems=false`, has a
+terminal pass without its start. `scripts/gate_common.py` correctly reports
+`duplicate or invalid None -> pass` and the two `missing terminal test result`
+failures. The actual Go command exited zero. Raw adjacent JSON lines omit these
+events and their corresponding frame-output lines; the omission is not created
+by the Python state-accounting function. The same floor compiler's later
+runtime execution inside actual-product generator qualification contains all
+those transitions. Neither observation qualifies the rejected first run.
+
+This result path and `internal/validation/suite_test.go` are unchanged from HEAD;
+the failure is newly observed during native minimum-compiler qualification,
+not established as a new runtime regression. The origin remains unproven:
+separate compiler/test-event emission from retained-file capture before fixing
+either. No claim of an upstream Go bug is made. Keep exact compiler identities,
+all assertion outcomes, native targets and strict stream reconciliation.
+
+Recommended next work: reproduce the boundary with byte-preserved file and
+pipe captures and the exact native floor binary; locate where the events first
+disappear. If capture is responsible, repair that mechanism and add a real
+producer/retention stress control. If the converter is responsible, qualify the
+official separate test-binary/converter composition, retaining execution of
+the floor-built binary and a pinned, verified reporter. Go documents the
+supported [`test2json` invocation](https://pkg.go.dev/cmd/test2json); this is an
+option to evaluate, not evidence that it resolves the observed failure. Reject
+missing/extra events, wrong compiler/reporter/target, failed tests and intentional
+stream corruption in either design. A repair needing a new policy or pin still
+requires its own decision. Do not invent events, accept terminal-only streams,
+drop assertions, extend deadlines, silently retry to obtain green, or remove
+minimum-compiler coverage.
+
+Passes 7–10 are exhausted for source repair. The next reviewable allowance is:
+
+| Option | Work and cost |
+| :--- | :--- |
+| A — Approve passes 11–14 **(recommended)** | Up to four source revisions for the bounded Windows event reproduction, evidence-based capture/converter repair, deliberate corruption controls and affected qualification. Reuse only equivalent completed leaves; commit R5 on main only after every remaining exit passes. |
+| B — Approve passes 11–12 | Same correctness requirements with two revisions and an earlier review point; another allowance may be needed. |
+| C — Review the current diff and retained evidence first | No further source repair or build pass; retain the uncommitted tree for review. |
+
+Without a new allowance, R5 remains unqualified and uncommitted, and Stage 7
+remains pending. Only the already authorized independent Linux floor/race job
+may finish; no pass-11 repair, push or tag is authorized by this entry.
+
+### 2026-11-28 — R5 pass 10: final verification-only boundary completion
+
+Pass 9 qualified both modules, all eighteen runtime bypasses, actual removal of
+eleven feature message DTOs, both signature controls and the prior raw/validator/
+SDK controls on native Windows and macOS and the additional WSL environment.
+The minimum compiler also passed both modules on macOS. Physical Linux's
+preferred run and native Windows's minimum run remain in progress in immutable
+pass-9 snapshots. Their completed results must be recorded before qualification.
+
+The final audit adds a direct public-path proof of the pinned three-empty-round
+load-shedding limit through tools, prompts and resources, plus a compilable bound
+bypass in scratch. This is maintained by `verify_runtime_guards.py` and an
+independent consumer fixture. Runtime/generator Go sources, ordinary functional
+fixtures, dependencies, tool versions and generation inputs remain byte-identical
+to pass 9; its equivalent check leaves retain their evidence. This added verifier
+does not require repeating the already qualified unrelated compiler products.
+
+Extend the minimum-compiler driver with an explicit `--race-after` mode: its
+ordinary preparation, minimum tests and empty-round proof use CGO off. It then
+restores and verifies the preferred compiler and runs a distinct `-race` process
+with CGO on. Admit that Linux run through the existing `--race` fleet selection,
+which excludes WSL and serializes it with physical-Linux work. This completes the
+remaining floor/race obligations using one truthful race-aware queue ticket;
+neither a floor-only command nor an ordinary check is mislabeled as race work.
+The additional empty-round proof and its deliberate defect must actually pass
+before R5 can be committed. No new runtime behavior, deadline or pin is changed.
+
+### 2026-11-28 — R5 pass 8 failed; pass 9 fixture correction
+
+The new independent consumer did not compile: its acknowledgement callback used
+`len` and channel-send on `protocol.Field[[]string]` instead of calling `Get`.
+The native Windows plant command exited 1 before exercising its plants, and
+the physical-Linux race suite exited 1 on the same consumer compilation error.
+No new pass-8 functional or removal-design control is qualified from those
+attempts. Native macOS pre-add reported this same consumer failure; both modules'
+formatting/vet and runtime code/documentation lint had passed. Stopped only this
+session's already-failing pre-add process during generator tests, exit 130;
+those unfinished generator tests are not passing evidence.
+
+Pass 9 reads the optional notification field through its generated presence
+API, retaining every scope/counter/rejection assertion. The scratch-only removal
+projection independently identified eleven feature message DTOs; actual stable
+consumer compilation and both broken-signature controls still require execution.
+Qualify the corrected immutable tree through the existing check owners and fleet
+queues. The first-consumer update names `mcp-server-magictools`; a read-only
+inspection found SDK v1.6.1 and `mcplib` v1.4.1 dependencies, both server
+transports, downstream client connections and application-specific helper use.
+R5 alone does not qualify that consumer or authorize its migration.
+
+### 2026-11-28 — R5 pass 7 exit and pass 8 remaining-case audit
+
+Pass 7's physical-Linux runtime and independent-consumer race suite passed,
+exit 0 after 45s. The original 200 ms and 100 ms cancellation scenarios now
+reach the handler/callback and preserve their deadline and error assertions.
+The live provenance review/publication passed on native macOS, exit 0 after
+30s: generated changes were exactly `api.json` and `generated-manifest.json`,
+with package/test compilation qualified for both modules on all three targets.
+The runtime plant command passed on native macOS, exit 0 after 71s: all fifteen
+functional bypasses and the public-signature control failed as intended. The
+Windows copy overlapped publication's file-count change and was refused by the
+runner; its explicit local fallback is macOS evidence, not Windows evidence.
+
+The remaining-case audit found the draft callback signatures still named the
+feature-specific sampling/roots DTOs that G25 requires to be removable. The
+pass-7 removal proof only replaced private fulfillment; it did not delete those
+generated declarations. Pass 8 completes the already accepted Option D shape:
+one owned `InputHandler` signature over generated `InputRequest`/`InputResponse`
+envelopes for the three capability-specific callback slots. The private adapter
+checks that a returned variant matches the requested method. The existing live
+callback/state/response and cancellation oracles remain; wrong-response coverage
+includes a valid response of the wrong method and an invalid empty envelope.
+No feature is dropped and no new SDK pin or dispatcher is introduced.
+
+Extend the scratch removal proof to remove actual generated sampling/roots
+types and dependent declaration helpers, remove their private method projections,
+and replace private fulfillment with unsupported-operation stubs. Compile a
+separate stable-signature consumer, then prove an altered public callback
+signature breaks that consumer. This proves signature independence, not that
+application logic using removed feature helpers continues to work. Add live
+completion and subscription authorization-identity cases, with valid controls
+and matching guard-bypass plants. These are the remaining R5 cases already
+named in the pass-2 entry, within the approved passes 7–10 allowance.
+
+### 2026-11-28 — R5 deviation: passes 7–10 approved
+
+The owner selected A, approving passes 7–10 for the recorded cancellation
+fixtures and defaults-plant diagnostic, the remaining decided-case audit and
+full R5 qualification. Execute the accepted
+`0002-MADR-build-schema-driven-mcp-framework.md` and this PLAN. Pass 7 isolates
+the existing deadline scenarios in standard-library virtual-time bubbles,
+retains the original deadline durations and every counter/classification
+assertion, and adds compilable scratch controls for cancellation kind, deadline
+cause and blind retry. Correct the defaults plant's expected first diagnostic.
+No SDK transport substitution, timeout extension, assertion removal or gate
+bypass is authorized. Complete native preferred/floor qualification, WSL,
+physical-Linux race, reviewed provenance publication and pre-add checks before
+committing the coherent R5 phase on main under the standing approval. No push,
+tag, Stage 7 implementation or pin upgrade is authorized. Pass 11 requires a
+new allowance. The older pass-6 entry records its historical stopping point.
+
+### 2026-11-27 — R5 passes 3–6: runtime control green; race/plant exit blocked
+
+Executed the accepted `0002-MADR-build-schema-driven-mcp-framework.md` and this
+PLAN within the owner's passes 3–6 allowance. R5 remains unqualified. No source
+revision beyond pass 6, staging, commit, push, tag or Stage 7 implementation has
+been performed.
+
+Pass 3 reproduced the pinned SDK's optional roots-params boundary: canonical
+owned decoding accepts absent params and `{}`, while the SDK's public map codec
+rejects absent params with `unexpected end of JSON input`. The focused probe
+exited 0. The private bridge now supplies an empty SDK params object only after
+canonical owned validation, without changing the caller's owned value. Explicit
+null still fails owned validation; no dependency version was changed.
+
+Pass 4's full runtime suite passed on native Windows/amd64, exit 0. This includes
+the independent SDK-free consumer, real sampling/roots/elicitation through all
+three operations, strengthened cancellation/round-limit oracles, required prompt
+arguments, middleware order, progress/subscription acknowledgements, connection
+isolation, exact defaults, immutable configuration and handle ownership.
+Publication then rejected the unchanged independent profile source pin. Pass 5
+refreshed that pin but publication correctly rejected the old SDK context
+digest. `make lint` also rejected a QF1001 predicate and an ST1023 redundant
+declaration. These findings were repaired in pass 6. The reviewed provenance
+update independently verifies unchanged SDK source against the previous context
+before deriving the new context from the direct-dependency metadata promotion;
+it permits no generated declaration or dependency-version change. Review tests
+passed with malformed-metadata/API controls. Final publication waited more than
+ten minutes behind another repository's native macOS gate. Once the race/plant
+failures exhausted this repair allowance, only this session's still-waiting
+publication job was cancelled: exit 130, `interrupted while waiting`, `nothing
+run`. Publication and final generated-drift qualification remain pending; no
+queued publication mutation or R5 test job remains running at handoff.
+
+Standalone `make lint` passed on the prepared native Windows/amd64 scratch
+checkout, exit 0, after 2s. The pinned linter check and both modules' code and
+documentation owners all reported zero issues, including generated files.
+Earlier attempts were not successful lint evidence: the sandbox denied SSH and
+its fallback could not load packages, then an unprepared remote scratch checkout
+correctly refused the system's wrong linter version and missing Revive. Explicit
+preparation installed the pinned tools in scratch. A combined
+`make setup-network lint` then passed every lint owner but exited 2 because
+`setup.markdown` rejected the Markdown CLI help probe. The unchanged
+`scripts/make_tasks.py` setup helper is recorded as a separate follow-up, not
+silently repaired or counted as a passing combined command. The subsequent
+standalone `make lint` is the successful Make evidence.
+
+Pass 6 ran `python3 -B -u scripts/verify_runtime_guards.py` through the fleet
+runner on native Windows/amd64. The command exited 1 after 53s. Its valid
+control passed. Eleven of twelve runtime bypass plants failed with their
+intended diagnostics, including the newly added optional-roots adaptation,
+foreign-response-cache and copied-transport-handle controls. The private-bridge
+removal signature compilation passed, and a deliberately changed public callback
+signature failed consumer compilation as intended. The remaining defaults plant
+also caused the intended functional rejection, but the runner expected a later
+diagnostic, so that plant is not qualified.
+
+Pass 6 ran `go test -race -vet=off -count=1 -timeout=180s ./...` with CGO enabled
+on physical Linux/amd64 through the race-aware fleet queue. It exited 1 after
+47s. Six runtime packages passed or had no tests; `mcp` and the independent
+consumer failed the cancellation fixtures below. The consumer's standalone vet
+uses CGO off; only its explicit race child uses CGO on. The log contains no race
+detector report, but a failed suite is not race qualification.
+
+| Finding and origin | Exact evidence | Required resolution |
+| :--- | :--- | :--- |
+| Pre-existing cancellation fixture starts its deadline before handler entry | `mcp/errors_test.go:52–64`, unchanged from HEAD: a 200 ms deadline precedes the call; pass 6 reports `FAIL handler never started`. | Make timing deterministic while still proving the handler was entered, the original deadline expires during the held operation, and both `ErrCancelled` and `context.DeadlineExceeded` survive. Preserve the existing timeouts and assertions. |
+| New cancellation fixture starts its deadline before the fulfillment callback | `internal/contracttest/testdata/consumer_test.go.txt:591–624`: the 100 ms deadline precedes the call; pass 6 reports `FAIL terminal failure blindly reissued side effects: 0` and `FAIL cancellation boundary not exercised callbacks=0 error=mcp: cancelled: operation cancelled`. | Make the callback-entry/deadline scenario deterministic; retain exactly one initial handler call and one callback, both error classifications, and no retry. The early expiry explains these observations; runtime correctness must still be verified after the fixture repair. |
+| New defaults plant expects a diagnostic different from the first live failure | `scripts/verify_runtime_guards.py:68` expects `FAIL exact defaults`; the broken copy fails at consumer fixture line 381 with `FAIL exact default rounded: map[]`. | Match the actual exact-default assertion diagnostic. Retain a passing valid control, a nonzero broken-copy exit, and the prohibition on counting compilation failure as a caught functional defect. |
+
+Recommended repair: isolate each timing scenario in standard-library
+[`testing/synctest`](https://pkg.go.dev/testing/synctest) with explicit entry
+barriers and all participating setup/goroutines inside the same bubble. Its
+clock advances when goroutines durably block; the pinned SDK's
+`NewInMemoryTransports` uses `net.Pipe`. This is a proposed implementation to
+qualify, not a claim that the fixture has already passed with virtual time. Keep
+the original deadline durations and actual SDK dispatch. Do not extend a
+deadline, replace the SDK transport, remove an oracle, or bypass a failing gate.
+Add scratch controls proving that broken cancellation classification and blind
+retry are rejected, alongside the existing default-application plant.
+
+The owner must choose a new allowance before any pass-7 source repair:
+
+| Option | Work and cost |
+| :--- | :--- |
+| A — Approve passes 7–10 **(recommended)** | Up to four source revisions for these repairs, any remaining decided-case audit, and complete preferred/floor native qualification plus WSL, physical-Linux race, provenance and pre-add gates. Commit only a coherent qualified R5 phase on main; stop on a new decision or exhausted allowance. |
+| B — Approve passes 7–8 | Same correctness requirements, with two source revisions and an earlier review point; full qualification may require another allowance. |
+| C — Review the current diff first | No further source edits or builds; retain the uncommitted R5 tree and review the implementation and evidence before granting another allowance. |
+
+Without another allowance, R5 remains unqualified and uncommitted, and Stage 7
+remains pending. Preferred/floor matrix completion, final generated-drift
+qualification, all plants, source preservation, report reconciliation and
+pre-add checks must not be reported complete from these partial results.
+
+### 2026-11-27 — R5 deviation: passes 3–6 approved
+
+The owner selected A, approving R5 passes 3–6 for the concrete pass-2 findings,
+remaining decided cases and complete qualification. Execute the accepted
+`0002-MADR-build-schema-driven-mcp-framework.md` and this PLAN; preserve all
+assertions, provenance checks, deadlines, targets and lint owners. Pass 3 first
+reproduces the optional-params SDK boundary with valid controls. The subsequent
+repairs include prompt enforcement, callback oracles, exact profile review,
+vet/lint findings and the remaining R5 case audit. Commit only a coherent
+qualified R5 phase on main under the standing approval. No push, tag, Stage 7
+implementation or pin upgrade is authorized. Pass 7 requires a new allowance.
+
+### 2026-11-27 — R5 pass 2 failed; third-pass allowance required
+
+Ran `python3 -B -u scripts/qualify_r5.py --allow-network` on queued native
+Windows/amd64 with ordinary CGO off. The runner finished, exit 1, in 103s;
+no job remains running. Source identity:
+
+`23b74ce0c1ba3fed14a95f79de3f78edae37eb208bb356e2e1ffd444febf61ec`
+
+Pinned Go 1.27.4, Node/npm, both linters, both dependency graphs, schema and
+conformance preparation passed. Both modules passed formatting and standalone
+vet. Generator lint and both documentation-lint owners passed with zero issues.
+The runtime module is not green: its independent consumer failed. Native runtime
+package tests, including the acknowledgement/update check, passed outside that
+consumer. The complete pre-add accounting reported 136 failure entries, largely
+the same stale-profile rejection propagated through generator expectations;
+these are not 136 independent defects.
+
+The consumer's seven live enforcement modes passed, including denied calls,
+invalid arguments, transformed/missing output, short-circuits and identity
+changes. Its configuration/declaration tests passed: immutable nested options,
+exact defaults and adjacent integers, corrected registration retry, concurrent
+duplicate registration, pointer output, programmer-panic propagation and an
+explicit-schema generated-v2 input. Missing/wrong discriminator controls and
+the public runtime-type reachability check passed. This does not qualify the
+entire runtime, callback paths or G25's bridge-removal proof.
+
+| Finding | Evidence and origin | Required repair without weakening a gate |
+| :--- | :--- | :--- |
+| Required prompt argument reaches the handler when absent | Consumer fixture line 244: `FAIL required prompt argument accepted absent`. Pre-existing: the baseline owned adapter and pinned SDK `mcp/server.go:900–917` invoke the prompt handler without checking its declared required arguments. | Enforce immutable prompt declarations before application middleware/handler side effects and recheck transformed parameters; retain the actual missing-argument call and add handler counters. |
+| Input-required results fail before callbacks | Consumer fixture line 532, all tool/prompt/resource paths: `calls=1 callbacks=0`; repeated-round fixture line 599 also fails. These are new R5 paths. | Reproduce at the actual public SDK map/result codecs with a valid omitted-params roots request and a present-empty-params control. Source inspection identifies a candidate: SDK `InputRequestMap.UnmarshalJSON` unconditionally decodes the optional `params` bytes, while the canonical roots request permits absence. Confirm the cause before adapting a detached copy at the SDK seam; preserve absent/null rejection distinctions and the original connection. Do not merely change the fixture to always supply params. |
+| Some negative callback cases passed without exercising their intended failure | Absent/cancelled/wrong-response subtests returned after the same upstream failure; cancellation completed before its deadline and no callback ran. | Strengthen callback counters and Is/As/error-kind oracles so each case proves its own boundary. Retain the ten-call/three-empty-round bounds and no blind retry of errors. These subtests are not currently qualified despite their individual pass events. |
+| Consumer vet failure | Fixture line 615: `%s` receives `reflect.Method`; introduced in R5. | Use the correct method-name/value format while retaining the runtime-SDK reachability assertion. |
+| Runtime lint failure | `mcp/schema.go:244`: `QF1001: could apply De Morgan's law`; introduced in the R5 header-declaration checker. | Apply the equivalent expression and retain the rule and invalid-header controls. |
+| Reviewed input profile is stale after the approved direct-dependency promotion | Actual CLI: `profile: go.mod: unreviewed-input: input differs from its reviewed identity`. R5 promoted the already pinned inference dependency; no version or checksum changed. `tools/versions.json` also changed and remains frozen by the old profile. | Review the two metadata deltas, refresh their exact byte/hash identities in the generation profile, and review actual candidate drift before qualified CLI publication. Re-run the generator cases and plants; never bypass provenance or count their early failures as exercised semantic checks. |
+
+For the pending profile review, current `go.mod` is 579 bytes, SHA-256
+`04b3575795604dabc0b7eaf6d4d42dbf0434e3a8d280ac8f6fa84f792fca8e15`;
+current `tools/versions.json` is 2,451 bytes, SHA-256
+`2083260f016c7d507e9cb52f37a43e3fb6fa4471a02916d75ac722c26310093d`.
+The installed profile and generated publication have not been rewritten.
+
+The existing raw, validator and SDK-policy controls all passed with actual
+compilable plants caught, including duplicate/token/depth bypasses, legacy raw
+behavior, required assertions, precision rounding, mandated locations, stale
+caches, missing diagnostic pointers and wrong SDK encoding policy. The new
+consumer-import guard rejected an actual SDK import, and the layout controls
+rejected the new forbidden runtime-to-public-transport edge. Nine new runtime
+plants remain **unqualified**: their positive control failed, so the harness
+reported each as a failure without running or crediting its plant. Source
+preservation passed.
+
+Remaining R5 work also includes the complete decided-case audit: explicit link
+ordering/admission-denial oracles, transformed prompt/subscription identity
+policy, independently verified responses on blocked and unrelated connections,
+Run/progress/foreign-peer cache controls, G25's real removal design proof, and
+all original Stage 0–6 prerequisite reconciliation. These remain within R5's
+written steps; their absence cannot be hidden behind the passing cases above.
+The native three-target and additional WSL matrix, minimum/preferred compiler
+matrix, and qualified native race run remain pending. Standard-location probes
+did not find the minimum compiler in the local or physical-Linux SDK/module
+caches; acquisition and native qualification must retain the exact floor pin.
+
+Stopped source repairs and build attempts under the global third-pass rule.
+No staging, commit, push or Stage 7 readiness claim. The next reviewable
+allowance options are A (recommended), passes 3–6 for the listed repairs,
+remaining cases and full qualification; B, passes 3–4 with a smaller iteration
+allowance and potentially another stop; C, a read-only diff audit before further
+execution. No option relaxes assertions, deadlines, lint rules, provenance,
+targets or the coherent-phase commit criterion. Without another allowance,
+R5 remains unqualified and the current source stays uncommitted.
+
+### 2026-11-27 — R5 pass 1 failed; pass 2 repairs prepared
+
+Queued the runtime suite on the fleet-selected native Windows runner with CGO
+off, readonly modules, no workspace and offline dependencies. Exit 1 in 8s.
+The codec, canonical validator, internal transport ownership, public transport
+and actual SDK map-codec groups passed. Runtime source compiled. The independent
+consumer did not compile because its invalid-cursor fixture constructed
+`Field[Cursor]` where the generated pagination DTO requires `Field[string]`.
+No consumer group is claimed as executed from that attempt.
+
+The maintained resource declaration tests still asserted private cause text in
+the public message. R5 now preserves those exact diagnostic assertions through
+the private `Unwrap` chain and additionally checks registration classification;
+public messages remain sanitized. The mandatory nil-request controls likewise
+retain rejection/zero-user-code assertions. Trusted observation is being wired
+to receive invalid-operation outcomes without dispatching invalid payloads.
+
+The new real resource-update check failed after subscription initiation. The
+pinned SDK `mcp/shared.go:160` starts `subscriptions/listen` asynchronously;
+`Subscribe` returning does not prove establishment. The owned API now exposes
+the actual acknowledgement notification with its scoped client connection.
+The unchanged-deadline fixture must observe acknowledgement before sending an
+update, then must observe that update. This preserves SDK stream ownership and
+tests the actual protocol boundary. No sleep or deadline extension is used.
+
+Nine layout-control tests passed, including genuine compiler-boundary and
+malformed-metadata controls. Pass 2 includes the cursor correction, private
+diagnostic checks, acknowledgement path, live consumer suite, existing check
+owners and real runtime bypass plants. R5 remains unqualified; no commit or
+push occurred. A third source/build pass still requires owner approval.
+
+### 2026-11-27 — R5 pass 1 started: live runtime and public connections
+
+The owner explicitly requested R5 and reaffirmed execution with “proceed”.
+Re-grounded the accepted RA18–RA20/G23–G25 outcomes at clean commit
+`62d4b2eb8a8e13bc9cbd4cd3d65786ef64cea712`. The owned runtime now lives
+under `mcp/`, with its bridge under `mcp/internal/sdkbridge/`; historical root
+locators above are superseded by the accepted functional layout.
+
+Confirmed the pre-existing gaps: no public server connect/run path; sealed
+transport methods cannot cross the planned package boundary; receiving links
+are cumulatively reinstalled; mandatory/output helpers are detached from live
+dispatch; registration still uses generic SDK conversion; configuration copies
+are shallow; public error strings include private causes. The pinned SDK's
+public low-level registration, connection operations and input map codecs remain
+the integration points. No pin change, alternative dispatcher or Stage 7 wire
+guard is included. Pass 1 implements and tests the approved R5 cases; a third
+source/build pass requires the owner's deviation decision. Nothing here claims
+qualification or Stage 7 readiness.
 
 ### 2026-11-27 — R4 pass 7 exit: native qualification and race passed
 

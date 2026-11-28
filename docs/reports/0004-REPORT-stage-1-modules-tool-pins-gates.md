@@ -1,5 +1,13 @@
 # 0004-REPORT — Stage 1 execution: modules, tool pins, and honest gates
 
+**Current evidence annotation — 2026-11-28:** the original completion claim and
+counts below are historical. R1's inventory, strict accounting, preparation and
+real lint/pre-add repairs are qualified and re-exercised by R5; see
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and RA01–RA04 mapping. Both modules, native compiler
+matrices, failure controls and complementary lint owners are accounted. Full
+readiness/conformance/security integration remains a later stage.
+
 Execution evidence for stage 1 of
 [0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
 recorded per its execution-discipline rule. Stage 0 and its B01 resolution

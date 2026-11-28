@@ -15,6 +15,8 @@ type RequestContext[P any] struct {
 	session         *ServerSession
 	protocolVersion string
 	headers         http.Header
+	inputRequired   *mcplib.InputRequiredResult
+	clientSession   *ClientSession
 }
 
 // Request is the owned middleware view. Parameters returns a canonical protocol
@@ -58,12 +60,35 @@ func (r *RequestContext[P]) Session() *ServerSession {
 	return r.session
 }
 
+// ClientConnection returns this notification's client-side connection, if any.
+func (r *RequestContext[P]) ClientConnection() *ClientSession {
+	if r == nil {
+		return nil
+	}
+	return r.clientSession
+}
+
 // ProtocolVersion returns the version associated with this request.
 func (r *RequestContext[P]) ProtocolVersion() string {
 	if r == nil {
 		return ""
 	}
 	return r.protocolVersion
+}
+
+// RequireInput returns an input-required result for this invocation. The SDK
+// retains dispatch ownership; the client fulfills the requests and echoes state
+// on the next invocation. Handlers must use state to avoid repeating side effects.
+func (r *RequestContext[P]) RequireInput(result *mcplib.InputRequiredResult) error {
+	if r == nil || result == nil {
+		return typed(ErrProtocol, "input-required result is required", nil)
+	}
+	owned, err := cloneValue(result)
+	if err != nil {
+		return typed(ErrProtocol, "input-required result rejected", err)
+	}
+	r.inputRequired = owned
+	return nil
 }
 
 // ToolRequest is the owned context delivered to a typed tool handler.

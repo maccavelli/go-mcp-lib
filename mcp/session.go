@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -31,7 +30,7 @@ func (s *ServerSession) Ping(ctx context.Context) error {
 		return errors.New("mcp: session is closed")
 	}
 	if err := s.sdk.Ping(ctx, nil); err != nil {
-		return fmt.Errorf("mcp: ping: %w", err)
+		return operationError(ctx, ErrTransport, "ping failed", err)
 	}
 	return nil
 }
@@ -50,7 +49,22 @@ func (s *ServerSession) NotifyProgress(ctx context.Context, progressToken string
 		ProgressToken: progressToken,
 	}
 	params.Message = message
-	err := s.sdk.NotifyProgress(ctx, params)
+	return s.NotifyProgressWithParams(ctx, params)
+}
+
+// NotifyProgressWithParams supports canonical string and numeric progress tokens.
+func (s *ServerSession) NotifyProgressWithParams(ctx context.Context, params *mcplib.ProgressNotificationParams) error {
+	if s == nil || s.sdk == nil {
+		return typed(ErrTransport, "session is unavailable", nil)
+	}
+	if err := validateProgress(params); err != nil {
+		return err
+	}
+	snapshot, err := cloneValue(params)
+	if err != nil {
+		return typed(ErrProtocol, "progress parameters rejected", err)
+	}
+	err = s.sdk.NotifyProgress(ctx, snapshot)
 	if err != nil {
 		return typed(ErrTransport, "notify progress", err)
 	}
@@ -86,7 +100,7 @@ func (s *ServerSession) Close() error {
 		return nil
 	}
 	if err := s.sdk.Close(); err != nil {
-		return fmt.Errorf("mcp: close: %w", err)
+		return typed(ErrTransport, "close failed", err)
 	}
 	return nil
 }

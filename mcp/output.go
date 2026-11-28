@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/validation"
@@ -13,46 +14,23 @@ import (
 // through the canonical adapter; validation failures reject the
 // output — invalid results are never emitted silently.
 type outputValidator struct {
-	adapter *validation.Adapter
+	mu      sync.RWMutex
 	schemas map[string]*validation.Compiled
 }
 
 func newOutputValidator() *outputValidator {
 	return &outputValidator{
-		adapter: validation.New(256),
 		schemas: make(map[string]*validation.Compiled),
 	}
-}
-
-// declare compiles and stores a tool's declared output schema. A nil
-// schema means no output validation for that tool (absence is
-// distinct from invalid). An invalid schema rejects the declaration
-// itself — no permissive substitution.
-func (v *outputValidator) declare(tool string, outputSchema any) error {
-	if outputSchema == nil {
-		delete(v.schemas, tool)
-		return nil
-	}
-	doc, err := decodeExact(outputSchema)
-	if err != nil {
-		return typed(ErrRegistration,
-			fmt.Sprintf("tool %q output schema does not decode", tool), err)
-	}
-	compiled, err := v.adapter.Compile(
-		"output:"+tool, canonicalOutputURI(tool), doc)
-	if err != nil {
-		return typed(ErrRegistration,
-			fmt.Sprintf("tool %q output schema rejected", tool), err)
-	}
-	v.schemas[tool] = compiled
-	return nil
 }
 
 // check validates a structured output value against the tool's
 // declared schema. No declaration means no check — absence is not a
 // failure.
 func (v *outputValidator) check(tool string, output any) error {
+	v.mu.RLock()
 	compiled, ok := v.schemas[tool]
+	v.mu.RUnlock()
 	if !ok {
 		return nil
 	}
@@ -61,11 +39,24 @@ func (v *outputValidator) check(tool string, output any) error {
 		return typed(ErrToolCall,
 			fmt.Sprintf("tool %q output does not decode", tool), err)
 	}
-	if err := v.adapter.Validate(compiled, value); err != nil {
+	if err := compiled.Validate(value); err != nil {
 		return typed(ErrToolCall,
 			fmt.Sprintf("tool %q output rejected by declared schema", tool), err)
 	}
 	return nil
+}
+
+func (v *outputValidator) store(tool string, compiled *validation.Compiled) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.schemas[tool] = compiled
+}
+
+func (v *outputValidator) required(tool string) bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	_, present := v.schemas[tool]
+	return present
 }
 
 // decodeExact turns raw bytes, a string, a RawMessage, or a Go value
@@ -92,8 +83,4 @@ func decodeExact(input any) (any, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-func canonicalOutputURI(tool string) string {
-	return fmt.Sprintf("https://go-mcp-lib.invalid/tools/%s/output.json", tool)
 }

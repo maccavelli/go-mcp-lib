@@ -2,123 +2,203 @@ package mcp
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
+	"reflect"
+	"strings"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
+	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
-	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ToolRegistration carries the declarative half of a typed tool: the
-// wire-visible Tool and, optionally, an explicit input schema. When
-// InputSchema is nil the SDK's documented derivation path supplies one
-// from the handler's In type — that derivation is the SDK's own and
-// its errors return to the caller, never silent.
+// ToolRegistration declares a typed tool. Nil schemas use the pinned public
+// inference API; Out=any has no inferred output schema. Explicit schemas and
+// inferred declarations are validated before SDK registration, without fallback.
+// Custom JSON v2 codecs and field encoding options beyond omission need explicit
+// schemas: the pinned reflection library cannot infer those wire shapes.
 type ToolRegistration struct {
-	// Name is the tool name. Required, non-empty.
-	Name string
-	// Title is the optional display name.
-	Title string
-	// Description is the optional human-readable description.
-	Description string
-	// InputSchema is an explicit validated input schema; nil means
-	// derive from the handler's In type via the SDK's documented
-	// inference path.
-	InputSchema any
-	// OutputSchema is an explicit output schema validated against
-	// every structured result before emission; nil means no output
-	// validation for this tool.
+	Name         string
+	Title        string
+	Description  string
+	InputSchema  any
 	OutputSchema any
-	// Annotations carry optional tool annotations.
-	Annotations *mcplib.ToolAnnotations
+	Annotations  *p.ToolAnnotations
 }
 
 func (r *ToolRegistration) validate() error {
 	if r == nil || r.Name == "" {
-		return errors.New("mcp: tool name is required")
+		return typed(ErrRegistration, "tool name is required", nil)
+	}
+	if len(r.Name) > 128 || strings.IndexFunc(r.Name, func(c rune) bool {
+		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("_.-", c)
+	}) >= 0 {
+		return typed(ErrRegistration, "invalid tool name", nil)
 	}
 	return nil
 }
 
-// AddTool registers a typed tool handler. Duplicate names on the same
-// server are rejected (G10/G13): registration is instance-scoped and
-// fails closed.
+// AddTool registers an owned typed adapter through the SDK's public low-level
+// registration API. Canonical validation precedes user code and final emission.
 func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[In, Out]) error {
 	if s == nil {
-		return errors.New("mcp: server is required")
+		return typed(ErrRegistration, "server is required", nil)
 	}
 	if err := reg.validate(); err != nil {
 		return err
 	}
 	if handler == nil {
-		return fmt.Errorf("mcp: tool %q: handler is required", reg.Name)
+		return typed(ErrRegistration, "tool handler is required", nil)
 	}
-	s.mu.Lock()
-	if _, exists := s.registered[reg.Name]; exists {
-		s.mu.Unlock()
-		return typed(ErrRegistration,
-			fmt.Sprintf("tool %q already registered on this server", reg.Name), nil)
+	inputDoc, _, err := inferredSchema[In](reg.InputSchema, true)
+	if err != nil {
+		return typed(ErrRegistration, "input inference failed", err)
 	}
-	s.registered[reg.Name] = registration{kind: "tool", name: reg.Name}
-	s.mu.Unlock()
-
-	// S6.4: compile the declared output schema before the SDK sees
-	// anything; an invalid declaration fails registration (G10).
-	if err := s.output.declare(reg.Name, reg.OutputSchema); err != nil {
-		s.mu.Lock()
-		delete(s.registered, reg.Name)
-		s.mu.Unlock()
+	input, err := prepareSchema(reg.Name, "input", inputDoc)
+	if err != nil {
 		return err
 	}
-
-	tool := &sdk.Tool{
-		Name:        reg.Name,
-		Description: reg.Description,
-		Annotations: reg.Annotations,
-		InputSchema: reg.InputSchema,
+	outputDoc, pointerZero, err := inferredSchema[Out](reg.OutputSchema, false)
+	if err != nil {
+		return typed(ErrRegistration, "output inference failed", err)
 	}
-	if reg.Title != "" {
-		tool.Annotations = withTitle(reg.Annotations, reg.Title)
+	output, err := prepareSchema(reg.Name, "output", outputDoc)
+	if err != nil {
+		return err
 	}
-	// The SDK's own declaration panics on an invalid schema (an
-	// expected declaration panic) are recovered here at the narrow
-	// registration boundary and returned as errors.
-	defer func() {
-		if p := recover(); p != nil {
-			s.mu.Lock()
-			delete(s.registered, reg.Name)
-			s.mu.Unlock()
-			panic(p) // programmer faults propagate; see errors.go
-		}
-	}()
-	sdk.AddTool(s.sdk, tool, func(ctx context.Context, request *sdk.CallToolRequest, input In) (*sdk.CallToolResult, Out, error) {
-		var zero Out
-		params, err := sdkbridge.FromSDK[mcplib.CallToolRequestParams](request.Params)
+	annotations, err := cloneValue(reg.Annotations)
+	if err != nil {
+		return typed(ErrRegistration, "invalid tool annotations", err)
+	}
+	tool := &sdk.Tool{Name: reg.Name, Title: reg.Title, Description: reg.Description, InputSchema: input.document, Annotations: annotations}
+	if output != nil {
+		tool.OutputSchema = output.document
+	}
+	name := reg.Name // Do not capture the caller's mutable declaration.
+	bridge := func(ctx context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		raw, err := normalizedToolInput(ctx, name, request.Params.Arguments, input)
 		if err != nil {
-			return nil, zero, typed(ErrProtocol, "tool request", err)
+			return nil, typed(ErrProtocol, "tool arguments rejected", err)
+		}
+		var in In
+		if err := codec.Unmarshal(raw, &in, codec.DefaultBounds()); err != nil {
+			return nil, typed(ErrProtocol, "typed tool arguments rejected", err)
+		}
+		params, err := sdkbridge.FromSDK[p.CallToolRequestParams](request.Params)
+		if err != nil {
+			return nil, typed(ErrProtocol, "tool request rejected", err)
 		}
 		owned := &ToolRequest{Params: params, session: &ServerSession{sdk: request.Session}, protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
-		result, output, err := handler(ctx, owned, input)
-		// A nil result delegates result construction to the SDK's typed handler.
-		// Handler errors keep the SDK's documented error fulfillment behavior.
-		if err != nil || result == nil {
-			return nil, output, err
+		result, out, err := handler(ctx, owned, in)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, typed(ErrCancelled, "tool cancelled", ctx.Err())
+			}
+			var classified *TypedError
+			if errorsAsProtocol(err, &classified) {
+				return nil, err
+			}
+			failure := &sdk.CallToolResult{}
+			failure.SetError(typed(ErrToolCall, "tool handler failed", err))
+			return failure, nil
 		}
-		converted, err := sdkbridge.ToSDK[sdk.CallToolResult](result)
-		return converted, output, err
-	})
+		if owned.inputRequired != nil {
+			return sdkbridge.InputRequired[sdk.CallToolResult](owned.inputRequired)
+		}
+		var response *sdk.CallToolResult
+		if result == nil {
+			response = &sdk.CallToolResult{}
+		} else {
+			response, err = ownedToolResult(result)
+			if err != nil {
+				return nil, typed(ErrProtocol, "tool result rejected", err)
+			}
+		}
+		var value any = out
+		if pointerZero != nil && reflect.ValueOf(out).IsNil() {
+			value = pointerZero
+		}
+		if value != nil {
+			raw, err = codec.Marshal(value, codec.DefaultBounds())
+			if err != nil {
+				return nil, typed(ErrToolCall, "tool output encoding failed", err)
+			}
+			if output != nil {
+				// Apply property defaults here; the outer result guard performs the
+				// single final schema check after every user transformation.
+				var decoded any
+				if err = codec.Unmarshal(raw, &decoded, codec.DefaultBounds()); err == nil {
+					if decoded == nil {
+						if object, ok := output.document.(map[string]any); ok && object["type"] == "object" {
+							decoded = map[string]any{}
+						}
+					}
+					err = output.defaults.apply(decoded)
+					if err == nil {
+						raw, err = codec.Marshal(decoded, codec.DefaultBounds())
+					}
+				}
+				if err != nil {
+					return nil, typed(ErrToolCall, "tool output defaults failed", err)
+				}
+			}
+			response.StructuredContent = json.RawMessage(raw)
+			if response.Content == nil {
+				response.Content = []sdk.Content{&sdk.TextContent{Text: string(raw)}}
+			} else if len(raw) > 0 && raw[0] != '{' {
+				response.Content = append(response.Content, &sdk.TextContent{Text: string(raw)})
+			}
+		}
+		if response.Content == nil {
+			response.Content = []sdk.Content{}
+		}
+		return response, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := "tool:" + name
+	if _, exists := s.registered[key]; exists {
+		return typed(ErrRegistration, "tool already registered", nil)
+	}
+	// All declaration failures are checked above. No panic recovery is installed:
+	// unexpected SDK/programmer faults propagate with their original identity.
+	s.sdk.AddTool(tool, bridge)
+	s.registered[key] = registration{kind: "tool", name: name, input: input}
+	if output != nil {
+		s.output.store(name, output.compiled)
+	}
 	return nil
 }
 
-// withTitle sets the display title on annotations, copying first so
-// the registration's value is never mutated.
-func withTitle(annotations *mcplib.ToolAnnotations, title string) *sdk.ToolAnnotations {
-	var out sdk.ToolAnnotations
-	if annotations != nil {
-		out = *annotations
+func ownedToolResult(source *p.CallToolResult) (*sdk.CallToolResult, error) {
+	result, err := sdkbridge.ToSDK[sdk.CallToolResult](source)
+	if err == nil && source != nil {
+		if raw, ok := source.StructuredContent.Get(); ok {
+			result.StructuredContent = json.RawMessage(append([]byte(nil), raw...))
+		}
 	}
-	out.Title = title
-	return &out
+	return result, err
+}
+
+// inputProjection avoids validating unchanged canonical arguments twice. A
+// middleware transformation must pass the same check again before the handler.
+type inputProjection struct {
+	name string
+	raw  []byte
+}
+type inputProjectionKey struct{}
+
+func normalizedToolInput(ctx context.Context, name string, raw []byte, schema *declaredSchema) ([]byte, error) {
+	if original, ok := ctx.Value(inputProjectionKey{}).(inputProjection); ok && original.name == name && string(raw) == string(original.raw) {
+		return raw, nil
+	}
+	if len(raw) == 0 {
+		raw = []byte("{}")
+	}
+	normalized, err := schema.normalize(raw, false)
+	if err != nil {
+		return nil, fmt.Errorf("arguments: %w", err)
+	}
+	return normalized, nil
 }

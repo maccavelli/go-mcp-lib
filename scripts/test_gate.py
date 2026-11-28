@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,6 +35,44 @@ GOOD = stream(("start", None), ("run", "TestCase"), ("pass", "TestCase"), ("pass
 
 
 class TestRepairA02GateAccounting(unittest.TestCase):
+    def test_native_producer_retains_every_byte(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-retention-test-") as temporary:
+            directory = Path(temporary)
+            (directory / "go.mod").write_text("module example.invalid/retention\n\ngo 1.27.0\n")
+            (directory / "producer.go").write_bytes((ROOT / "scripts/testdata/event_producer.go.txt").read_bytes())
+            binary = directory / ("producer.exe" if os.name == "nt" else "producer")
+            build = common.run(["go", "build", "-o", str(binary), "producer.go"], directory)
+            self.assertEqual(build.returncode, 0, build.stderr[-1000:])
+            def assert_records(body):
+                self.assertEqual(len(body), 6946816, "FAIL producer records were lost")
+                self.assertEqual(hashlib.sha256(body).hexdigest(),
+                                 "844f072291ad2fa1bc9f05a1d44c183a66ead10d76ea1e791e943c787ae67f44",
+                                 "FAIL producer records were changed")
+            for iteration in range(3):
+                with self.subTest(iteration=iteration):
+                    result = common.run([str(binary), "65536"], directory)
+                    self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+                    assert_records(result.stdout.encode())
+                    if not result.stderr:
+                        shutil.rmtree(result.log_directory)
+            original = (directory / "producer.go").read_text()
+            for name, anchor, replacement, diagnostic in (
+                ("missing-record", "sequence := 0", "sequence := 1", "FAIL producer records were lost"),
+                ("changed-record", 'Repeat("x", 96)', 'Repeat("y", 96)', "FAIL producer records were changed"),
+            ):
+                with self.subTest(control=name):
+                    self.assertEqual(original.count(anchor), 1)
+                    (directory / "producer.go").write_text(original.replace(anchor, replacement, 1))
+                    build = common.run(["go", "build", "-o", str(binary), "producer.go"], directory)
+                    self.assertEqual(build.returncode, 0, build.stderr[-1000:])
+                    result = common.run([str(binary), "65536"], directory)
+                    self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+                    with self.assertRaisesRegex(AssertionError, diagnostic):
+                        assert_records(result.stdout.encode())
+                    print("CONTROL retention." + name + ": " + diagnostic)
+                    if not result.stderr:
+                        shutil.rmtree(result.log_directory)
+
     def test_failed_test_diagnostics_survive_later_output(self):
         failure = "fixture owned validation failed"
         events = [dict(Action="output", Package="fixture/p", Test="TestBroken", Output=failure),

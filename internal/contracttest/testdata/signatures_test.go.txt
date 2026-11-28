@@ -1,0 +1,15 @@
+package consumer_test
+
+import (
+	"context"
+
+	m "github.com/maccavelli/go-mcp-lib/mcp"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+)
+
+func input(context.Context, *p.InputRequest) (*p.InputResponse, error) {
+	return nil, nil
+}
+
+var _ m.InputHandler = input
+var _ = m.ClientOptions{Sampling: input, Roots: input, Elicitation: input}

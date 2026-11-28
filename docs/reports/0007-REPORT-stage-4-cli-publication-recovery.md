@@ -1,5 +1,13 @@
 # 0007-REPORT — Stage 4 execution: CLI, deterministic publication, and recovery
 
+**Current evidence annotation — 2026-11-28:** the original completion claim
+and recovery limits below are historical. R3's path ownership, journaled
+original/candidate bytes, interruption/recovery and CLI repairs are qualified;
+R5 re-exercises publication/drift checks after runtime integration. See
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and RA12–RA14 mapping. Original observations remain
+intact; per-file replacement does not promise universal multi-file atomicity.
+
 Execution evidence for stage 4 of
 [0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md).
 

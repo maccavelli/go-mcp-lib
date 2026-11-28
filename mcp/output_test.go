@@ -123,8 +123,10 @@ func TestValidOutputPassesEmission(t *testing.T) {
 // failure; the emission layer passes results through.
 func TestNoDeclarationNoCheck(t *testing.T) {
 	server := newTestServer(t)
-	handler := func(ctx context.Context, req *ToolRequest, in outInput) (*mcplib.CallToolResult, outOutput, error) {
-		return nil, outOutput{}, nil
+	// Out=any is the documented SDK inference opt-out; concrete Out declares an
+	// inferred schema under R5 and must be advertised/checked like an explicit one.
+	handler := func(ctx context.Context, req *ToolRequest, in outInput) (*mcplib.CallToolResult, any, error) {
+		return nil, nil, nil
 	}
 	if err := AddTool(server, &ToolRegistration{Name: "bare"}, handler); err != nil {
 		t.Fatal(err)

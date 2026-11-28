@@ -1,0 +1,55 @@
+package consumer_test
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+
+	m "github.com/maccavelli/go-mcp-lib/mcp"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+)
+
+func TestG23EmptyRounds(t *testing.T) {
+	for _, method := range []string{"tool", "prompt", "resource"} {
+		t.Run(method, func(t *testing.T) {
+			s := server(t, nil)
+			var calls atomic.Int32
+			requests := decoded[p.InputRequiredResult](t, `{"resultType":"input_required","inputRequests":{}}`)
+			switch method {
+			case "tool":
+				add(t, s, "empty", func(_ context.Context, request *m.ToolRequest, _ input) (*p.CallToolResult, output, error) {
+					calls.Add(1)
+					return nil, output{}, request.RequireInput(requests)
+				})
+			case "prompt":
+				if err := m.AddPrompt(s, &m.PromptRegistration{Name: "empty"}, func(_ context.Context, request *m.PromptRequest) (*p.GetPromptResult, error) {
+					calls.Add(1)
+					return nil, request.RequireInput(requests)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			case "resource":
+				if err := m.AddResource(s, &m.ResourceRegistration{Name: "empty", URI: "file:///empty"}, func(_ context.Context, request *m.ResourceRequest) (*p.ReadResourceResult, error) {
+					calls.Add(1)
+					return nil, request.RequireInput(requests)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			client, ctx := pair(t, s, nil)
+			var err error
+			switch method {
+			case "tool":
+				_, err = client.CallTool(ctx, "empty", map[string]any{"count": 1})
+			case "prompt":
+				_, err = client.GetPrompt(ctx, "empty", nil)
+			case "resource":
+				_, err = client.ReadResource(ctx, "file:///empty")
+			}
+			if calls.Load() != 3 || !errors.Is(err, m.ErrResourceLimit) {
+				t.Errorf("FAIL empty-round bound calls=%d error=%v", calls.Load(), err)
+			}
+		})
+	}
+}

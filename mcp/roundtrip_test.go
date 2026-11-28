@@ -19,7 +19,7 @@ func startPair(t *testing.T, server *Server) (*ClientSession, func()) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = server.sdk.Connect(ctx, serverTransport.transport(), nil)
+		_, _ = server.Connect(ctx, serverTransport)
 	}()
 
 	client, err := NewClient(&ClientOptions{

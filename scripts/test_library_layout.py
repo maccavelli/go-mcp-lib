@@ -79,6 +79,7 @@ class TestLibraryLayout(unittest.TestCase):
 
     def test_forbidden_import_edges(self):
         cases = (("codec-runtime", "codec", "mcp", "independent capability imports runtime"),
+                 ("runtime-transport", "mcp", "transport", "runtime imports public transport constructors"),
                  ("protocol-runtime", "protocol", "mcp", "independent capability imports runtime"),
                  ("bridge-owner", "mcp/internal/sdkbridge", "mcp", "private bridge imports its owning runtime"),
                  ("command-import", "codec", "cmd/helper", "library imports command tooling"))

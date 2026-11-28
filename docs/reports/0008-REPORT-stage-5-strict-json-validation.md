@@ -1,5 +1,16 @@
 # 0008 — Stage 5 Report: Strict JSON Codec and Canonical Validator
 
+**Current evidence annotation — 2026-11-28:** the status, counts, profile
+descriptions and deferrals below are historical. R4's raw/codec/canonical
+validator and actual SDK differential repairs are qualified and re-exercised
+by R5. See
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and RA15–RA17 mapping, and the current
+[validation profile](../architecture.md#qualified-validation-profile). Arbitrary
+application formats/content remain annotations; protocol-location assertions
+and qualified regex semantics have their own real controls. These results do
+not establish outer raw-frame/transport policy, which remains Stage 7.
+
 Status: complete
 Date: 2026-11-25
 Governing pair: `0002-MADR-build-schema-driven-mcp-framework.md` /

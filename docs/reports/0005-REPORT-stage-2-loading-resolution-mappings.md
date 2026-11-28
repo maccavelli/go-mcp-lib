@@ -1,5 +1,13 @@
 # 0005-REPORT — Stage 2 execution: lossless loading, resolution, and mappings
 
+**Current evidence annotation — 2026-11-28:** the original completion claim,
+seeded mappings and limits below are historical. R2's strict loading,
+reference/vocabulary/provenance and complete mapping repairs are qualified;
+R5 requalifies the affected actual candidate after runtime integration. See
+[0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md),
+the dated R5 qualified exit and RA05–RA11 mapping. Original observations remain
+intact; complete wire/conformance readiness is not claimed by this report.
+
 Execution evidence for stage 2 of
 [0002-PLAN-build-schema-driven-mcp-framework.md](../decisions/0002-PLAN-build-schema-driven-mcp-framework.md).
 

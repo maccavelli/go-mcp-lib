@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -96,7 +98,7 @@ func TestMandatoryGateRejectsBeforeUserMiddleware(t *testing.T) {
 	if userRan {
 		t.Fatal("FAIL user middleware ran after enforcement rejection")
 	}
-	if !strings.Contains(err.Error(), "nil request") {
+	if !strings.Contains(fmt.Sprint(errors.Unwrap(err)), "nil request") {
 		t.Fatalf("FAIL rejection not from the mandatory gate: %v", err)
 	}
 }

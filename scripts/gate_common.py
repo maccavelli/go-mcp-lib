@@ -60,7 +60,9 @@ def run(args: list[str], cwd: Path, *, network: bool = False,
                     if time.monotonic() >= deadline:
                         failure = "command timed out"
                         break
-                    if out.tell() + err.tell() > limit:
+                    # Child writers share these handles. Inspect metadata;
+                    # querying the shared cursor can lose output on Windows.
+                    if os.fstat(out.fileno()).st_size + os.fstat(err.fileno()).st_size > limit:
                         failure = "command log limit exceeded"
                         break
                     time.sleep(0.05)

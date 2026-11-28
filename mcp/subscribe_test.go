@@ -12,7 +12,10 @@ import (
 // the owned API: subscribe, read, server-side update notification,
 // and the subscription handler firing.
 func TestSubscribeReadUpdate(t *testing.T) {
-	server := newTestServer(t)
+	server, err := NewServer(&ServerOptions{Implementation: &mcplib.Implementation{Name: "subscription-server", Version: "1"}, ResourceSubscriptions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler := func(ctx context.Context, req *ResourceRequest) (*mcplib.ReadResourceResult, error) {
 		if req.Params.URI != "file:///data" || req.Session() == nil || req.ProtocolVersion() == "" {
 			t.Error("FAIL owned resource context lost request or connection")
@@ -42,11 +45,20 @@ func TestSubscribeReadUpdate(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = server.sdk.Connect(ctx, serverTransport.transport(), nil)
+		_, _ = server.Connect(ctx, serverTransport)
 	}()
 
+	updates := make(chan string, 1)
+	acknowledged := make(chan struct{}, 1)
 	client, err := NewClient(&ClientOptions{
-		Implementation: &mcplib.Implementation{Name: "sub-client", Version: "1.0.0"},
+		SubscriptionsAcknowledged: func(_ context.Context, req *RequestContext[mcplib.SubscriptionsAcknowledgedNotificationParams]) {
+			if req.ClientConnection() == nil {
+				t.Error("FAIL acknowledgment lost client connection")
+			}
+			acknowledged <- struct{}{}
+		},
+		ResourceUpdated: func(_ context.Context, params *mcplib.ResourceUpdatedNotificationParams) { updates <- params.URI },
+		Implementation:  &mcplib.Implementation{Name: "sub-client", Version: "1.0.0"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +89,22 @@ func TestSubscribeReadUpdate(t *testing.T) {
 	defer subCancel()
 	if err := session.Subscribe(subCtx, "file:///data"); err != nil {
 		t.Fatalf("FAIL Subscribe: %v", err)
+	}
+	select {
+	case <-acknowledged:
+	case <-subCtx.Done():
+		t.Fatal("FAIL subscription never acknowledged")
+	}
+	if err := server.ResourceUpdated(subCtx, &mcplib.ResourceUpdatedNotificationParams{URI: "file:///data"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case uri := <-updates:
+		if uri != "file:///data" {
+			t.Error("FAIL wrong subscription route")
+		}
+	case <-subCtx.Done():
+		t.Error("FAIL resource update never delivered")
 	}
 
 	// Validation: empty URI rejected.

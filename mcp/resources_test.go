@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,7 +26,7 @@ func TestAddPromptValidation(t *testing.T) {
 		Arguments: []*mcplib.PromptArgument{{Name: "a"}, {Name: "a"}},
 	}
 	if err := AddPrompt(server, dupArgs, handler); err == nil ||
-		!strings.Contains(err.Error(), "duplicate argument") {
+		!errors.Is(err, ErrRegistration) || !strings.Contains(fmt.Sprint(errors.Unwrap(err)), "duplicate argument") {
 		t.Errorf("FAIL duplicate argument accepted: %v", err)
 	}
 	ok := &PromptRegistration{Name: "p", Arguments: []*mcplib.PromptArgument{{Name: "a"}}}
@@ -52,7 +54,7 @@ func TestAddResourceValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		if err := AddResource(server, tc.reg, handler); err == nil ||
-			!strings.Contains(err.Error(), tc.want) {
+			!errors.Is(err, ErrRegistration) || !strings.Contains(fmt.Sprint(errors.Unwrap(err)), tc.want) {
 			t.Errorf("FAIL %s: got %v, want %q", tc.name, err, tc.want)
 		}
 	}
@@ -85,7 +87,7 @@ func TestAddResourceTemplateValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		if err := AddResourceTemplate(server, tc.reg, handler); err == nil ||
-			!strings.Contains(err.Error(), tc.want) {
+			!errors.Is(err, ErrRegistration) || !strings.Contains(fmt.Sprint(errors.Unwrap(err)), tc.want) {
 			t.Errorf("FAIL %s: got %v, want %q", tc.name, err, tc.want)
 		}
 	}

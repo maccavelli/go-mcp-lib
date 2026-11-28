@@ -9,9 +9,13 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -22,6 +26,13 @@ import (
 // thereafter. Zero fields mean SDK defaults; the framework never
 // silently re-fills them.
 type ServerOptions struct {
+	// ResourceSubscriptions enables SDK-managed resource update subscriptions.
+	// Application authorization still runs on the subscriptions/listen request.
+	ResourceSubscriptions bool
+	// Completion serves configured prompt/resource argument completion.
+	Completion func(context.Context, *RequestContext[mcplib.CompleteRequestParams]) (*mcplib.CompleteResult, error)
+	// Progress receives peer progress notifications, scoped to their connection.
+	Progress func(context.Context, *mcplib.ProgressNotificationParams)
 	// Implementation identifies the server on the wire. Required.
 	Implementation *mcplib.Implementation
 
@@ -45,6 +56,9 @@ type ServerOptions struct {
 func (o *ServerOptions) validate() error {
 	if o == nil || o.Implementation == nil {
 		return errors.New("mcp: ServerOptions.Implementation is required")
+	}
+	if o.Implementation.Name == "" || o.Implementation.Version == "" {
+		return typed(ErrRegistration, "implementation name and version are required", nil)
 	}
 	if o.PageSize < 0 {
 		return errors.New("mcp: ServerOptions.PageSize must not be negative")
@@ -84,36 +98,127 @@ type Server struct {
 }
 
 type registration struct {
-	kind string // "tool", "prompt", "resource", "resource-template"
-	name string
+	kind     string // "tool", "prompt", "resource", "resource-template"
+	name     string
+	input    *declaredSchema
+	required []string
 }
 
 // NewServer validates options and constructs the owned handle. It
 // returns a construction error, never a half-built server.
 func NewServer(opts *ServerOptions) (*Server, error) {
 	if err := opts.validate(); err != nil {
-		return nil, err
+		return nil, typed(ErrRegistration, err.Error(), err)
 	}
-	impl := &sdk.Implementation{
-		Name:    opts.Implementation.Name,
-		Title:   opts.Implementation.Title,
-		Version: opts.Implementation.Version,
+	owned := *opts
+	impl, err := cloneValue(opts.Implementation)
+	if err != nil {
+		return nil, typed(ErrRegistration, "implementation rejected", err)
 	}
+	owned.Implementation = impl
 	sdkOpts := &sdk.ServerOptions{
+		SetCacheable: func(_ context.Context, _ sdk.Request, value *sdk.Cacheable) {
+			value.TTLMs = 0
+			value.CacheScope = "private"
+		},
+		Capabilities:              &sdk.ServerCapabilities{},
+		SupportedProtocolVersions: []string{"2026-07-28"},
 		Instructions:              opts.Instructions,
 		PageSize:                  opts.PageSize,
 		KeepAlive:                 opts.KeepAlive,
 		KeepAliveFailureThreshold: opts.KeepAliveFailureThreshold,
 	}
-	return &Server{
+	if owned.Completion != nil {
+		sdkOpts.CompletionHandler = func(ctx context.Context, request *sdk.CompleteRequest) (*sdk.CompleteResult, error) {
+			view, err := ownedMiddlewareRequest[mcplib.CompleteRequestParams](request)
+			if err != nil {
+				return nil, err
+			}
+			result, err := owned.Completion(ctx, view.(*RequestContext[mcplib.CompleteRequestParams]))
+			if err != nil {
+				return nil, typed(ErrToolCall, "completion failed", err)
+			}
+			return sdkbridge.ToSDK[sdk.CompleteResult](result)
+		}
+	}
+	if owned.Progress != nil {
+		sdkOpts.ProgressNotificationHandler = func(ctx context.Context, request *sdk.ProgressNotificationServerRequest) {
+			owned.Progress(ctx, request.Params)
+		}
+	}
+	if owned.ResourceSubscriptions {
+		sdkOpts.SubscribeHandler = func(_ context.Context, request *sdk.SubscribeRequest) error {
+			if err := validateAbsoluteURI(request.Params.URI); err != nil {
+				return typed(ErrProtocol, "subscription URI rejected", err)
+			}
+			return nil
+		}
+		sdkOpts.UnsubscribeHandler = func(context.Context, *sdk.UnsubscribeRequest) error { return nil }
+	}
+	s := &Server{
 		sdk:        sdk.NewServer(impl, sdkOpts),
-		opts:       *opts,
+		opts:       owned,
 		registered: make(map[string]registration),
 		output:     newOutputValidator(),
-	}, nil
+	}
+	s.sdk.AddReceivingMiddleware(s.liveReceiving())
+	return s, nil
 }
 
 // Options returns the validated immutable options.
 func (s *Server) Options() ServerOptions {
-	return s.opts
+	result := s.opts
+	result.Implementation = mustClone(s.opts.Implementation)
+	return result
+}
+
+// Connect attaches a server to one opaque transport, preserving the SDK session.
+func (s *Server) Connect(ctx context.Context, transport Transport) (*ServerSession, error) {
+	if s == nil {
+		return nil, typed(ErrTransport, "server is required", nil)
+	}
+	if ctx.Err() != nil {
+		return nil, operationError(ctx, ErrTransport, "connect cancelled", ctx.Err())
+	}
+	underlying := transporthandle.Claim(transport)
+	if s == nil || underlying == nil {
+		return nil, typed(ErrTransport, "valid server and transport required", nil)
+	}
+	session, err := s.sdk.Connect(ctx, underlying, nil)
+	if err != nil {
+		return nil, operationError(ctx, ErrTransport, "server connect failed", err)
+	}
+	return &ServerSession{sdk: session}, nil
+}
+
+// Run serves one connection until it closes or the caller cancels it.
+func (s *Server) Run(ctx context.Context, transport Transport) error {
+	if s == nil {
+		return typed(ErrTransport, "server is required", nil)
+	}
+	if ctx.Err() != nil {
+		return operationError(ctx, ErrTransport, "run cancelled", ctx.Err())
+	}
+	underlying := transporthandle.Claim(transport)
+	if s == nil || underlying == nil {
+		return typed(ErrTransport, "valid server and transport required", nil)
+	}
+	if err := s.sdk.Run(ctx, underlying); err != nil {
+		return operationError(ctx, ErrTransport, "server run failed", err)
+	}
+	return nil
+}
+
+// ResourceUpdated notifies the SDK-managed subscribers without caching responses.
+func (s *Server) ResourceUpdated(ctx context.Context, params *mcplib.ResourceUpdatedNotificationParams) error {
+	if s == nil || params == nil {
+		return typed(ErrProtocol, "resource update parameters required", nil)
+	}
+	if err := validateAbsoluteURI(params.URI); err != nil {
+		return typed(ErrProtocol, "resource update URI rejected", err)
+	}
+	if err := s.sdk.ResourceUpdated(ctx, params); err != nil {
+		return operationError(ctx, ErrTransport, "resource update failed", err)
+	}
+	return nil
 }

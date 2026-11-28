@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	legacyjson "encoding/json"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"net/http"
@@ -16,7 +17,7 @@ import (
 func TestOwnedMiddlewareLive(t *testing.T) {
 	server := newTestServer(t)
 	if err := AddTool(server, &ToolRegistration{Name: "echo"}, func(_ context.Context, request *ToolRequest, input echoInput) (*p.CallToolResult, echoOutput, error) {
-		if request.Params.Name != "echo" {
+		if request.Params.Name != "echo" || input.Message != "owned middleware" {
 			t.Error("FAIL owned middleware change did not reach handler")
 		}
 		return nil, echoOutput{Reply: input.Message}, nil
@@ -27,10 +28,10 @@ func TestOwnedMiddlewareLive(t *testing.T) {
 		return func(ctx context.Context, method string, request Request) (any, error) {
 			if method == "tools/call" {
 				call, ok := request.(*ToolRequest)
-				if !ok || call.Params.Name != "alias" || call.Session() == nil {
+				if !ok || call.Params.Name != "echo" || call.Session() == nil {
 					t.Error("FAIL owned middleware request or connection")
 				} else {
-					call.Params.Name = "echo"
+					call.Params.Arguments = p.Present(p.CallToolRequestParamsFieldsArguments{Additional: map[string]jsontext.Value{"message": jsontext.Value(`"owned middleware"`)}})
 				}
 			}
 			result, err := next(ctx, method, request)
@@ -48,7 +49,7 @@ func TestOwnedMiddlewareLive(t *testing.T) {
 	defer shutdown()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, err := session.CallTool(ctx, "alias", map[string]any{"message": "owned middleware"})
+	result, err := session.CallTool(ctx, "echo", map[string]any{"message": "original"})
 	if err != nil || len(result.Content) != 1 {
 		t.Fatalf("FAIL owned middleware dispatch: %+v %v", result, err)
 	}

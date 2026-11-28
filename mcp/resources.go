@@ -51,25 +51,37 @@ func AddPrompt(s *Server, reg *PromptRegistration, handler PromptHandler) error 
 		return errors.New("mcp: server is required")
 	}
 	if err := reg.validate(); err != nil {
-		return err
+		return typed(ErrRegistration, "prompt declaration rejected", err)
 	}
 	if handler == nil {
-		return fmt.Errorf("mcp: prompt %q: handler is required", reg.Name)
+		return typed(ErrRegistration, "prompt handler is required", nil)
 	}
-	s.mu.Lock()
-	if _, exists := s.registered[reg.Name]; exists {
-		s.mu.Unlock()
-		return fmt.Errorf("mcp: prompt %q: already registered on this server", reg.Name)
+	arguments, err := cloneValue(reg.Arguments)
+	if err != nil {
+		return typed(ErrRegistration, "prompt arguments rejected", err)
 	}
-	s.registered[reg.Name] = registration{kind: "prompt", name: reg.Name}
-	s.mu.Unlock()
-
 	prompt := &sdk.Prompt{
 		Name:        reg.Name,
+		Title:       reg.Title,
 		Description: reg.Description,
-		Arguments:   reg.Arguments,
+		Arguments:   arguments,
+	}
+	required := []string{}
+	for _, argument := range arguments {
+		if argument.Required {
+			required = append(required, argument.Name)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := "prompt:" + reg.Name
+	if _, exists := s.registered[key]; exists {
+		return typed(ErrRegistration, "prompt already registered", nil)
 	}
 	s.sdk.AddPrompt(prompt, func(ctx context.Context, request *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+		if err := checkPromptArguments(required, request.Params.Arguments); err != nil {
+			return nil, err
+		}
 		params, err := sdkbridge.FromSDK[mcplib.GetPromptRequestParams](request.Params)
 		if err != nil {
 			return nil, typed(ErrProtocol, "prompt request", err)
@@ -77,10 +89,14 @@ func AddPrompt(s *Server, reg *PromptRegistration, handler PromptHandler) error 
 		owned := &PromptRequest{Params: params, session: &ServerSession{sdk: request.Session}, protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
 		result, err := handler(ctx, owned)
 		if err != nil {
-			return nil, err
+			return nil, typed(ErrToolCall, "prompt handler failed", err)
+		}
+		if owned.inputRequired != nil {
+			return sdkbridge.InputRequired[sdk.GetPromptResult](owned.inputRequired)
 		}
 		return sdkbridge.ToSDK[sdk.GetPromptResult](result)
 	})
+	s.registered[key] = registration{kind: "prompt", name: prompt.Name, required: required}
 	return nil
 }
 
@@ -118,27 +134,27 @@ func AddResource(s *Server, reg *ResourceRegistration, handler ResourceHandler) 
 		return errors.New("mcp: server is required")
 	}
 	if err := reg.validate(); err != nil {
-		return err
+		return typed(ErrRegistration, "resource declaration rejected", err)
 	}
 	if handler == nil {
-		return fmt.Errorf("mcp: resource %q: handler is required", reg.Name)
+		return typed(ErrRegistration, "resource handler is required", nil)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	key := "resource:" + reg.URI
 	if _, exists := s.registered[key]; exists {
-		s.mu.Unlock()
-		return fmt.Errorf("mcp: resource URI %q: already registered on this server", reg.URI)
+		return typed(ErrRegistration, "resource already registered", nil)
 	}
-	s.registered[key] = registration{kind: "resource", name: reg.URI}
-	s.mu.Unlock()
 
 	resource := &sdk.Resource{
 		Name:        reg.Name,
+		Title:       reg.Title,
 		Description: reg.Description,
 		MIMEType:    reg.MIMEType,
 		URI:         reg.URI,
 	}
 	s.sdk.AddResource(resource, resourceHandlerBridge(handler))
+	s.registered[key] = registration{kind: "resource", name: reg.URI}
 	return nil
 }
 
@@ -172,19 +188,17 @@ func AddResourceTemplate(s *Server, reg *ResourceTemplateRegistration, handler R
 		return errors.New("mcp: server is required")
 	}
 	if err := reg.validate(); err != nil {
-		return err
+		return typed(ErrRegistration, "resource template declaration rejected", err)
 	}
 	if handler == nil {
-		return fmt.Errorf("mcp: resource template %q: handler is required", reg.Name)
+		return typed(ErrRegistration, "resource template handler is required", nil)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	key := "resource-template:" + reg.URITemplate
 	if _, exists := s.registered[key]; exists {
-		s.mu.Unlock()
-		return fmt.Errorf("mcp: resource template %q: already registered on this server", reg.URITemplate)
+		return typed(ErrRegistration, "resource template already registered", nil)
 	}
-	s.registered[key] = registration{kind: "resource-template", name: reg.URITemplate}
-	s.mu.Unlock()
 
 	template := &sdk.ResourceTemplate{
 		Name:        reg.Name,
@@ -193,6 +207,7 @@ func AddResourceTemplate(s *Server, reg *ResourceTemplateRegistration, handler R
 		URITemplate: reg.URITemplate,
 	}
 	s.sdk.AddResourceTemplate(template, resourceHandlerBridge(handler))
+	s.registered[key] = registration{kind: "resource-template", name: reg.URITemplate}
 	return nil
 }
 
@@ -205,10 +220,22 @@ func resourceHandlerBridge(handler ResourceHandler) sdk.ResourceHandler {
 		owned := &ResourceRequest{Params: params, session: &ServerSession{sdk: request.Session}, protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
 		result, err := handler(ctx, owned)
 		if err != nil {
-			return nil, err
+			return nil, typed(ErrToolCall, "resource handler failed", err)
+		}
+		if owned.inputRequired != nil {
+			return sdkbridge.InputRequired[sdk.ReadResourceResult](owned.inputRequired)
 		}
 		return sdkbridge.ToSDK[sdk.ReadResourceResult](result)
 	}
+}
+
+func checkPromptArguments(required []string, arguments map[string]string) error {
+	for _, name := range required {
+		if _, present := arguments[name]; !present {
+			return typed(ErrProtocol, "required prompt argument is missing", nil)
+		}
+	}
+	return nil
 }
 
 // validateAbsoluteURI uses the canonical production location checker.

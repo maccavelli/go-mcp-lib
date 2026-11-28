@@ -21,7 +21,7 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"Client": reflect.TypeFor[mcp.Client](), "ClientOptions": reflect.TypeFor[mcp.ClientOptions](),
 		"ClientSession": reflect.TypeFor[mcp.ClientSession](), "Server": reflect.TypeFor[mcp.Server](),
 		"ServerOptions": reflect.TypeFor[mcp.ServerOptions](), "ServerSession": reflect.TypeFor[mcp.ServerSession](),
-		"Transport": reflect.TypeFor[mcp.Transport](), "StdioTransport": reflect.TypeFor[mcp.StdioTransport](),
+		"Transport":        reflect.TypeFor[mcp.Transport](),
 		"ToolRegistration": reflect.TypeFor[mcp.ToolRegistration](), "PromptRegistration": reflect.TypeFor[mcp.PromptRegistration](),
 		"ResourceRegistration": reflect.TypeFor[mcp.ResourceRegistration](), "ResourceTemplateRegistration": reflect.TypeFor[mcp.ResourceTemplateRegistration](),
 		"TypedError": reflect.TypeFor[mcp.TypedError](), "PinnedDependencies": reflect.TypeFor[mcp.PinnedDependencies](),
@@ -29,6 +29,7 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"ToolRequest": reflect.TypeFor[mcp.ToolRequest](), "PromptRequest": reflect.TypeFor[mcp.PromptRequest](),
 		"ResourceRequest": reflect.TypeFor[mcp.ResourceRequest](), "MethodHandler": reflect.TypeFor[mcp.MethodHandler](),
 		"Middleware": reflect.TypeFor[mcp.Middleware](), "ToolHandler": reflect.TypeFor[mcp.ToolHandler[any, any]](),
+		"InputHandler":  reflect.TypeFor[mcp.InputHandler](),
 		"PromptHandler": reflect.TypeFor[mcp.PromptHandler](), "ResourceHandler": reflect.TypeFor[mcp.ResourceHandler](),
 		"NewServer": reflect.TypeOf(mcp.NewServer), "NewClient": reflect.TypeOf(mcp.NewClient),
 		"Pins": reflect.TypeOf(mcp.Pins), "InMemoryTransport": reflect.TypeOf(mcp.InMemoryTransport),
@@ -38,6 +39,7 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"ErrToolCall": reflect.TypeOf(mcp.ErrToolCall), "ErrTransport": reflect.TypeOf(mcp.ErrTransport),
 		"ErrResourceLimit": reflect.TypeOf(mcp.ErrResourceLimit), "ErrOverload": reflect.TypeOf(mcp.ErrOverload),
 		"ErrCancelled": reflect.TypeOf(mcp.ErrCancelled),
+		"ErrInternal":  reflect.TypeOf(mcp.ErrInternal),
 	}
 	actual := publicDeclarations(t)
 	for name := range actual {
