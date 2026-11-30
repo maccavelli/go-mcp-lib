@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/mcp"
@@ -135,12 +136,29 @@ type Client struct {
 	logger  *slog.Logger
 	closing chan struct{}
 
+	// sleep waits out one reconnect delay; tests replace it to observe the
+	// delays without sleeping.
+	sleep func(context.Context, time.Duration) error
+
 	mu      sync.Mutex
 	session *mcp.ClientSession
+	served  *atomic.Bool  // set once the current session answers a call
 	lost    chan struct{} // closed when the current session fails a call
 	ready   chan struct{} // closed while a session is connected
 	running bool
 	closed  bool
+}
+
+// sleep waits for delay or ctx, whichever ends first.
+func sleep(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // New validates options and returns an unconnected client; Run connects it.
@@ -159,13 +177,16 @@ func New(options Options) (*Client, error) {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Client{options: options, client: client, logger: logger, closing: make(chan struct{}), ready: make(chan struct{})}, nil
+	return &Client{options: options, client: client, logger: logger, sleep: sleep, closing: make(chan struct{}), ready: make(chan struct{})}, nil
 }
 
 // Run connects to recall and keeps a session until ctx ends or Close is
 // called, reconnecting with bounded exponential backoff after a failed
-// attempt or a lost session. It returns ctx's error, ErrClosed after Close,
-// or ErrRunning when another Run is active.
+// attempt or a lost session. The delay returns to MinBackoff only after a
+// session has answered a call: a server that accepts connections and then
+// fails every call is retried with growing delays, not at MinBackoff forever.
+// It returns ctx's error, ErrClosed after Close, or ErrRunning when another
+// Run is active.
 func (c *Client) Run(ctx context.Context) error {
 	c.mu.Lock()
 	switch {
@@ -196,8 +217,11 @@ func (c *Client) Run(ctx context.Context) error {
 	for {
 		session, err := c.connect(ctx)
 		if err == nil {
-			delay = 0
-			c.serve(ctx, session)
+			// An accepted connection proves nothing about the server; a call
+			// it answered does.
+			if c.serve(ctx, session) {
+				delay = 0
+			}
 		} else if ctx.Err() == nil {
 			c.logger.Debug("recall connection attempt failed", "endpoint", c.options.Endpoint, "error", err)
 		}
@@ -205,12 +229,8 @@ func (c *Client) Run(ctx context.Context) error {
 			return c.stopped(ctx)
 		}
 		delay = nextBackoff(delay, c.options)
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if c.sleep(ctx, delay) != nil {
 			return c.stopped(ctx)
-		case <-timer.C:
 		}
 	}
 }
@@ -233,17 +253,18 @@ func (c *Client) connect(ctx context.Context) (*mcp.ClientSession, error) {
 }
 
 // serve offers session to callers until it ends, a call finds it failed, or
-// ctx ends.
-func (c *Client) serve(ctx context.Context, session *mcp.ClientSession) {
+// ctx ends. It reports whether the session answered at least one call.
+func (c *Client) serve(ctx context.Context, session *mcp.ClientSession) bool {
 	lost := make(chan struct{})
+	served := &atomic.Bool{}
 	c.mu.Lock()
 	if c.closed {
 		// Close won the race with this connection; never offer it.
 		c.mu.Unlock()
 		_ = session.Close()
-		return
+		return false
 	}
-	c.session, c.lost = session, lost
+	c.session, c.served, c.lost = session, served, lost
 	close(c.ready)
 	c.mu.Unlock()
 	c.logger.Info("recall connected", "endpoint", c.options.Endpoint, "session", session.ID())
@@ -261,6 +282,7 @@ func (c *Client) serve(ctx context.Context, session *mcp.ClientSession) {
 	}
 	c.withdraw(session)
 	_ = session.Close()
+	return served.Load()
 }
 
 // withdraw stops offering session to new calls, once.
@@ -336,7 +358,7 @@ func (c *Client) Close() error {
 // failed also withdraws it, so Run reconnects.
 func (c *Client) Call(ctx context.Context, tool string, args Args) ([]byte, error) {
 	c.mu.Lock()
-	closed, session := c.closed, c.session
+	closed, session, served := c.closed, c.session, c.served
 	c.mu.Unlock()
 	if closed {
 		return nil, ErrClosed
@@ -352,15 +374,18 @@ func (c *Client) Call(ctx context.Context, tool string, args Args) ([]byte, erro
 		}
 		return nil, fmt.Errorf("recall: %s: %w", tool, err)
 	}
+	// The server answered, even if with a tool error: the session works.
+	served.Store(true)
 	return extract(tool, result)
 }
 
 // lostSession reports a call failure that the session will not recover
-// from. A failed transport or an ended connection is lost outright. Any
-// other failure is ambiguous, because the core reports an HTTP rejection of
-// a stateless call (recall restarting answers 503) as a tool-call error, like
-// a JSON-RPC error reply. The session's era-agnostic liveness probe decides:
-// a server that answers keeps the session in service.
+// from. A failed transport or an ended connection is lost outright: the core
+// classifies an HTTP 5xx without a JSON-RPC error body (recall restarting
+// answers a plain 503) as ErrTransport. Any other failure, such as a JSON-RPC
+// error reply (also when carried by a 5xx), is ambiguous. The session's
+// era-agnostic liveness probe decides: a server that answers keeps the
+// session in service.
 func lostSession(ctx context.Context, session *mcp.ClientSession, err error) bool {
 	if session.Err() != nil || errors.Is(err, mcp.ErrTransport) || errors.Is(err, transport.ErrInterrupted) {
 		return true

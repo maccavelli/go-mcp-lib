@@ -368,6 +368,18 @@ Recommendation logged as a follow-up, outside this record: the HTTP dispatcher
 buffers up to the 16 MiB frame bound before authorization middleware runs. It
 should be bounded per endpoint.
 
+## Conformance Amendment 2026-11-30
+
+The official conformance run (PLAN Phase 5, stream 5B) produced a scored
+check that refines a decided row. The change follows the owner's ruling,
+"follow the spec".
+
+| Row | Evidence | Amended outcome |
+| :--- | :--- | :--- |
+| EI06 | Scored check `sep-2575-http-server-method-not-found-404-initialize` expects HTTP 404 and -32601 for an `initialize` that carries the modern `MCP-Protocol-Version` header or modern `_meta`. The dispatcher predicate (`internal/transporthandle/era_http.go:39-42`) sent every `initialize` to the legacy handler | A modern `MCP-Protocol-Version` header (`2026-07-28` or later) or modern `_meta` takes precedence over an `initialize` body: the request goes to the modern handler, which answers HTTP 404 and -32601 for the removed method. An `initialize` with no modern marker still selects legacy. Legacy clients do not send a modern header on `initialize`, so EI05 and EI06 hold |
+| FA35 (new) | Scored checks `sep-2575-server-rejects-undeclared-capability` and `missing-capability-http-400` received JSON-RPC code 0 | Decided (follows the spec): a request whose processing needs a client capability the client did not declare is rejected with -32021 and HTTP 400. `RequireInput` enforces this for the input requests it would send (MRTR server requirement 7). Typed library errors map to meaningful JSON-RPC codes (invalid params -32602, internal -32603), never 0 |
+| FA36 (new) | Scored client checks `http-standard-headers`, `http-custom-headers` and `http-invalid-tool-headers` failed because the client rejects a modern response carrying `Mcp-Session-Id` (`http_client.go:264-267`) | Decided (follows the spec: robustness for unknown or removed headers): on a modern connection the client ignores `Mcp-Session-Id`. It neither stores the header nor treats it as a legacy signal. Closing never deadlocks: the SDK's DELETE on a modern connection is a local no-op, not a connection failure re-entering close |
+
 ## More Information
 
 * Supersedes nothing yet. If accepted, it amends 0002's completion ordering

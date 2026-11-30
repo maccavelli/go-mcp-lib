@@ -1,0 +1,142 @@
+// Command legacypeer is the legacy-era peer for the consumer acceptance suite,
+// pinned to go-sdk v1.6.1 (2025-11-25 and earlier revisions). The suite builds
+// it into a temporary module; it never imports the library under test.
+//
+// Modes:
+//   - recall-client-http: a legacy RecallClient calling recall's read-only
+//     endpoint (EI06). It reports one REPORT line per check on stderr.
+//   - magic-downstream: a legacy downstream server for magictools' proxy, with
+//     a tool whose input schema does not conform to the protocol schema
+//     (GC01), exact big-number structured content (FA25) and every content
+//     type.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// exactStructured must match the suite's constant.
+const exactStructured = `{"id":12345678901234567890123,"neg":-9007199254740993,"ratio":0.1000000000000000055511151231257827}`
+
+// foreignSchema declares type object, as v1.6.1 requires, but a non-string
+// $schema, which the protocol schema forbids. It must match the suite's.
+const foreignSchema = `{"$schema":7,"type":"object","properties":{"id":{"type":"string"}}}`
+
+type echoIn struct {
+	Msg string `json:"msg"`
+}
+
+type echoOut struct {
+	Echo string `json:"echo"`
+}
+
+func downstream() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "legacy-downstream", Version: "1.6.1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "echo msg"},
+		func(_ context.Context, _ *mcp.CallToolRequest, in echoIn) (*mcp.CallToolResult, echoOut, error) {
+			return nil, echoOut{Echo: in.Msg}, nil
+		})
+	server.AddTool(&mcp.Tool{Name: "raw_schema", Description: "non-conforming schema", InputSchema: json.RawMessage(foreignSchema)},
+		func(_ context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "raw:" + string(request.Params.Arguments)}}}, nil
+		})
+	server.AddTool(&mcp.Tool{Name: "bignum", Description: "exact numbers", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{}, StructuredContent: json.RawMessage(exactStructured)}, nil
+		})
+	server.AddTool(&mcp.Tool{Name: "media", Description: "every content type", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			size := int64(5)
+			return &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.TextContent{Text: "legacy text"},
+				&mcp.ImageContent{Data: []byte("png"), MIMEType: "image/png"},
+				&mcp.AudioContent{Data: []byte("wav"), MIMEType: "audio/wav"},
+				&mcp.ResourceLink{URI: "file:///legacy/link", Name: "link", MIMEType: "text/plain", Size: &size},
+				&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///legacy/embedded", MIMEType: "text/plain", Text: "embedded"}},
+			}}, nil
+		})
+	return server
+}
+
+func report(key string, value any) {
+	fmt.Fprintf(os.Stderr, "REPORT %s=%v\n", key, value)
+}
+
+func toolText(result *mcp.CallToolResult) string {
+	var parts []string
+	for _, content := range result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	return strings.Join(parts, "|")
+}
+
+func recallClient(endpoint string) error {
+	client := mcp.NewClient(&mcp.Implementation{Name: "recall-legacy-client", Version: "1.6.1"}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, MaxRetries: -1}, nil)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = session.Close() }()
+	report("negotiated", session.InitializeResult().ProtocolVersion)
+	report("session", session.ID() != "")
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("list tools: %w", err)
+	}
+	names := make([]string, 0, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	sort.Strings(names)
+	report("tools", strings.Join(names, ","))
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"namespace": "standards", "query": "legacy"}})
+	if err != nil {
+		return fmt.Errorf("call search: %w", err)
+	}
+	structured, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		return err
+	}
+	report("search.isError", result.IsError)
+	report("search.content", len(result.Content))
+	report("search.structured", string(structured))
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"query": "legacy", "bogus": true}})
+	if err != nil {
+		return fmt.Errorf("call search with an unknown member: %w", err)
+	}
+	report("unknown.isError", result.IsError)
+	report("unknown.text", toolText(result))
+	return nil
+}
+
+func main() {
+	mode := flag.String("mode", "", "recall-client-http|magic-downstream")
+	endpoint := flag.String("url", "", "recall-client-http: endpoint")
+	flag.Parse()
+	var err error
+	switch *mode {
+	case "recall-client-http":
+		err = recallClient(*endpoint)
+	case "magic-downstream":
+		err = downstream().Run(context.Background(), &mcp.StdioTransport{})
+	default:
+		err = fmt.Errorf("unknown mode %q", *mode)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "LEGACYPEER error: %v\n", err)
+		os.Exit(1)
+	}
+}

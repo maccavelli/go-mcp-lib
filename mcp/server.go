@@ -169,6 +169,10 @@ type registration struct {
 	// output is a tool's compiled output schema, nil when none is declared.
 	output   *validation.Compiled
 	required []string
+	// call is a tool's owned handler. A call runs the handler of the
+	// registration it was admitted to, with that registration's output
+	// schema, whatever the SDK finds under the name later.
+	call sdk.ToolHandler
 }
 
 // NewServer validates options and constructs the owned handle. It

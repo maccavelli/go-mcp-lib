@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
@@ -65,17 +66,37 @@ func TestSchemaDefaultsLive(t *testing.T) {
 
 	// FA26 (0016): an inputSchema failure is a tool execution error, an
 	// isError result, rather than the protocol error this test first pinned.
-	rejected := func(result *mcplib.CallToolResult, err error) bool {
+	// Its bounded message names the failing location and keyword, as
+	// TestToolInputViolationIsError requires.
+	rejected := func(result *mcplib.CallToolResult, err error, want ...string) bool {
 		if err != nil || result == nil {
 			return false
 		}
-		failed, _ := result.IsError.Get()
-		return failed
+		if failed, _ := result.IsError.Get(); !failed {
+			return false
+		}
+		var text strings.Builder
+		for _, block := range result.Content {
+			if content, err := block.AsTextContent(); err == nil {
+				text.WriteString(content.Text)
+			}
+		}
+		if count := len([]rune(text.String())); count == 0 || count > 512 {
+			t.Errorf("FAIL violation message empty or unbounded: %d runes", count)
+			return false
+		}
+		for _, part := range want {
+			if !strings.Contains(text.String(), part) {
+				t.Errorf("FAIL violation message lacks %q: %q", part, text.String())
+				return false
+			}
+		}
+		return true
 	}
-	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"name": "x"}); !rejected(result, err) {
+	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"name": "x"}); !rejected(result, err, "(root)", "required", "must") {
 		t.Errorf("FAIL required property filled from its default: %v %v", result, err)
 	}
-	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"must": "m", "opts": "not-an-object"}); !rejected(result, err) {
+	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"must": "m", "opts": "not-an-object"}); !rejected(result, err, "/opts", "type") {
 		t.Errorf("FAIL invalid nested value accepted: %v %v", result, err)
 	}
 	select {

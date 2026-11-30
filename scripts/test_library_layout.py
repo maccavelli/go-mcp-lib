@@ -132,6 +132,47 @@ class TestLibraryLayout(unittest.TestCase):
             self.assertFalse([error for error in layout.validate(root, packages) if "fleet" in error],
                              "FAIL a sibling path sharing the fleet prefix is not the fleet module")
 
+    def test_fleet_public_imports_only(self):
+        # N4 (0016 cross-phase review): the fleet module may import only the
+        # core's public packages. Go's internal rule admits fleet -> core
+        # internal/..., since both sit under the module path, so the gate owns
+        # it. Production and test imports are both held to it.
+        refused = ("internal/validation", "internal/transporthandle", "internal/contracttest",
+                   "mcp/internal/sdkbridge", "cmd/mcpgen", "fleetwood", "")
+        for field in ("Imports", "TestImports", "XTestImports"):
+            for imported in refused:
+                path = layout.MODULE + ("/" + imported if imported else "")
+                with self.subTest(field=field, imported=path):
+                    packages = [{"ImportPath": layout.FLEET + "/recall", field: [path]}]
+                    self.caught(f"fleet-{field}-{imported or 'root'}", layout.validate_fleet(packages),
+                                "fleet imports non-public core package")
+        allowed = [{"ImportPath": layout.FLEET + "/recall",
+                    "Imports": [layout.MODULE + "/" + name for name in layout.PUBLIC] + [layout.FLEET + "/stdio", "fmt"],
+                    "TestImports": [layout.FLEET, "testing"], "XTestImports": [layout.FLEET + "/recall"]}]
+        self.assertEqual(layout.validate_fleet(allowed), [], "FAIL public core and fleet imports refused")
+        self.caught("fleet-metadata", layout.validate_fleet([{"ImportPath": layout.FLEET, "TestImports": "fmt"}]),
+                    "malformed fleet import metadata")
+
+    def test_fleet_internal_import_live(self):
+        # The same rule through the gate's own metadata query of a fleet module
+        # that compiles: the Go toolchain accepts the import, the gate does not.
+        with tempfile.TemporaryDirectory(prefix="mcp-fleet-internal-") as temporary:
+            root = Path(temporary)
+            fixture(root)
+            (root / "fleet/go.mod").write_text(f"module {layout.FLEET}\n\ngo 1.27.0\n\nrequire {layout.MODULE} v0.0.0\n\n"
+                                               f"replace {layout.MODULE} => ../\n")
+            (root / "fleet/good").mkdir()
+            (root / "fleet/good/good.go").write_text(f'package good\nimport _ "{layout.MODULE}/mcp"\n')
+            (root / "fleet/good/good_test.go").write_text("package good\nimport \"testing\"\nfunc TestGood(t *testing.T) {}\n")
+            names, _, errors = common.package_inventory(root / "fleet", check_fleet=True)
+            self.assertEqual(errors, [], "FAIL public-only fleet module refused")
+            self.assertEqual(names, {layout.FLEET + "/good"})
+            (root / "fleet/good/bad.go").write_text(f'package good\nimport _ "{layout.MODULE}/internal/validation"\n')
+            result = common.run(["go", "build", "./..."], root / "fleet")
+            self.assertEqual(result.returncode, 0, "FAIL fixture: the toolchain refused the import: " + result.stdout + result.stderr)
+            self.caught("fleet-internal-live", common.package_inventory(root / "fleet", check_fleet=True)[2],
+                        "fleet imports non-public core package")
+
     def test_public_consumer_and_legacy_refusal(self):
         with tempfile.TemporaryDirectory(prefix="mcp-consumer-control-") as temporary:
             root = Path(temporary) / "library"

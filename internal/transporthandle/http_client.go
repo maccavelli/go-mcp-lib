@@ -184,7 +184,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		}
 		return response, err
 	}
-	body, err := readBody(request.Body, t.limits.frame)
+	// The limit applies to the body actually sent, after the private FA25
+	// marker is stripped; the read allows for the marker.
+	body, err := readBody(request.Body, t.limits.frame+t.raw.allowance())
 	if errors.Is(err, ErrLimit) {
 		// FA21: an outbound request over the limit fails that request only;
 		// nothing was sent and the connection survives.
@@ -195,6 +197,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 	}
 	if body, err = t.raw.strip(body); err != nil {
 		return nil, t.failure.Fail(err)
+	}
+	if len(body) > t.limits.frame {
+		return nil, oversizeLimitError()
 	}
 	message, err := t.limits.check(body, t.era, true)
 	if err != nil {
@@ -209,7 +214,7 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 			return nil, t.failure.Fail(err)
 		}
 	}
-	return t.forward(request, body, message.Method == "server/discover")
+	return t.forward(request, body, message.ID, message.Method == "server/discover")
 }
 
 // legacyStream forwards a legacy session's GET stream (FA34). It never asks
@@ -236,7 +241,7 @@ func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Respons
 	return response, nil
 }
 
-func (t *checkedRoundTripper) forward(request *http.Request, body []byte, probe bool) (*http.Response, error) {
+func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id json.RawMessage, probe bool) (*http.Response, error) {
 	copy := request.Clone(request.Context())
 	if body != nil {
 		copy.Body = io.NopCloser(bytes.NewReader(body))
@@ -261,11 +266,27 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, probe 
 		return nil, t.failure.Fail(rejection("legacy HTTP session rejected"))
 	}
 	if response.StatusCode >= 500 && !probe {
-		// A 5xx is a transport-level failure of this request, not a tool
-		// error: the caller sees an interruption with an unknown outcome. The
-		// -32005 cause keeps the SDK connection usable for later requests.
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
-		_ = response.Body.Close()
+		// A 5xx whose body is a JSON-RPC error response to this request is the
+		// peer's answer to it, as go-sdk's checkResponse delivered it: it
+		// reaches the SDK as an ordinary JSON response, so that call alone
+		// fails with the peer's error.
+		reply, err := readBody(response.Body, t.limits.frame)
+		if err == nil && id != nil {
+			if message, err := t.limits.check(reply, t.era, false); err == nil && message.Method == "" && message.Error != nil &&
+				message.ID != nil && idKey(message.ID) == idKey(id) {
+				answer := *response
+				answer.StatusCode, answer.Status = http.StatusOK, "200 OK"
+				answer.Header = response.Header.Clone()
+				answer.Header.Set("Content-Type", "application/json")
+				answer.ContentLength = int64(len(reply))
+				answer.Body = io.NopCloser(bytes.NewReader(reply))
+				return &answer, nil
+			}
+		}
+		// Any other 5xx is a transport-level failure of this request, not a
+		// tool error: the caller sees an interruption with an unknown
+		// outcome. The -32005 cause keeps the SDK connection usable for later
+		// requests.
 		return nil, &Error{Kind: ErrInterrupted, Cause: errors.Join(rejectedByTransport, fmt.Errorf("HTTP %d", response.StatusCode)),
 			Message: "HTTP server error; execution outcome may be unknown", OutcomeUnknown: true}
 	}

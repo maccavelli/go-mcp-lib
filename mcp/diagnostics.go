@@ -34,11 +34,15 @@ const (
 	DiagnosticToolExcluded = "tool-excluded"
 )
 
-// diagnose delivers one event to a configured sink; a nil sink drops it.
+// diagnose delivers one event to a configured sink; a nil sink drops it. The
+// sink runs inside the library's panic-recovery paths, so a panic in the sink
+// itself is recovered here and the event is dropped: a faulty sink never ends
+// the process, the session or the operation being answered.
 func diagnose(ctx context.Context, sink func(context.Context, Diagnostic), event Diagnostic) {
 	if sink == nil {
 		return
 	}
+	defer func() { _ = recover() }()
 	event.Detail = publicMessage(event.Detail)
 	sink(ctx, event)
 }

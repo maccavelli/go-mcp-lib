@@ -1,11 +1,13 @@
 package recall_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -524,6 +526,150 @@ func TestBackoff(t *testing.T) {
 	defaults := recall.NextBackoff(0, recall.Options{})
 	if defaults != recall.DefaultMinBackoff || recall.NextBackoff(time.Hour, recall.Options{}) != recall.DefaultMaxBackoff {
 		t.Errorf("FAIL default bounds: %v", defaults)
+	}
+}
+
+// failingCalls passes every request to next except tools/call while a failure
+// mode is set: "plain" answers a plain 503 (recall restarting), "jsonrpc" a
+// 503 whose body is a JSON-RPC error response for that call.
+type failingCalls struct {
+	next http.Handler
+	mode atomic.Value
+}
+
+func (f *failingCalls) set(mode string) { f.mode.Store(mode) }
+
+func (f *failingCalls) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	mode, _ := f.mode.Load().(string)
+	if mode == "" || request.Method != http.MethodPost {
+		f.next.ServeHTTP(writer, request)
+		return
+	}
+	body, err := io.ReadAll(request.Body)
+	if err != nil {
+		http.Error(writer, "unreadable", http.StatusBadRequest)
+		return
+	}
+	var message struct {
+		ID     jsontext.Value `json:"id"`
+		Method string         `json:"method"`
+	}
+	_ = json.Unmarshal(body, &message)
+	if message.Method != "tools/call" {
+		request.Body = io.NopCloser(bytes.NewReader(body))
+		f.next.ServeHTTP(writer, request)
+		return
+	}
+	if mode == "jsonrpc" {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32001,"message":"recall busy"}}`, message.ID)
+		return
+	}
+	http.Error(writer, "restarting", http.StatusServiceUnavailable)
+}
+
+// N3 (0016 cross-phase review): a server that accepts connections and then
+// fails every call is reconnected with growing delays; the delay returns to
+// MinBackoff only after a session answered a call. The delays are observed
+// through the sleep seam, never by sleeping.
+func TestBackoffResetsOnlyAfterServedCall(t *testing.T) {
+	_, server := newRecallServer(t, "flaky")
+	origin := &failingCalls{next: handlerFor(t, server)}
+	origin.set("plain")
+	client := newClient(t, serveHTTP(t, origin), func(options *recall.Options) {
+		options.MinBackoff, options.MaxBackoff = 10*time.Millisecond, time.Second
+	})
+	delays := make(chan time.Duration, 16)
+	recall.SetSleep(client, func(ctx context.Context, delay time.Duration) error {
+		delays <- delay
+		return ctx.Err()
+	})
+	run(t, client)
+	ctx := hangGuard(t)
+	lose := func(step string) time.Duration {
+		t.Helper()
+		if err := client.WaitReady(ctx); err != nil {
+			t.Fatalf("FAIL %s: never reconnected: %v", step, err)
+		}
+		if _, err := client.Get(ctx, nil); !errors.Is(err, recall.ErrUnavailable) {
+			t.Fatalf("FAIL %s: failing call did not withdraw the session: %v", step, err)
+		}
+		select {
+		case delay := <-delays:
+			return delay
+		case <-ctx.Done():
+			t.Fatalf("FAIL %s: no reconnect delay", step)
+			return 0
+		}
+	}
+	for step, want := range []time.Duration{10, 20, 40} {
+		if got := lose(fmt.Sprintf("unserved session %d", step)); got != want*time.Millisecond {
+			t.Errorf("FAIL unserved session %d: delay %v, want %v", step, got, want*time.Millisecond)
+		}
+	}
+	origin.set("")
+	if err := client.WaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Get(ctx, nil); err != nil {
+		t.Fatalf("FAIL call on a healthy session: %v", err)
+	}
+	origin.set("plain")
+	if got := lose("served session"); got != 10*time.Millisecond {
+		t.Errorf("FAIL delay after a served session: %v, want the 10ms minimum", got)
+	}
+}
+
+// chainMentions reports whether any error in err's chain says text; the core
+// keeps the peer's JSON-RPC error as a cause behind its bounded message.
+func chainMentions(err error, text string) bool {
+	if err == nil {
+		return false
+	}
+	if strings.Contains(err.Error(), text) {
+		return true
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapped.Unwrap() {
+			if chainMentions(inner, text) {
+				return true
+			}
+		}
+		return false
+	default:
+		return chainMentions(errors.Unwrap(err), text)
+	}
+}
+
+// Item 7 (0016 cross-phase review): a 5xx carrying a JSON-RPC error for the
+// call is the peer's answer, so the session is kept; a plain 5xx is a
+// transport failure, so the session is withdrawn.
+func TestServerErrorBodyClassified(t *testing.T) {
+	_, server := newRecallServer(t, "busy")
+	origin := &failingCalls{next: handlerFor(t, server)}
+	client := newClient(t, serveHTTP(t, origin), nil)
+	run(t, client)
+	ctx := hangGuard(t)
+	origin.set("jsonrpc")
+	_, err := client.Get(ctx, nil)
+	if err == nil || errors.Is(err, recall.ErrUnavailable) || errors.Is(err, mcp.ErrTransport) || !chainMentions(err, "recall busy") {
+		t.Errorf("FAIL 503 with a JSON-RPC error body: want the peer's error, got %v", err)
+	}
+	if !client.Ready() {
+		t.Error("FAIL session withdrawn after a 503 JSON-RPC error reply")
+	}
+	origin.set("")
+	if _, err := client.Get(ctx, nil); err != nil {
+		t.Errorf("FAIL next call after a 503 JSON-RPC error reply: %v", err)
+	}
+	origin.set("plain")
+	if _, err := client.Get(ctx, nil); !errors.Is(err, recall.ErrUnavailable) || !errors.Is(err, mcp.ErrTransport) {
+		t.Errorf("FAIL plain 503: want ErrUnavailable wrapping ErrTransport, got %v", err)
+	}
+	if client.Ready() {
+		t.Error("FAIL session still offered after a plain 503")
 	}
 }
 

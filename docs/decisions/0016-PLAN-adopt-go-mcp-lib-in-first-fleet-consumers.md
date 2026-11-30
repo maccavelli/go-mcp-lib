@@ -1065,3 +1065,123 @@ go to the next commit:
   * `fleet/go.mod` pins core at `db2a6ca`, which predates this work; the pin
     must be bumped before `fleet` is tagged.
   * A 5xx carrying a JSON-RPC error body now loses the peer's error.
+
+Committed as `c2d1365` and pushed. The review follow-ups are under way as a
+separate fix pass.
+
+**Fix pass result (one implementation agent, Opus).** All eight items were
+fixed test first, and all 18 plants were caught.
+
+* **S1.** A panicking Diagnostics sink is recovered and its event dropped, on
+  both server and client.
+* **S2.** The tool handler is fixed at admission alongside its output schema.
+  A tool removed before dispatch gets "Unknown tool: x" (-32602).
+* **N1.** The frame limit is checked after the marker is stripped.
+* **N2.** The FA26 assertions now name the location and the keyword, within
+  512 runes.
+* **5xx error bodies.** A 5xx whose body is a JSON-RPC error with the same
+  request id is delivered as that call's error. Any other 5xx stays
+  `ErrTransport`.
+* **N3.** recall's backoff resets only after a call is answered.
+* **N4.** `validate_fleet` limits fleet's core imports to mcp, codec, protocol
+  and transport.
+* **Fleet pin.** `fleet/go.mod` now pins the core at
+  `v0.0.0-20261130154446-c2d1365f7603`, with the replace kept.
+
+Gates:
+
+* `make pre-add-check` exited 0: runtime 2818, generator 574 and fleet 42
+  tests, lint 0.
+* `make coverage-check` exited 0.
+* `-race` exited 0 for the root and fleet modules on the session host.
+
+Recorded lapses:
+
+* The N3 fix and the recall test for the 5xx bodies were written before their
+  tests; plants show the tests catch broken changes.
+* One plant, which drops the request-id check, is caught only when a hang
+  guard expires.
+
+### 2026-11-30 — Phase 5 begins (owner: "proceed with phase 5")
+
+Phase 5 runs alongside the review fix pass, using new files only.
+
+* **Stream 5A, consumer acceptance suite.** Step 1:
+  `internal/contracttest/consumers/`, with fixtures shaped from duckduckgo,
+  recall and magictools, run in-memory, over stdio and over Streamable HTTP.
+* **Stream 5B, official conformance.** Step 2: a server fixture and a client
+  adapter for the prepared runner (source `96a6f947…`, 2026-07-28
+  requirements: 37 scored server and 32 scored client requirements). The
+  scored requirements are run against the advertised v0.x features. Each
+  unscored or unadvertised requirement is reconciled explicitly, never
+  counted as a pass.
+
+Defects in core files are reported to the coordinator, not patched by these
+streams, because the fix pass owns those files. Steps 3–6 (the three-host race
+run, the Go 1.27.0 floor compile, `CHANGELOG.md` and the known-issues list)
+follow once 5A, 5B and the fix pass are integrated. Step 7, the tag, needs an
+explicit owner instruction.
+
+**Owner authorization (2026-11-30).** "when ready, you are approved to tag and
+push to main or master." "Ready" means every Phase 5 exit holds on the release
+candidate:
+
+* every decided row is tested and green;
+* the conformance subset has no failing or unscored advertised case;
+* the three-host `-race` suite, the Go 1.27.0 floor compile,
+  `make pre-add-check` and `make coverage-check` all pass;
+* `CHANGELOG.md` and the known-issues list exist.
+
+Tags:
+
+* `v0.1.0` on the root module;
+* `fleet/v0.1.0` on the same commit, whose `fleet/go.mod` requires the root at
+  `v0.1.0` (Go's nested-module tag mapping).
+* `cmd/mcpgen` is maintainer tooling and is not tagged.
+
+The tags are pushed with the commit, after the disclosure guard.
+
+**Stream 5A result (consumer acceptance).** 7 top-level tests in
+`internal/contracttest/consumers/` cover duckduckgo-, recall- and
+magictools-shaped fixtures in memory, over stdio and over HTTP. They include
+legacy go-sdk v1.6.1 peers, a proxy over `Command`, and recall reloading while
+a client is connected. All passed on the first run: no library defects. 9
+plants were caught, and the race run exited 0.
+
+**Stream 5B result (official conformance, runner `96a6f947…`).** Server
+fixture and client adapter in `internal/conformance/`, plus
+`scripts/conformance.py`, with 17 Python tests written first and plants
+caught.
+
+* Scored server: 36 of 37 pass.
+* Scored client: 4 pass, 3 fail, and 25 are auth scenarios that are not
+  applicable. The library ships no OAuth client; authorization is the
+  caller's, through `HTTPClientOptions.Client`.
+* Unscored: 20, none counted as a pass. The tasks extension and auth
+  extensions are not advertised. Four advertised unscored cases need local
+  tests.
+
+Library defects found, all handed to a conformance fix pass:
+
+1. The client rejects a modern response that carries `Mcp-Session-Id`
+   (`http_client.go:264-267`) instead of ignoring the header. A latent
+   deadlock follows when the SDK's DELETE on `Close` hits the POST-only path
+   (`http_client.go:166-176`, `failure.go:70-74`).
+2. EI06's predicate sends every `initialize` to the legacy handler. The
+   scored check `sep-2575-http-server-method-not-found-404-initialize`
+   requires HTTP 404 and -32601 for an `initialize` that carries the modern
+   `MCP-Protocol-Version` header or `_meta`.
+   * Coordinator decision, under the owner's "follow the spec" ruling: amend
+     EI06 so a modern header or modern `_meta` takes precedence over an
+     `initialize` body.
+   * Legacy clients do not send a modern protocol header on `initialize`, so
+     EI05 and EI06 are unaffected.
+3. The server must reject a request that needs a client capability the client
+   did not declare with -32021 and HTTP 400 (`sep-2575-server-rejects-...`).
+   `RequireInput` must enforce this for the input requests it sends (MRTR
+   server requirement 7). Separately, an `ErrProtocol` `TypedError` returned
+   by a handler goes out as JSON-RPC code 0 (`mcp/tools.go:132-135`). Typed
+   kinds must map to meaningful codes.
+
+Also: local tests for the four advertised unscored cases, and a `conformance`
+make leaf. Phase 5 holds until conformance has no failing advertised case.

@@ -197,10 +197,20 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 	if _, exists := s.registered[key]; exists {
 		return typed(ErrRegistration, "tool already registered", nil)
 	}
+	// The SDK looks the tool up again after admission. A call admitted to an
+	// earlier registration under this name, removed and replaced in between,
+	// runs that registration's handler: the handler and the output schema
+	// check always come from the registration the call was admitted to.
+	dispatch := func(ctx context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		if admitted, ok := ctx.Value(admittedToolKey{}).(admittedTool); ok && admitted.name == name && admitted.call != nil {
+			return admitted.call(ctx, request)
+		}
+		return bridge(ctx, request)
+	}
 	// All declaration failures are checked above, so the SDK registration
 	// cannot panic on them.
-	s.sdk.AddTool(tool, bridge)
-	entry := registration{kind: "tool", name: name, input: input}
+	s.sdk.AddTool(tool, dispatch)
+	entry := registration{kind: "tool", name: name, input: input, call: bridge}
 	if output != nil {
 		entry.output = output.compiled
 		s.output.store(name, output.compiled)
@@ -212,9 +222,10 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 // RemoveTools removes the named tools (FA03). Unknown names are ignored. The
 // change reaches modern clients listening through subscriptions/listen and
 // legacy sessions as notifications/tools/list_changed. A call admitted before
-// the removal completes on its original handler and output schema (FA24);
-// later calls are answered -32602 Unknown tool. The same name may be
-// registered again afterwards.
+// the removal completes on its original handler and output schema (FA24),
+// even when the name is registered again meanwhile; a call whose tool is gone
+// before dispatch reaches it, and every later call, is answered -32602
+// Unknown tool. The same name may be registered again afterwards.
 //
 // The tools capability follows a current registration unless
 // ServerOptions.DeclareTools is set: a server whose tool set can become empty

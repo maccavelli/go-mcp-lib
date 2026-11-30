@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require github.com/maccavelli/go-mcp-lib v0.0.0-20261130054319-db2a6cac5baf
+require github.com/maccavelli/go-mcp-lib v0.0.0-20261130154446-c2d1365f7603
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect

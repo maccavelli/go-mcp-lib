@@ -15,6 +15,11 @@ PACKAGES = {"mcp": "mcp", "mcp/internal/sdkbridge": "sdkbridge",
 # and is never imported by it.
 MODULE_FILES = {"go.mod": MODULE, "cmd/mcpgen/go.mod": MODULE + "/cmd/mcpgen", "fleet/go.mod": MODULE + "/fleet"}
 FLEET = MODULE + "/fleet"
+# The core packages a consumer, the fleet module included, may import. Go's
+# internal rule admits fleet -> core internal/... (both sit under MODULE), so
+# the fleet's core imports are held to this list here (0016 N4).
+PUBLIC = ("mcp", "codec", "protocol", "transport")
+IMPORT_FIELDS = ("Imports", "TestImports", "XTestImports")
 
 
 def module_path(path: Path) -> str:
@@ -84,6 +89,25 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
                 reason = "sibling imports runtime-private implementation"
             if reason:
                 errors.append(f"forbidden import: {owner} -> {imported}: {reason}")
+    return errors
+
+
+def validate_fleet(packages: list[dict]) -> list[str]:
+    """Hold the fleet module's production and test imports of the core to its public packages."""
+    errors = []
+    public = {MODULE + "/" + name for name in PUBLIC}
+    for package in packages:
+        owner = package.get("ImportPath", "")
+        for field in IMPORT_FIELDS:
+            imports = package.get(field, [])
+            if not isinstance(imports, list) or any(not isinstance(value, str) for value in imports):
+                errors.append(f"malformed fleet import metadata: {owner}: {field}")
+                continue
+            for imported in imports:
+                fleet = imported == FLEET or imported.startswith(FLEET + "/")
+                core = imported == MODULE or imported.startswith(MODULE + "/")
+                if core and not fleet and imported not in public:
+                    errors.append(f"forbidden import: {owner} -> {imported}: fleet imports non-public core package")
     return errors
 
 

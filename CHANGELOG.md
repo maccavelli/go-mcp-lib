@@ -1,0 +1,114 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
+version may change public API; pin exact versions.
+
+The repository holds three modules, each tagged on its own:
+
+- `github.com/maccavelli/go-mcp-lib` (root, tag `vX.Y.Z`).
+- `github.com/maccavelli/go-mcp-lib/fleet` (tag `fleet/vX.Y.Z`).
+- `github.com/maccavelli/go-mcp-lib/cmd/mcpgen`, the maintainer generator. It
+  is not tagged.
+
+## [0.1.0] - Unreleased
+
+First release, for the first fleet consumers: `mcp-server-duckduckgo`,
+`mcp-server-recall` and `mcp-server-magictools`. The decision record is
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](docs/decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md).
+Moving from `mcplib`: see the
+[migration guide](docs/guides/migrate-from-mcplib.md).
+
+### Protocol
+
+- MCP `2026-07-28` (modern), wrapping go-sdk v1.8.0, with types generated
+  from the pinned specification schema by `cmd/mcpgen`.
+- Dual-era interoperability with legacy peers (`2025-11-25` and earlier), as
+  the specification defines, on stdio and Streamable HTTP:
+  - The client probes `server/discover` and falls back to `initialize` only on
+    the specification's legacy signals. Local, transport and authorization
+    failures are typed errors, and the probe is bounded.
+  - One HTTP endpoint serves legacy sessions and modern stateless requests
+    concurrently. Legacy sessions expire after 30 minutes idle by default
+    (`HTTPServerOptions.LegacySessionTimeout`).
+  - The strict wire policy is era-aware.
+  - `ServerOptions.ProtocolVersions` and `ClientOptions.ProtocolVersions`
+    narrow support to modern only.
+
+### Runtime API (`mcp`)
+
+- Typed `AddTool[In, Out]` with inferred or explicit schemas. Invalid
+  arguments produce an `isError` tool result naming the location and keyword.
+  A malformed request is a JSON-RPC -32602.
+- `Server.RemoveTools`. The tool order is deterministic, list changes are
+  delivered to modern and legacy clients, and in-flight calls finish on the
+  handler that admitted them.
+- Always-on panic recovery: tools return a sanitized `isError` result, and
+  other methods return -32603. Diagnostics go through the
+  `ServerOptions.Diagnostics` and `ClientOptions.Diagnostics` callbacks.
+- `TextResult`, `JSONResult`, `ErrorResult` and `InputRequired`.
+- `ClientSession.Probe` replaces `Ping`. It uses `server/discover` on modern
+  sessions and `ping` on legacy ones.
+- Multi round-trip requests:
+  - A state-only continuation works for tools, prompts and resources.
+  - `StateSealer`, with `SealState` and `OpenState`, protects `requestState`
+    with AES-256-GCM, binding to the request and principal, a TTL, and key
+    rotation.
+- Exact numbers end to end, in tool arguments and in `structuredContent`.
+- Per-request outbound limits: an oversized response fails only its own
+  request.
+- Foreign tool schemas are delivered as sent, with a diagnostic. Tools with an
+  invalid `x-mcp-header` are excluded on HTTP, as the specification requires.
+- `ConnectWithOptions` closes the transport on failure.
+- An HTTP 5xx is a transport error unless its body is the call's JSON-RPC
+  error.
+
+### Transports (`transport`)
+
+- `Stdio`, `IO`, `InMemory` and `HTTPClient`, plus a server `HTTPHandler` with
+  an era dispatcher.
+- `Command(cmd, limits)` runs a child-process MCP server and reaps it on every
+  path:
+  - stderr goes to `cmd.Stderr`;
+  - the grace period is `cmd.WaitDelay`, 5 s by default;
+  - `ErrExec` covers start failures, and an exit nobody asked for is
+    `ErrInterrupted`.
+
+### Fleet helpers (`fleet` module)
+
+- `fleet/recall`: a dual-era recall client with bounded reconnect.
+- `fleet/diagnostics`: a bounded, redacting log buffer and the
+  `get_internal_logs` tool.
+- `fleet/orchestrator`: the orchestrator signal in result `_meta`.
+- `fleet/stdio`: expected-shutdown classification.
+
+### Encoding
+
+- `codec.Marshal` uses JSON v2, except that `omitempty` keeps its
+  `encoding/json` v1 meaning, as go-sdk does. Use `omitzero` for v2 behaviour.
+
+### Quality gates
+
+- Every package in all three modules is at or above 80% statement coverage
+  (`make coverage-check`). The `-race` suite passes on darwin/arm64,
+  linux/amd64 and windows/amd64.
+- A consumer acceptance suite exercises duckduckgo-, recall- and
+  magictools-shaped fixtures in memory, over stdio and over HTTP, including
+  legacy go-sdk v1.6.1 peers.
+
+### Known issues
+
+- Deprecated features are out of scope:
+  - server-emitted logging notifications are not supported;
+  - roots, sampling and elicitation are not qualified for legacy sessions;
+  - the HTTP+SSE legacy transport is not supported.
+- A state-only input-required result fails on legacy sessions with a typed
+  error, because the legacy protocol has no equivalent.
+- `StateSealer` does not make state single use. One-time redemptions need
+  server-side tracking.
+- The 2026-07-28 lifecycle edge cases recorded in the 0002 Stage 7 work, such
+  as multi-listen shutdown ordering, are SDK-owned in this release. A
+  library-owned lifecycle is on the v1.0 track.
+- The OAuth client flow is not included. Callers supply their own
+  `*http.Client` for authorization.

@@ -210,7 +210,8 @@ def account_tests(stdout: str, expected_packages: set[str],
     return errors, passed
 
 
-def package_inventory(root: Path, *, check_layout: bool = False) -> tuple[set[str], set[str], list[str]]:
+def package_inventory(root: Path, *, check_layout: bool = False,
+                      check_fleet: bool = False) -> tuple[set[str], set[str], list[str]]:
     result = run(["go", "list", "-json", "./..."], root)
     names, no_tests = set(), set()
     errors = []
@@ -239,6 +240,9 @@ def package_inventory(root: Path, *, check_layout: bool = False) -> tuple[set[st
     if check_layout:
         from library_layout import validate
         errors.extend("library layout: " + error for error in validate(root, packages))
+    if check_fleet:
+        from library_layout import validate_fleet
+        errors.extend("library layout: " + error for error in validate_fleet(packages))
     if result.returncode or not names:
         errors.append(f"package inventory failed ({result.returncode}): {result.stderr.strip()}")
     return names, no_tests, errors
@@ -247,7 +251,7 @@ def package_inventory(root: Path, *, check_layout: bool = False) -> tuple[set[st
 def test_module(root: Path, name: str) -> int:
     vet = run(["go", "vet", "./..."], root)
     failures = report(f"unit.{name}.vet", [vet.stdout + vet.stderr] if vet.returncode else [])
-    packages, no_tests, errors = package_inventory(root, check_layout=name == "runtime")
+    packages, no_tests, errors = package_inventory(root, check_layout=name == "runtime", check_fleet=name == "fleet")
     if errors:
         return failures + report(f"unit.{name}", errors)
     try:

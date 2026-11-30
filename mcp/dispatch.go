@@ -4,6 +4,7 @@ import (
 	"context"
 	legacyjson "encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
@@ -137,7 +138,13 @@ func (s *Server) liveReceiving() sdk.Middleware {
 					child, cancel := context.WithCancel(ctx)
 					stop := context.AfterFunc(operation.ctx, cancel)
 					defer func() { stop(); cancel() }()
-					return dispatch(child, method, forwarded)
+					result, err := dispatch(child, method, forwarded)
+					if call, ok := forwarded.(*sdk.CallToolRequest); ok && call.Params != nil && sdkUnknownTool(err, call.Params.Name) {
+						// FA24: a tool removed after admission is answered like
+						// one that was never there, in the library's words.
+						return nil, unknownTool(call.Params.Name)
+					}
+					return result, err
 				}
 				result, err := snapshot.wrap(checkedDispatch)(ctx, method, request)
 				if err != nil {
@@ -252,7 +259,7 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 	if !available {
 		if call, ok := request.(*sdk.CallToolRequest); ok && call.Params != nil {
 			// FA24: the specification's unknown-tool error.
-			return ctx, request, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Unknown tool: " + boundedText(call.Params.Name, 128)}
+			return ctx, request, unknownTool(call.Params.Name)
 		}
 		return ctx, request, typed(ErrProtocol, "capability or registration unavailable", nil)
 	}
@@ -271,12 +278,25 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 		params.Arguments = raw
 		copy.Params = &params
 		ctx = context.WithValue(ctx, inputProjectionKey{}, inputProjection{name: params.Name, raw: raw})
-		// FA24: the output schema is fixed at admission, so a removal or a
-		// replacement during the call cannot change how its result is checked.
-		ctx = context.WithValue(ctx, admittedOutputKey{}, admittedOutput{name: params.Name, compiled: registration.output})
+		// FA24: the handler and the output schema are fixed at admission, so a
+		// removal or a replacement during the call cannot change what runs or
+		// how its result is checked.
+		ctx = context.WithValue(ctx, admittedToolKey{}, admittedTool{name: params.Name, compiled: registration.output, call: registration.call})
 		return ctx, &copy, nil
 	}
 	return ctx, request, nil
+}
+
+// unknownTool is the specification's unknown-tool error (FA24).
+func unknownTool(name string) *jsonrpc.Error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Unknown tool: " + boundedText(name, 128)}
+}
+
+// sdkUnknownTool reports the SDK's own unknown-tool answer for name: the tool
+// was removed after admission and before the SDK looked it up.
+func sdkUnknownTool(err error, name string) bool {
+	var wire *jsonrpc.Error
+	return errors.As(err, &wire) && wire.Code == jsonrpc.CodeInvalidParams && wire.Message == fmt.Sprintf("unknown tool %q", name)
 }
 
 // inputViolation is an admitted tools/call whose arguments fail the tool's
@@ -285,12 +305,14 @@ type inputViolation struct{ message string }
 
 func (v *inputViolation) Error() string { return v.message }
 
-// admittedOutput is the output schema of the tool a call was admitted to.
-type admittedOutput struct {
+// admittedTool is the registration a tools/call was admitted to: its handler
+// and its output schema.
+type admittedTool struct {
 	name     string
 	compiled *validation.Compiled
+	call     sdk.ToolHandler
 }
-type admittedOutputKey struct{}
+type admittedToolKey struct{}
 
 // hasKind requires the registry lock; registration never holds it around user code.
 func (s *Server) hasKind(kind string) bool {

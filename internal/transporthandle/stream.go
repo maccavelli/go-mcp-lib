@@ -227,9 +227,13 @@ func (w *frameWriter) write(body []byte) (int, error) {
 	if err := w.failure.Err(); err != nil {
 		return 0, err
 	}
+	// The private FA25 marker is stripped before the frame leaves, so a frame
+	// may run past the limit by the marker's allowance until then; the limit
+	// applies to the frame actually sent.
+	capacity := w.limits.frame + w.raw.allowance()
 	for offset, value := range body {
 		if value != '\n' {
-			if len(w.pending) >= w.limits.frame {
+			if len(w.pending) >= capacity {
 				w.oversized = true
 				continue
 			}
@@ -237,7 +241,15 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			continue
 		}
 		frame := bytes.TrimSuffix(w.pending, []byte{'\r'})
-		if w.oversized {
+		oversized := w.oversized
+		if !oversized {
+			stripped, err := w.raw.strip(frame)
+			if err != nil {
+				return offset, err
+			}
+			frame, oversized = stripped, len(stripped) > w.limits.frame
+		}
+		if oversized {
 			// FA21: a response over the limit is replaced by an error for the
 			// same request; any other message is refused to its sender. The
 			// connection survives either way.
@@ -247,10 +259,6 @@ func (w *frameWriter) write(body []byte) (int, error) {
 				return offset + 1, oversizeLimitError()
 			}
 			frame = oversizeReply(id)
-		}
-		frame, err := w.raw.strip(frame)
-		if err != nil {
-			return offset, err
 		}
 		message, err := w.limits.check(frame, w.era, true)
 		if err != nil {

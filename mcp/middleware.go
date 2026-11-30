@@ -78,7 +78,7 @@ func (s *Server) outputValidation() sdk.Middleware {
 			if !ok || toolResult == nil || toolResult.NeedsInput() || toolResult.IsError {
 				return result, err
 			}
-			if admitted, ok := ctx.Value(admittedOutputKey{}).(admittedOutput); ok && admitted.name == call.Params.Name {
+			if admitted, ok := ctx.Value(admittedToolKey{}).(admittedTool); ok && admitted.name == call.Params.Name {
 				// FA24: the schema captured at admission governs, even if the
 				// tool was removed or replaced while the call ran.
 				if admitted.compiled == nil {

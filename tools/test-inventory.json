@@ -1002,6 +1002,94 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestHTTPServerErrorClassifiedTransport"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestDiagnosticsSinkPanicContained"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestAdmittedToolDispatchedExactly"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestFrameLimitAfterMarkerStrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPServerErrorJSONRPCBody"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerDuckDuckGo"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerRecall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerRecallTwoEndpoints"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerRecallLegacyClient"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerMagicTools"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerMagicToolsForeignSchema"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerMagicToolsProbeDown"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestFixtureToolsLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestFixturePromptsResourcesLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestFixtureRawRequestStateLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestFixtureDiagnosticToolsLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestInputMethodRejectsMalformed"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/server",
+        "test": "TestRunServesUntilCancelled"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/server",
+        "test": "TestRunRejectsBadArguments"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/client",
+        "test": "TestScenariosAgainstFixture"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/client",
+        "test": "TestRunUsage"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/client",
+        "test": "TestRequestStateScenario"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/client",
+        "test": "TestAnswerRejectsUnknownMethod"
       }
     ],
     "generator": [
@@ -1638,6 +1726,14 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/fleet/stdio",
         "test": "TestRunShutdownClassified"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestBackoffResetsOnlyAfterServedCall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestServerErrorBodyClassified"
       }
     ]
   }

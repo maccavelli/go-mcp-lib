@@ -16,6 +16,21 @@ import (
 // removes it before the frame leaves, so a peer never sees it.
 const RawResultMeta = "io.github.maccavelli.go-mcp-lib/rawResult"
 
+// rawMarkerAllowance is the most the marker adds to an outbound frame: its
+// member with a 32-hex value and, when the request had no _meta, the _meta
+// object around it. A guarded writer reads up to this much past the frame
+// limit before stripping; the limit then applies to the frame actually sent.
+const rawMarkerAllowance = len(`,"_meta":{"`) + len(RawResultMeta) + len(`":"`) + 32 + len(`"}`)
+
+// allowance is the outbound read allowance for the marker; a nil store adds
+// no marker and needs none.
+func (r *RawResults) allowance() int {
+	if r == nil {
+		return 0
+	}
+	return rawMarkerAllowance
+}
+
 // RawResults keeps the exact result bytes of marked requests. The pinned SDK
 // decodes results into Go values (numbers through float64); the runtime
 // restores exact values from these bytes. The SDK assigns request IDs
