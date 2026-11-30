@@ -1228,3 +1228,132 @@ fix; plants show it catches a broken change.
   darwin/arm64`.
 * `CHANGELOG.md` is dated 2026-11-30, with conformance results and known
   issues.
+
+Released: `v0.1.0` and `fleet/v0.1.0` on `e63626a`, pushed after the
+disclosure guard covered `main` and both tags. The public proxy resolves the
+root `v0.1.0`. `GOPROXY=direct` resolves both modules. The proxy's first fetch
+of `fleet/v0.1.0` failed on its side (it could not connect to github.com) and
+is to be rechecked.
+
+### 2026-11-30 — Phase 7: adopt the local CI/CD standard (owner directive)
+
+The owner said: "assess the ~/dotfiles repo docs, there's a cicd standards
+pair. we need to implement and adopt that in this repo as the first".
+
+Assessment:
+
+* The dotfiles pair `docs/decisions/0034-MADR-local-cicd-scaffolding-fleet-registration.md`
+  (`proposed`; S6, S11 and S12 open) only registers the `local-cicd-scaffolding`
+  skill for agent discovery. The skill (dotfiles `fd7af2b`: `SKILL.md` plus
+  four references) states that each adopting repository "must implement and
+  demonstrate its own contract", and that gates run without the skill
+  installed.
+* This repository already holds the accepted contract: LC01–LC16 and CI01–CI08
+  in `0002-MADR-build-schema-driven-mcp-framework.md`, and the owner rulings in
+  `0009-REPORT-cicd-standardization-assessment.md` (D1 A, D3 C).
+  * D1 A: extend the Python gates behind a thin Makefile.
+  * D3 C: one-hour exact-commit receipts, with fresh local vulnerability
+    evidence on each push.
+  * GitHub CI on all three targets is kept. GitHub enforcement and security-scan
+    jobs are excluded.
+* Nothing of it is implemented. No `TestLC*` exists, and the `TestCI*` tests
+  are only acceptance-inventory entries. There is no readiness or receipt gate
+  and no `.github/` workflow.
+* FA20 had moved Stage 9 to the v1.0 track. The owner's directive pulls this
+  CI/CD portion forward into v0.x. Stage 9's other obligations (budgets, fuzz,
+  the full receipt-based release policy) stay on the v1.0 track unless they are
+  part of LC or CI.
+
+Scope:
+
+* **7A, local contract.** LC01–LC16 and CI01, CI03, CI04, CI05 and CI07:
+  * a versioned, machine-readable repository profile;
+  * one gate graph with shared execution;
+  * `make preflight`, which runs the native matrix through the fleet queues
+    and writes an exact-commit readiness receipt;
+  * receipt validation with the one-hour rule and fresh local vulnerability
+    evidence;
+  * the named tests, each with a plant.
+* **7B, GitHub verify workflow.** CI01, CI02 and CI06: one `verify` workflow
+  on pull requests and on pushes to `main`. It calls the same Make gates on
+  linux, macOS and windows at Go 1.27.0 and 1.27.4, with race lanes at the
+  preferred version and a summary job that fails on any missing, cancelled or
+  skipped result. Actions are pinned to commit SHAs.
+* **Excluded:**
+  * branch protection, rulesets and required checks (CI08);
+  * GitHub security-scan jobs;
+  * registering the skill in dotfiles (`0034` is that repository's own pair);
+  * wiring receipt validation into the owner's global pre-push hook, which
+    0009 requires to be reviewed in the hooks' owning repository.
+  This repository provides the validator command that hook would call.
+
+**7B result (GitHub verify workflow).** `.github/workflows/verify.yml` has
+four jobs: `native` (six cells: linux, macOS arm64 and windows × Go 1.27.0 and
+1.27.4, running pre-add-check and coverage-check), `race` (three operating
+systems at 1.27.4, with CGO on that step only), `conformance` (once, on linux)
+and `summary`. The summary job runs `scripts/ci_summary.py` and fails on any
+failed, cancelled, skipped or missing job (CI06).
+
+* Actions are pinned to commit SHAs, with `contents: read` and no secrets.
+* A dispatch switch (`GO_MCP_DEDICATED_RUNNER=1` together with `CI=true`)
+  makes a CI runner its own admitted queue.
+* `scripts/verify_workflow.py` checks the matrix, the CGO setting on each step
+  and every Make goal. 21 plants were caught.
+* Things only a GitHub run can prove: the macOS arm64 label, `make` on
+  windows, a race toolchain on windows, and conformance preparation on
+  windows.
+
+**7A result (local contract).**
+
+* New scripts: `cicd_profile`, `cicd_runtime`, `cicd_receipt`,
+  `cicd_scaffold`, `cicd_cell` and `preflight`, with
+  `tools/cicd-profile.json` and `tools/cicd-managed.json`.
+* New targets: `make race` (the single race leaf, Go 1.27.4, CGO on only in
+  that test child), `preflight`, `verify-receipt`, `vuln-evidence` and
+  `cicd-inspect`.
+* Tests: `TestLC01`–`TestLC16` and `TestCI01`, `CI03`, `CI04`, `CI05` and
+  `CI07` are green; 23 plants were caught. The acceptance inventory grows from
+  39 to 55 obligations.
+* Receipt: an HMAC-sealed, exact-commit record under the git common
+  directory. It is accepted only below 3600 s and only with fresh, single-use
+  govulncheck evidence for the same commit.
+* Choices recorded in the stream's table:
+  * WSL is a required cell (the MADR's eight-cell rule) but not a race lane;
+  * each job gets its own snapshot clone;
+  * fuzz, budgets and the full Stage 9 matrix are deferred, with reasons.
+
+**The first real `make preflight` refused a receipt, correctly.** The run took
+2189 s in wall time.
+
+| Cell | Result |
+| :--- | :--- |
+| darwin | 33 of 33 pass |
+| WSL | 13 of 13 pass |
+| Linux | 5 fail |
+| windows | 4 fail |
+
+These are product failures that earlier qualification never reached: those
+runs covered only the runtime module's `-race` tests on the remote hosts.
+
+* **Linux:**
+  * `TestCommandExitMidCall/idle` fails at both Go versions with "connection
+    terminated".
+  * The generator suite exceeds the 600 s per-module bound in
+    `gate_common.test_module` on a 4-CPU host.
+  * Generator race fails in `TestRepairA11ActualProduct`.
+* **windows:**
+  * `TestFailedWriteCleanupSparesAReplacedFile` fails at both versions and
+    under race ("swap not reported").
+  * `TestRepairA11ActualProduct` fails with "parallel golangci-lint is
+    running".
+  * `TestCommandStartFailure` "leaked 48 descriptors" at 1.27.4.
+
+Also found: `protocol/coverage.json` was git-ignored by `coverage.*` and was
+never committed, so every fresh clone failed the generator ownership tests
+(A11 and A13). This is also what the coordinator's earlier fresh-clone A11 and
+A13 failures were, wrongly attributed to a missing `.cache/`. The runtime
+embeds only `schema.json` and `bindings.json`, so `v0.1.0` consumers are
+unaffected. The file is now tracked through a `.gitignore` exception.
+
+Next: a fix pass for the linux and windows failures, then a fresh preflight,
+a real receipt, and the `verify-receipt` demonstrations.

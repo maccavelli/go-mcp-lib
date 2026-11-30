@@ -204,19 +204,42 @@ def prepare_module(root: Path, relative: str, pins: dict, name: str, network: bo
 
 
 def prepare(root: Path, pins: dict, network: bool) -> int:
-    failures = 0
-    identities = {}
-    specs = (("go", ["go", "version"], pins["go"]["toolchain"]),
-             ("node", ["node", "--version"], "v" + pins["conformance"]["node"]),
+    """Complete preparation: the Go inputs every role needs, then the session-only Node runner."""
+    failures, identities = prepare_go(root, pins, network)
+    specs = (("node", ["node", "--version"], "v" + pins["conformance"]["node"]),
              ("npm", ["npm", "--version"], pins["conformance"]["npm"]))
     for name, command, expected in specs:
         result = run(command, root)
         actual = result.stdout.strip()
-        matches = actual.split()[2:3] == [expected] if name == "go" else actual == expected
-        errors = [] if not result.returncode and matches else [f"want {expected}; got {actual!r}; {result.stderr}"]
+        errors = [] if not result.returncode and actual == expected else [f"want {expected}; got {actual!r}; {result.stderr}"]
         failures += report(f"setup.{name}", errors, actual)
         if not errors:
             identities[name] = actual
+    if len(identities) != 4:
+        failures += report("setup.conformance", ["required tool identities unavailable; no preparation attempted"])
+    else:
+        try:
+            source = prepare_conformance(root, pins["conformance"], identities, network)
+            report("setup.conformance", [], f"verified commit {pins['conformance']['commit']}; runner {tree_digest(source / 'dist')}")
+        except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
+            failures += report("setup.conformance", [str(exc)])
+    return failures
+
+
+def prepare_go(root: Path, pins: dict, network: bool) -> tuple[int, dict]:
+    """Go toolchain identity, pinned analyzers, module dependencies and schema; no Node runner.
+
+    Every native preflight role runs this; only the session role also prepares conformance.
+    """
+    failures = 0
+    identities = {}
+    result = run(["go", "version"], root)
+    actual = result.stdout.strip()
+    expected = pins["go"]["toolchain"]
+    errors = [] if not result.returncode and actual.split()[2:3] == [expected] else [f"want {expected}; got {actual!r}; {result.stderr}"]
+    failures += report("setup.go", errors, actual)
+    if not errors:
+        identities["go"] = actual
     executable, errors = linter(root, pins)
     if errors and network and not os.environ.get("GO_MCP_LINTER"):
         destination = linter_path(root)
@@ -274,12 +297,4 @@ def prepare(root: Path, pins: dict, network: bool) -> int:
         report("setup.schema", [])
     except (OSError, ValueError) as exc:
         failures += report("setup.schema", [str(exc)])
-    if len(identities) != 4:
-        failures += report("setup.conformance", ["required tool identities unavailable; no preparation attempted"])
-    else:
-        try:
-            source = prepare_conformance(root, pins["conformance"], identities, network)
-            report("setup.conformance", [], f"verified commit {pins['conformance']['commit']}; runner {tree_digest(source / 'dist')}")
-        except (OSError, ValueError, KeyError, tarfile.TarError) as exc:
-            failures += report("setup.conformance", [str(exc)])
-    return failures
+    return failures, identities

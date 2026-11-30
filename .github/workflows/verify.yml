@@ -1,0 +1,208 @@
+# GitHub execution surface for the local Make gates (0002 CI01, CI02, CI06; 0016 PLAN Phase 7B).
+#
+# Every gate step is a Make goal that a local run also uses. The runner holds no second gate
+# implementation. GO_MCP_DEDICATED_RUNNER=1 with CI=true tells scripts/make_tasks.py that this
+# single-tenant runner is its own admitted queue, in place of the fleet's run-heavy.
+#
+# - native: three native targets at the floor and preferred Go, all modules, CGO off. Pinned tools
+#   are prepared with the preferred Go, because setup asserts it and the linters are built with
+#   it. The cell's Go then runs pre-add-check and coverage-check.
+# - race: preferred Go only, on the three targets. CGO is on for the race step alone.
+# - conformance: once, on linux/amd64 at the preferred Go. The official runner drives protocol
+#   semantics over loopback HTTP and a spawned client adapter, which do not depend on the
+#   platform. The per-target suites above cover native transport behaviour.
+# - summary: fails unless every other job succeeded (scripts/ci_summary.py).
+#
+# scripts/verify_workflow.py checks this file locally. It accepts block-style YAML only.
+# Branch protection and required checks are out of scope (CI08).
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# A newer push to a pull request supersedes its older run. Each push to main has its own group,
+# so a main commit is never cancelled or dropped while it is pending.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CGO_ENABLED: "0"
+  GOTOOLCHAIN: local
+  GO_MCP_DEDICATED_RUNNER: "1"
+  PYTHON: python
+  PYTHONUNBUFFERED: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native:
+    name: native ${{ matrix.goos }}/${{ matrix.goarch }} go${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            go: "1.27.0"
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            go: "1.27.4"
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            go: "1.27.0"
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            go: "1.27.4"
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            go: "1.27.0"
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            go: "1.27.4"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.0"
+      - name: Set up the preferred Go for tool preparation
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Prepare pinned tools, dependencies and the conformance runner
+        run: make setup-network
+      - name: Set up the cell's Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - name: Check native identity
+        run: python scripts/ci_summary.py native --goos ${{ matrix.goos }} --goarch ${{ matrix.goarch }} --go ${{ matrix.go }} --cgo 0
+      - name: Pre-add check
+        run: make pre-add-check
+      - name: Coverage check
+        run: make coverage-check
+
+  race:
+    name: race ${{ matrix.goos }}/${{ matrix.goarch }} go${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            go: "1.27.4"
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            go: "1.27.4"
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            go: "1.27.4"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.0"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - name: Prepare pinned tools, dependencies and the conformance runner
+        run: make setup-network
+      - name: Check native identity
+        run: python scripts/ci_summary.py native --goos ${{ matrix.goos }} --goarch ${{ matrix.goarch }} --go ${{ matrix.go }} --cgo 0
+      - name: Race
+        run: make race
+        env:
+          CGO_ENABLED: "1"
+
+  conformance:
+    name: conformance linux/amd64 go1.27.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.0"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Prepare pinned tools, dependencies and the conformance runner
+        run: make setup-network
+      - name: Check native identity
+        run: python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.4 --cgo 0
+      - name: Conformance
+        run: make conformance
+
+  summary:
+    name: summary
+    if: ${{ always() }}
+    needs:
+      - native
+      - race
+      - conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Fail unless every required job succeeded
+        run: python scripts/ci_summary.py summary --workflow .github/workflows/verify.yml
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}

@@ -18,26 +18,36 @@ import time
 MODULES = {"runtime": ".", "generator": "cmd/mcpgen", "fleet": "fleet"}
 
 
-def environment(*, network: bool = False) -> dict[str, str]:
+def environment(*, network: bool = False, race: bool = False) -> dict[str, str]:
+    """CGO is off for every Go process; only the race context turns it on (0002 LC12)."""
     env = dict(os.environ)
     for key in ("GOOS", "GOARCH", "GOEXPERIMENT", "GOENV", "GOTOOLDIR"):
         env.pop(key, None)
-    env.update(CGO_ENABLED="0", GOWORK="off", GOTOOLCHAIN="local",
+    env.update(CGO_ENABLED="1" if race else "0", GOWORK="off", GOTOOLCHAIN="local",
                GOFLAGS="-mod=readonly", GOENV="off")
     if not network:
         env.update(GOPROXY="off", GOSUMDB="off")
     return env
 
 
+def race_command(args: list[str]) -> bool:
+    """Only a direct `go test -race` invocation may run with CGO enabled."""
+    return (len(args) >= 3 and Path(args[0]).name in {"go", "go.exe"}
+            and args[1] == "test" and "-race" in args[2:])
+
+
 def run(args: list[str], cwd: Path, *, network: bool = False,
         timeout: int = 600, gobin: Path | None = None,
-        env_updates: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        env_updates: dict[str, str] | None = None,
+        race: bool = False) -> subprocess.CompletedProcess[str]:
     """Retain logs on disk; bound memory and terminate the process tree on timeout."""
+    if race and not race_command(args):
+        raise ValueError("race context is limited to go test -race")
     limit = 32 * 1024 * 1024
     directory = Path(tempfile.mkdtemp(prefix="mcp-gate-log-"))
     options = {"start_new_session": True} if os.name != "nt" else {
         "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    env = environment(network=network)
+    env = environment(network=network, race=race)
     if env_updates:
         if set(env_updates) - {"GO_MCP_LINTER", "GO_MCP_REVIVE"}:
             raise ValueError("execution overrides are limited to prepared tool selection")
@@ -248,20 +258,28 @@ def package_inventory(root: Path, *, check_layout: bool = False,
     return names, no_tests, errors
 
 
-def test_module(root: Path, name: str) -> int:
+def repository_of(root: Path, name: str) -> Path:
+    """The repository root is as many levels up as the module is nested."""
+    repository = root
+    for _ in Path(MODULES[name]).parts:
+        repository = repository.parent
+    return repository
+
+
+def test_module(root: Path, name: str, outcomes: dict[str, int] | None = None) -> int:
+    """Standalone vet then fresh accounted tests; outcomes, when given, receives each part's failures."""
     vet = run(["go", "vet", "./..."], root)
     failures = report(f"unit.{name}.vet", [vet.stdout + vet.stderr] if vet.returncode else [])
+    if outcomes is not None:
+        outcomes["vet"] = failures
     packages, no_tests, errors = package_inventory(root, check_layout=name == "runtime", check_fleet=name == "fleet")
     if errors:
-        return failures + report(f"unit.{name}", errors)
+        return failures + _outcome(outcomes, "test", report(f"unit.{name}", errors))
     try:
-        # The repository root is as many levels up as the module is nested.
-        repository = root
-        for _ in Path(MODULES[name]).parts:
-            repository = repository.parent
+        repository = repository_of(root, name)
         required = required_inventory(repository, name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        return failures + report(f"unit.{name}", [f"required test inventory: {exc}"])
+        return failures + _outcome(outcomes, "test", report(f"unit.{name}", [f"required test inventory: {exc}"]))
     result = run(["go", "test", "-vet=off", "-count=1", "-json", "./..."], root,
                  env_updates={"GO_MCP_LINTER": linter_executable(repository),
                               "GO_MCP_REVIVE": revive_executable(repository)})
@@ -272,7 +290,48 @@ def test_module(root: Path, name: str) -> int:
         errors.append(f"go test exit {result.returncode}; complete logs: {logs}: {(result.stdout + result.stderr)[-2000:]}")
     if not errors and getattr(result, "log_directory", None):
         print("test-logs " + json.dumps({"module": name, "directory": result.log_directory}), flush=True)
-    return failures + report(f"unit.{name}", errors, f"{passed} tests passed; {len(packages)} packages accounted")
+    return failures + _outcome(outcomes, "test", report(f"unit.{name}", errors, f"{passed} tests passed; {len(packages)} packages accounted"))
+
+
+def _outcome(outcomes: dict[str, int] | None, part: str, failures: int) -> int:
+    if outcomes is not None:
+        outcomes[part] = failures
+    return failures
+
+
+def race_module(root: Path, name: str, pins: dict) -> int:
+    """The canonical race leaf: preferred Go, qualified C tools, fresh accounted -race tests.
+
+    CGO is enabled only inside the `go test -race` child (0002 LC12). Every
+    probe here, and every command after it, keeps the ordinary CGO-free environment.
+    """
+    version = run(["go", "version"], root)
+    fields = version.stdout.split()
+    if version.returncode or fields[2:3] != [pins["go"]["toolchain"]]:
+        return report(f"race.{name}", [f"race lane requires {pins['go']['toolchain']}; got {version.stdout.strip()!r}"])
+    compiler = run(["go", "env", "CC"], root)
+    cc = compiler.stdout.strip()
+    probe = run([cc, "--version"], root) if cc and not compiler.returncode else None
+    if probe is None or probe.returncode:
+        detail = (probe.stdout + probe.stderr) if probe is not None else compiler.stderr
+        return report(f"race.{name}", [f"race lane requires a qualified C toolchain ({cc or 'unset'}): {detail.strip()}"])
+    packages, no_tests, errors = package_inventory(root)
+    if errors:
+        return report(f"race.{name}", errors)
+    try:
+        repository = repository_of(root, name)
+        required = required_inventory(repository, name)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return report(f"race.{name}", [f"required test inventory: {exc}"])
+    result = run(["go", "test", "-race", "-vet=off", "-count=1", "-json", "./..."], root, race=True, timeout=3600,
+                 env_updates={"GO_MCP_LINTER": linter_executable(repository),
+                              "GO_MCP_REVIVE": revive_executable(repository)})
+    errors, passed = account_tests(result.stdout, packages, no_tests, required)
+    errors.extend(failed_test_diagnostics(result.stdout))
+    if result.returncode:
+        logs = getattr(result, "log_directory", "unavailable")
+        errors.append(f"go test -race exit {result.returncode}; complete logs: {logs}: {(result.stdout + result.stderr)[-2000:]}")
+    return report(f"race.{name}", errors, f"{passed} tests passed under -race with CGO_ENABLED=1; {len(packages)} packages accounted")
 
 
 def failed_test_diagnostics(stream: str) -> list[str]:

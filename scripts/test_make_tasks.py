@@ -323,5 +323,49 @@ class TestFleetModuleSelection(unittest.TestCase):
                     self.assertEqual(problems, [])
 
 
+class TestDedicatedRunnerDispatch(unittest.TestCase):
+    """0016 Phase 7B, CI01: a CI runner is its own admitted queue, through one explicit switch."""
+
+    CI = {"CI": "true", "GO_MCP_DEDICATED_RUNNER": "1"}
+
+    def test_dedicated_ci_runner_is_its_own_admitted_queue(self):
+        for goals in (["setup-network"], ["pre-add-check"], ["coverage-check"], ["conformance"], ["check-records"]):
+            with self.subTest(goals=goals), patch.dict(os.environ, self.CI, clear=True), \
+                    patch.object(Path, "is_file", return_value=False), \
+                    patch.object(make_tasks.subprocess, "run") as run, \
+                    patch.object(make_tasks, "execute", return_value=0) as execute:
+                self.assertEqual(make_tasks.main(["--module", "all", *goals]), 0, "FAIL dedicated runner was not admitted")
+            run.assert_not_called()
+            execute.assert_called_once()
+            self.assertEqual(execute.call_args.args[:2], (goals, "all"))
+        with patch.dict(os.environ, self.CI, clear=True), patch.object(Path, "is_file", return_value=False), \
+                patch.object(make_tasks, "execute", return_value=1):
+            self.assertEqual(make_tasks.main(["pre-add-check"]), 1, "FAIL a failed gate passed on a dedicated runner")
+
+    def test_dedicated_runner_switch_outside_ci_is_rejected(self):
+        for env in ({"GO_MCP_DEDICATED_RUNNER": "1"}, {"GO_MCP_DEDICATED_RUNNER": "1", "CI": "false"}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), \
+                    patch.object(Path, "is_file", return_value=True), \
+                    patch.object(make_tasks.subprocess, "run") as run, patch.object(make_tasks, "execute") as execute, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(make_tasks.main(["pre-add-check"]), 1)
+            run.assert_not_called()
+            execute.assert_not_called()
+            self.assertIn("requires CI=true", output.getvalue())
+        print("CONTROL dedicated-runner-outside-ci: FAIL GO_MCP_DEDICATED_RUNNER requires CI=true")
+
+    def test_dedicated_runner_switch_rejects_other_values(self):
+        for value in ("0", "true", "yes", " 1"):
+            with self.subTest(value=value), patch.dict(os.environ, {"CI": "true", "GO_MCP_DEDICATED_RUNNER": value}, clear=True), \
+                    patch.object(Path, "is_file", return_value=True), \
+                    patch.object(make_tasks.subprocess, "run") as run, patch.object(make_tasks, "execute") as execute, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(make_tasks.main(["test"]), 1)
+            run.assert_not_called()
+            execute.assert_not_called()
+            self.assertIn("invalid GO_MCP_DEDICATED_RUNNER", output.getvalue())
+        print("CONTROL dedicated-runner-value: FAIL invalid GO_MCP_DEDICATED_RUNNER")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

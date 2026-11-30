@@ -1,0 +1,13 @@
+{
+  "schema": "go-mcp-lib/cicd-managed",
+  "version": 1,
+  "scaffold-version": "1.0.0",
+  "sections": [
+    {
+      "path": "Makefile",
+      "marker": "local-cicd-scaffolding",
+      "sha256": "289442a0796073587b85bf9c8a96f1cae3d5c8bf391a2ceb644890990b54ce1d"
+    }
+  ],
+  "history": []
+}

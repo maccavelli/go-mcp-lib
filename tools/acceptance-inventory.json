@@ -2945,6 +2945,118 @@
       "owner": "internal/contracttest: TestG25BridgeRemovalBoundary",
       "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
       "status": "unqualified"
+    },
+    {
+      "expected": "Local qualification works without a configured remote or upstream files; unrelated upstream content is unchanged and cannot affect local pins or case selection; no upstream service call or operation",
+      "id": "LC01",
+      "owner": "TestLC01LocalBoundary",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Existing workspace files, hooks, owner-managed guards and product targets survive adoption; duplicate runner/target fixtures are rejected",
+      "id": "LC02",
+      "owner": "TestLC02Ownership",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "All inventory areas have applicable checks or recorded reasons; plant an omitted required case/module/gate and observe rejection",
+      "id": "LC03",
+      "owner": "TestLC03StandardsCoverage",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Read-only inspection changes nothing; applying twice preserves all file bytes, modes, links and modification times, including managed metadata",
+      "id": "LC04",
+      "owner": "TestLC04Idempotence",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Named overrides survive refresh; conflicting edits and a concurrent base change reject publication without losing user content",
+      "id": "LC05",
+      "owner": "TestLC05Drift",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Malformed/unsupported profile, path escape, external symlink, denied write, concurrent application and killed process fail clearly; recovery preserves unrelated files and emits no false readiness",
+      "id": "LC06",
+      "owner": "TestLC06FailureRecovery",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Versioned upgrade followed by rollback restores the prior managed state; concurrent unrelated edits remain; unsupported migration fails",
+      "id": "LC07",
+      "owner": "TestLC07Migration",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Required modules and native targets execute; wrong architecture/compiler/CGO, failed formatter with empty output, empty selection, unfinished test, skip, malformed result, missing tool, timeout and cancelled host prevent readiness",
+      "id": "LC08",
+      "owner": "TestLC08HonestReadiness",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Exact candidate/ref-tip matching and CI03\u2013CI05 age/security rules; changed policy/tools/inputs, tampered evidence and one unqualified outgoing tip fail",
+      "id": "LC09",
+      "owner": "TestLC09EvidenceValidity",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Product fixtures and budget values remain repository-owned; preserve explicit applicability; a missing required extension or planted contract/budget failure prevents readiness",
+      "id": "LC10",
+      "owner": "TestLC10RepositoryProfile",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Eight baseline environment/compiler cells cover both modules; SSH and WSL routing reach the correct runtime; shared Windows/WSL contention serializes; wrong environment, unreachable host, omitted WSL result or Linux substitution fails readiness; private identifiers stay out of committed artifacts",
+      "id": "LC11",
+      "owner": "TestLC11FleetRunners",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Inject inherited CGO on, child-process leakage, a non-race build with CGO on, and a race artifact presented as baseline evidence; each is overridden to the required mode or rejected. A race run uses CGO on only with qualified C tools; its ordinary child build and the following build prove CGO off; no persistent environment change",
+      "id": "LC12",
+      "owner": "TestLC12CGOIsolation",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Two aliases, nested selections and concurrent requests launch an equivalent leaf once; every consumer cites its result; planted cycle, duplicate execution and missing obligation owner fail",
+      "id": "LC13",
+      "owner": "TestLC13SharedExecution",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Before/after coverage ledger matches all required rules, modules, files and contexts; a planted analyzer gap, stricter formatter failure lost during consolidation, missing nested module or incorrect coverage scope fails",
+      "id": "LC14",
+      "owner": "TestLC14CoverageEquivalence",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Changed source/config/tool/target/compiler/tag/CGO/workspace/fixture/history invalidates matching dependencies; mutate a supposedly safe document input; partial, failed, expired or clean-for-mutant results cannot certify readiness",
+      "id": "LC15",
+      "owner": "TestLC15ReuseInvalidation",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
+    },
+    {
+      "expected": "Real recorder counts match executed and reused leaves; each required repeat has a distinct justified context; queue and service time are separated; missing timing/count evidence or a duplicate concealed as reuse fails",
+      "id": "LC16",
+      "owner": "TestLC16CostAccounting",
+      "source": "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md#verification",
+      "status": "unqualified"
     }
   ],
   "qualification": "incomplete; ownership is not execution evidence",

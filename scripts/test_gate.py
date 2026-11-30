@@ -268,7 +268,8 @@ class TestRepairA01Evidence(unittest.TestCase):
     def test_complete_inventory_and_missing_owner_plant(self):
         expected = inventory.build_inventory(ROOT, PINS)
         self.assertEqual(len(expected["definitions"]), 155)
-        self.assertEqual(len(expected["obligations"]), 39)
+        # 6 D + 25 G + 8 CI + 16 LC (0002 MADR local CI/CD contract) obligations.
+        self.assertEqual(len(expected["obligations"]), 55)
         self.assertEqual(len(expected["scenarios"]), 89)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

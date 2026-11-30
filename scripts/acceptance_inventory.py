@@ -117,11 +117,12 @@ def build_inventory(root: Path, pins: dict) -> dict:
     obligations = []
     for line in (root / PLAN).read_text().splitlines():
         cells = [cell.strip() for cell in line.strip("|").split("|")]
-        if cells and re.fullmatch(r"(?:D\d{2}|G\d{2}|CI\d{2})", cells[0]):
+        if cells and re.fullmatch(r"(?:D\d{2}|G\d{2}|CI\d{2}|LC\d{2})", cells[0]):
             obligations.append({"id": cells[0], "owner": cells[1].replace("`", ""),
                                 "expected": cells[-1], "source": PLAN + "#verification",
                                 "status": "out-of-scope" if cells[0] == "CI08" else "unqualified"})
-    expected = {f"D{i:02}" for i in range(1, 7)} | {f"G{i:02}" for i in range(1, 26)} | {f"CI{i:02}" for i in range(1, 9)}
+    expected = ({f"D{i:02}" for i in range(1, 7)} | {f"G{i:02}" for i in range(1, 26)} | {f"CI{i:02}" for i in range(1, 9)}
+                | {f"LC{i:02}" for i in range(1, 17)})
     if {row["id"] for row in obligations} != expected or len(obligations) != len(expected):
         raise ValueError("missing or duplicate decision/qualification obligation")
     definition_rows, method_rows = [], []
@@ -159,12 +160,26 @@ def build_inventory(root: Path, pins: dict) -> dict:
             "definitions": definition_rows, "methods": method_rows, "scenarios": scenario_rows}
 
 
+def owner_errors(root: Path, inventory: dict) -> list[str]:
+    """Local CI/CD rows (CI, LC) name Python gate tests; each in-scope owner must be defined."""
+    sources = "".join(path.read_text() for path in sorted((root / "scripts").glob("test_*.py")))
+    errors = []
+    for row in inventory["obligations"]:
+        if re.fullmatch(r"(?:CI|LC)\d{2}", row["id"]) and row["status"] != "out-of-scope":
+            if not re.search(rf"^class {re.escape(row['owner'])}\b", sources, re.M):
+                errors.append(f"{row['id']}: owner test {row['owner']} is not defined in scripts/test_*.py")
+    return errors
+
+
 def check_inventory(root: Path, pins: dict) -> int:
     try:
         expected = build_inventory(root, pins)
         actual = json.loads((root / INVENTORY).read_text())
         if actual != expected:
             raise ValueError("missing, altered or stale ownership entry; review inventory diff")
+        missing = owner_errors(root, expected)
+        if missing:
+            raise ValueError("; ".join(missing))
         counts = ", ".join(f"{len(expected[key])} {key}" for key in ("obligations", "definitions", "methods", "scenarios"))
         return report("inventory", [], counts + "; product remains unqualified")
     except (OSError, ValueError, KeyError, TypeError) as exc:

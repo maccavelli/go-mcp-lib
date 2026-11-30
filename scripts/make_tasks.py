@@ -11,21 +11,31 @@ import sys
 import tempfile
 
 import gate
-from gate_common import MODULES, linter_executable, precheck, report, revive_executable, run, selected_modules
+from gate_common import MODULES, linter_executable, precheck, race_module, report, revive_executable, run, selected_modules
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
                 "test": {"vet", "test"}, "pre-add-check": {"fmt", "vet", "test", "lint"}}
+# tools/cicd-profile.json declares the same goal-to-leaf graph; test_cicd_contract.py
+# rejects any difference (0002 LC13).
 LEAF_GOALS = {"setup": {"setup"}, "setup-network": {"setup"},
               "check-records": {"records"}, "markdownlint": {"markdown"},
               "docs-check": {"records", "markdown"}, "inventory-check": {"inventory"},
               "generate-check": {"generated"}, "build-check": {"generated"},
               "gate-selftest": {"selftest", "lint-controls"}, "lint-selftest": {"lint-controls"},
-              "coverage-check": {"coverage"}, "conformance": {"conformance"}, "help": set(), "all": set()}
+              "coverage-check": {"coverage"}, "conformance": {"conformance"}, "race": {"race"},
+              "preflight": {"preflight"}, "verify-receipt": {"verify-receipt"},
+              "vuln-evidence": {"vuln-evidence"}, "cicd-inspect": {"scaffold"},
+              "help": set(), "all": set()}
 COVERAGE_FLOOR = 80
 # conformance builds the fixtures and runs the prepared official runner under node; it is
-# never part of pre-add-check.
-HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage", "conformance"}
+# never part of pre-add-check. race is the only leaf that enables CGO, inside its go test child.
+HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage", "conformance", "race", "vuln-evidence"}
+# preflight queues each of its own host jobs, so it never runs inside another queued worker.
+ORCHESTRATORS = {"preflight"}
+SELFTESTS = ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py",
+             "test_coverage_report.py", "test_conformance.py", "test_ci_summary.py", "test_verify_workflow.py",
+             "test_cicd_contract.py", "test_cicd_receipt.py")
 GOALS = {**MODULE_GOALS, **LEAF_GOALS}
 
 
@@ -49,7 +59,11 @@ def print_help() -> None:
         if name != "all":
             print("  " + name)
     print("setup-network explicitly prepares pinned dependencies and the Markdown tool.")
-    print("Complete preflight, race/security integration and unfinished product gates remain in the PLAN.")
+    print("Heavy goals queue through run-heavy; a single-tenant CI runner sets CI=true and GO_MCP_DEDICATED_RUNNER=1.")
+    print("race runs the preferred-Go -race lane with CGO only inside its go test child.")
+    print("preflight runs the native fleet matrix from an exact-commit snapshot and writes a readiness receipt;")
+    print("verify-receipt reads pre-push ref lines on stdin; vuln-evidence records the owner's govulncheck scan.")
+    print("Deferred product gates (fuzz, budgets, API, wire) stay listed in tools/cicd-profile.json.")
 
 
 def command(case: str, args: list[str], cwd: Path = ROOT, *, network: bool = False) -> int:
@@ -99,8 +113,7 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
         version = pins["lint"]["markdownlint-cli2"]["version"]
         failures += command("markdown", ["npx", "--offline", "--yes", f"markdownlint-cli2@{version}"])
     if "selftest" in leaves:
-        for name in ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py",
-                     "test_coverage_report.py", "test_conformance.py"):
+        for name in SELFTESTS:
             failures += command(name, [sys.executable, "-B", "scripts/" + name])
     if "lint-controls" in leaves:
         failures += command("lint-controls", [sys.executable, "-B", "scripts/verify_make_lint.py"])
@@ -108,7 +121,35 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
         failures += coverage(module)
     if "conformance" in leaves:
         failures += command("conformance", [sys.executable, "-B", "scripts/conformance.py"])
+    if "race" in leaves:
+        for name, relative in selected_modules(module):
+            failures += race_module(ROOT / relative, name, pins)
+    if leaves & {"scaffold", "vuln-evidence", "preflight", "verify-receipt"}:
+        import preflight
+        for leaf, mode in (("scaffold", "cicd-inspect"), ("vuln-evidence", "vuln-evidence"),
+                           ("preflight", "preflight"), ("verify-receipt", "verify-receipt")):
+            if leaf in leaves:
+                failures += report(leaf, [] if preflight.main([mode]) == 0 else [f"{mode} failed"])
     return int(bool(failures))
+
+
+DEDICATED_RUNNER = "GO_MCP_DEDICATED_RUNNER"
+
+
+def dedicated_runner() -> str:
+    """Return a ticket when this is a single-tenant CI runner, which is its own admitted queue.
+
+    GO_MCP_DEDICATED_RUNNER=1 is honoured only with CI=true, so a fleet host cannot use it to
+    bypass run-heavy. Any other value fails instead of quietly queueing or bypassing.
+    """
+    value = os.environ.get(DEDICATED_RUNNER)
+    if value is None or value == "":
+        return ""
+    if value != "1":
+        raise ValueError(f"invalid {DEDICATED_RUNNER}={value!r}; only 1 marks a dedicated CI runner")
+    if os.environ.get("CI") != "true":
+        raise ValueError(f"{DEDICATED_RUNNER}=1 requires CI=true; fleet hosts queue through run-heavy")
+    return "dedicated-ci-runner"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,7 +165,9 @@ def main(argv: list[str] | None = None) -> int:
             print_help()
             return 0
         heavy = bool("test" in checks or leaves & HEAVY_LEAVES)
-        ticket = os.environ.get("DEV_HOST_QUEUE_TICKET")
+        if leaves & ORCHESTRATORS and (heavy or args.worker or os.environ.get("DEV_HOST_QUEUE_TICKET")):
+            raise ValueError("preflight queues its own host jobs; run it alone, outside a queued worker")
+        ticket = os.environ.get("DEV_HOST_QUEUE_TICKET") or dedicated_runner()
         if args.worker and heavy and not ticket:
             raise ValueError("heavy worker requires an admitted host queue ticket")
         if heavy and not ticket:

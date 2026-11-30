@@ -1,0 +1,665 @@
+{
+  "schema": "go-mcp-lib/cicd-profile",
+  "version": 1,
+  "scaffold": {
+    "standard": "local-cicd-scaffolding",
+    "version": "1.0.0",
+    "record": "tools/cicd-managed.json"
+  },
+  "modules": {
+    "runtime": ".",
+    "generator": "cmd/mcpgen",
+    "fleet": "fleet"
+  },
+  "go": {
+    "floor": "1.27.0",
+    "preferred": "1.27.4",
+    "pins": "tools/versions.json"
+  },
+  "roles": {
+    "darwin-session": {
+      "platform": "darwin/arm64",
+      "environment": "native",
+      "physical": "session-mac",
+      "route": "session",
+      "need": "darwin",
+      "race": true,
+      "session": true,
+      "applicability": "required"
+    },
+    "linux-standalone": {
+      "platform": "linux/amd64",
+      "environment": "native",
+      "physical": "linux-host",
+      "route": "fleet",
+      "need": "linux",
+      "race": true,
+      "session": false,
+      "applicability": "required"
+    },
+    "windows-native": {
+      "platform": "windows/amd64",
+      "environment": "native",
+      "physical": "windows-laptop",
+      "route": "fleet",
+      "need": "windows",
+      "race": true,
+      "session": false,
+      "applicability": "required"
+    },
+    "wsl-linux": {
+      "platform": "linux/amd64",
+      "environment": "wsl",
+      "physical": "windows-laptop",
+      "route": "fleet",
+      "need": "linux",
+      "race": false,
+      "session": false,
+      "applicability": "required",
+      "reason": "CGO-free baseline only: the fleet excludes WSL from race runs until requalified (available-dev-hosts 0015 D11; 0002 MADR local runner environments)"
+    }
+  },
+  "leaves": {
+    "setup": {
+      "owner": "scripts/prepare.py:prepare_go",
+      "context": "every-role",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["go toolchain identity equals the preferred pin", "golangci-lint and revive pinned versions built with the preferred Go", "isolated module download, verify and replacement review", "schema input hash"],
+      "requires": [],
+      "consumes": []
+    },
+    "fmt": {
+      "owner": "scripts/gate_common.py:precheck",
+      "context": "session",
+      "scope": "module",
+      "cgo": "0",
+      "predicates": ["gofmt -l lists nothing and exits 0 over generated, untracked and platform files", "empty source inventory fails"],
+      "requires": [],
+      "consumes": []
+    },
+    "vet": {
+      "owner": "scripts/gate_common.py:test_module",
+      "context": "cell",
+      "scope": "module",
+      "cgo": "0",
+      "predicates": ["standalone go vet ./... exits 0"],
+      "requires": [],
+      "consumes": []
+    },
+    "test": {
+      "owner": "scripts/gate_common.py:test_module",
+      "context": "cell",
+      "scope": "module",
+      "cgo": "0",
+      "count": "1",
+      "predicates": ["go test -vet=off -count=1 -json ./... exits 0", "every package and test reaches a passing terminal event", "no unexpected skip, build failure or malformed event", "every reviewed test-inventory case passes", "library layout rules"],
+      "requires": [],
+      "consumes": []
+    },
+    "lint": {
+      "owner": "scripts/gate_common.py:lint_module",
+      "context": "session",
+      "scope": "module",
+      "cgo": "0",
+      "predicates": ["pinned golangci-lint with Staticcheck and SA1019, no exclusions", "pinned revive documentation and naming rules including generated files"],
+      "requires": [],
+      "consumes": []
+    },
+    "race": {
+      "owner": "scripts/gate_common.py:race_module",
+      "context": "race-lane",
+      "scope": "module",
+      "cgo": "1",
+      "count": "1",
+      "predicates": ["go test -race -vet=off -count=1 -json ./... exits 0 at the preferred Go", "qualified C toolchain before CGO is enabled", "complete test accounting under the race detector"],
+      "requires": [],
+      "consumes": []
+    },
+    "generated": {
+      "owner": "cmd/mcpgen check",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["mcpgen check reports no generated drift or ownership change"],
+      "requires": [],
+      "consumes": []
+    },
+    "inventory": {
+      "owner": "scripts/acceptance_inventory.py:check_inventory",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["acceptance ownership inventory equals the regenerated inventory"],
+      "requires": [],
+      "consumes": []
+    },
+    "records": {
+      "owner": "scripts/check_records.py --check-all",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["record naming, pairing, placement and relative links"],
+      "requires": [],
+      "consumes": []
+    },
+    "markdown": {
+      "owner": "markdownlint-cli2 (tools/versions.json pin)",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["pinned markdownlint over the repository configuration"],
+      "requires": [],
+      "consumes": []
+    },
+    "selftest": {
+      "owner": "scripts/make_tasks.py:SELFTESTS",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["every gate test module passes, including its broken-input controls"],
+      "requires": [],
+      "consumes": []
+    },
+    "lint-controls": {
+      "owner": "scripts/verify_make_lint.py",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["actual Make lint rejects each planted documentation and analyzer violation"],
+      "requires": [],
+      "consumes": []
+    },
+    "coverage": {
+      "owner": "scripts/make_tasks.py:coverage",
+      "context": "session",
+      "scope": "module",
+      "cgo": "0",
+      "count": "1",
+      "coverpkg": "./...",
+      "predicates": ["cross-package coverage of every package and the module total meets the repository floor"],
+      "requires": [],
+      "consumes": []
+    },
+    "conformance": {
+      "owner": "scripts/conformance.py",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["official 2026-07-28 scenarios reconcile with the acceptance inventory"],
+      "requires": [],
+      "consumes": []
+    },
+    "scaffold": {
+      "owner": "scripts/cicd_scaffold.py:inspect",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["managed scaffold state is clean, with no interrupted or concurrent application"],
+      "requires": [],
+      "consumes": []
+    },
+    "vuln-evidence": {
+      "owner": "scripts/cicd_receipt.py:produce_evidence",
+      "context": "pre-push",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["owner-installed govulncheck reports no called vulnerability in any module of the exact commit"],
+      "requires": [],
+      "consumes": []
+    },
+    "preflight": {
+      "owner": "scripts/preflight.py:preflight",
+      "context": "orchestrator",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["every required cell passes on its native environment from one exact-commit snapshot"],
+      "requires": ["setup", "fmt", "vet", "test", "lint", "race", "generated", "inventory", "records", "markdown", "selftest", "lint-controls", "coverage", "conformance", "scaffold"],
+      "consumes": []
+    },
+    "verify-receipt": {
+      "owner": "scripts/cicd_receipt.py:verify_push",
+      "context": "pre-push",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["every outgoing tip has an unaltered, complete receipt younger than the limit", "fresh single-use vulnerability evidence for each tip"],
+      "requires": [],
+      "consumes": ["preflight", "vuln-evidence"]
+    }
+  },
+  "aliases": {
+    "fmt-check": ["fmt"],
+    "lint": ["lint"],
+    "vet": ["vet"],
+    "test": ["test", "vet"],
+    "pre-add-check": ["fmt", "lint", "test", "vet"],
+    "setup": ["setup"],
+    "setup-network": ["setup"],
+    "check-records": ["records"],
+    "markdownlint": ["markdown"],
+    "docs-check": ["markdown", "records"],
+    "inventory-check": ["inventory"],
+    "generate-check": ["generated"],
+    "build-check": ["generated"],
+    "gate-selftest": ["lint-controls", "selftest"],
+    "lint-selftest": ["lint-controls"],
+    "coverage-check": ["coverage"],
+    "conformance": ["conformance"],
+    "race": ["race"],
+    "preflight": ["preflight"],
+    "verify-receipt": ["verify-receipt"],
+    "vuln-evidence": ["vuln-evidence"],
+    "cicd-inspect": ["scaffold"],
+    "help": [],
+    "all": []
+  },
+  "obligations": [
+    {
+      "id": "acceptance.inventory",
+      "area": "Acceptance",
+      "source": "0002 PLAN Stage 9 traceability; scripts/acceptance_inventory.py",
+      "applicability": "required",
+      "leaf": "inventory",
+      "inputs": "PLAN rows, frozen schema and conformance requirements, tools/acceptance-inventory.json",
+      "context": "session host, CGO=0",
+      "command": "python3 -B scripts/gate.py inventory",
+      "evidence": "pass inventory line with obligation, definition, method and scenario counts",
+      "acceptance": "scripts/test_gate.py::TestRepairA01Evidence",
+      "control": "test_complete_inventory_and_missing_owner_plant removes an owner"
+    },
+    {
+      "id": "acceptance.cicd-cases",
+      "area": "Acceptance",
+      "source": "0002 MADR LC01-LC16 and CI01-CI08; 0016 PLAN Phase 7",
+      "applicability": "required",
+      "leaf": "selftest",
+      "inputs": "scripts/test_cicd_contract.py, scripts/test_cicd_receipt.py",
+      "context": "session host",
+      "command": "make gate-selftest",
+      "evidence": "unittest OK for every TestLC and TestCI case",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC03StandardsCoverage",
+      "control": "each case prints CONTROL lines for its planted inputs"
+    },
+    {
+      "id": "preparation.pins",
+      "area": "Preparation",
+      "source": "0002 PLAN Stage 9 amendment step 2; scripts/prepare.py",
+      "applicability": "required",
+      "leaf": "setup",
+      "inputs": "tools/versions.json, tools/documentation-lint.json, go.mod and go.sum of every module",
+      "context": "every role, explicit network for acquisition, offline checks afterwards",
+      "command": "python3 -B scripts/cicd_cell.py (prepare_go with network); make setup-network on the session host",
+      "evidence": "setup.* pass lines; per-role tool identities in the cell report",
+      "acceptance": "scripts/test_gate.py::TestRepairA04Preparation",
+      "control": "test_module_metadata_mutation_cannot_change_live_lock"
+    },
+    {
+      "id": "formatting.gofmt",
+      "area": "Formatting",
+      "source": "global pre-add rule; 0002 MADR pre-add and static checks",
+      "applicability": "required",
+      "leaf": "fmt",
+      "inputs": "every .go file per module including generated, untracked and platform files",
+      "context": "session host, CGO=0, non-mutating",
+      "command": "make fmt-check",
+      "evidence": "pre-add.<module>.gofmt pass lines",
+      "acceptance": "scripts/test_gate.py::TestRepairA03LintAndPreAdd",
+      "control": "test_failed_empty_formatter_and_missing_linter_do_not_stop_checks; TestLC08HonestReadiness gofmt exit 2"
+    },
+    {
+      "id": "static.vet",
+      "area": "Static analysis",
+      "source": "0012 REPORT vet/govet split",
+      "applicability": "required",
+      "leaf": "vet",
+      "inputs": "every module",
+      "context": "every role and compiler cell, CGO=0",
+      "command": "go vet ./... inside test_module",
+      "evidence": "unit.<module>.vet pass line per cell",
+      "acceptance": "scripts/test_gate.py::TestRepairA02GateAccounting",
+      "control": "gate.py plants vet printf mismatch"
+    },
+    {
+      "id": "static.lint",
+      "area": "Static analysis",
+      "source": "0002 MADR pinned golangci-lint with Staticcheck/SA1019; 0012 REPORT Revive ownership",
+      "applicability": "required",
+      "leaf": "lint",
+      "inputs": "every module, .golangci.yml, .revive.toml",
+      "context": "session host native tuple, CGO=0",
+      "command": "make lint",
+      "evidence": "lint.<module> and lint.<module>.documentation pass lines",
+      "acceptance": "scripts/test_make_tasks.py::TestMakeFoundation",
+      "control": "verify_make_lint.py plants each documentation rule; gate.py plants SA1019"
+    },
+    {
+      "id": "static.lint-controls",
+      "area": "Static analysis",
+      "source": "0012 REPORT execution refinement",
+      "applicability": "required",
+      "leaf": "lint-controls",
+      "inputs": "scratch plant sources",
+      "context": "session host",
+      "command": "make lint-selftest",
+      "evidence": "make-lint.* pass lines",
+      "acceptance": "scripts/test_make_tasks.py::TestMakeFoundation",
+      "control": "valid control passes and every planted violation fails"
+    },
+    {
+      "id": "static.modernize",
+      "area": "Static analysis",
+      "source": "0012 REPORT recommended target contract (modernize, tidy-check only if adopted)",
+      "applicability": "inapplicable",
+      "reason": "not adopted by an accepted record; golangci-lint and revive remain the analyzer owners"
+    },
+    {
+      "id": "modules.independent",
+      "area": "Modules",
+      "source": "FA16 option A (0016); 0002 MADR independent root and nested modules",
+      "applicability": "required",
+      "leaf": "test",
+      "inputs": "gate_common.MODULES (runtime, generator, fleet), tools/test-inventory.json",
+      "context": "GOWORK=off, GOFLAGS=-mod=readonly, GOPROXY=off after preparation",
+      "command": "test_module per module",
+      "evidence": "package inventory and required test inventory reconciled per module",
+      "acceptance": "scripts/test_make_tasks.py::TestFleetModuleSelection",
+      "control": "TestLC14CoverageEquivalence missing nested module plant"
+    },
+    {
+      "id": "modules.dependencies",
+      "area": "Modules",
+      "source": "0002 PLAN Stage 9; prepare_module isolated metadata",
+      "applicability": "required",
+      "leaf": "setup",
+      "inputs": "go.mod, go.sum, reviewed replacements",
+      "context": "isolated copies; live lock never mutated",
+      "command": "prepare_module per module",
+      "evidence": "setup.<module>.dependencies pass lines",
+      "acceptance": "scripts/test_make_tasks.py::TestFleetModuleSelection",
+      "control": "test_prepare_accepts_only_reviewed_fleet_replacement"
+    },
+    {
+      "id": "build.cgo-policy",
+      "area": "Build contexts",
+      "source": "0002 MADR LC12 and local runner environments",
+      "applicability": "required",
+      "leaf": "race",
+      "inputs": "gate_common.environment and race context",
+      "context": "CGO_ENABLED=0 everywhere except the go test -race child",
+      "command": "gate_common.run(..., race=True) only for go test -race",
+      "evidence": "cell results carry cgo and race fields; certify rejects mixing",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC12CGOIsolation",
+      "control": "inherited CGO on, non-race CGO request and race-as-baseline plants"
+    },
+    {
+      "id": "functional.unit",
+      "area": "Functional tests",
+      "source": "0002 PLAN Stage 9 step 4",
+      "applicability": "required",
+      "leaf": "test",
+      "inputs": "every module and the reviewed test inventory",
+      "context": "fresh -count=1, CGO=0",
+      "command": "make test",
+      "evidence": "unit.<module> pass line with test and package counts",
+      "acceptance": "scripts/test_gate.py::TestRepairA02GateAccounting",
+      "control": "test_broken_streams; TestLC08HonestReadiness stream plants"
+    },
+    {
+      "id": "native.matrix",
+      "area": "Native qualification",
+      "source": "0002 MADR CI02 and LC11; 0016 PLAN Phase 7",
+      "applicability": "required",
+      "leaf": "test",
+      "inputs": "exact-commit snapshot",
+      "context": "darwin/arm64 session, standalone linux/amd64, native windows/amd64 and WSL linux/amd64 at Go 1.27.0 and 1.27.4, every module",
+      "command": "make preflight",
+      "evidence": "receipt results: eight environment/compiler cells times three modules",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC11FleetRunners",
+      "control": "wrong environment, substitution, unreachable host and omitted WSL plants"
+    },
+    {
+      "id": "native.race",
+      "area": "Native qualification",
+      "source": "0002 MADR CI02 separate preferred-version race evidence",
+      "applicability": "required",
+      "leaf": "race",
+      "inputs": "exact-commit snapshot",
+      "context": "preferred Go on the three native targets, CGO=1 only in the race child",
+      "command": "make race (preflight race lanes use the same leaf)",
+      "evidence": "receipt race results per native role and module",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC12CGOIsolation",
+      "control": "missing C toolchain and wrong compiler refuse the lane"
+    },
+    {
+      "id": "generated.drift",
+      "area": "Generated contracts",
+      "source": "R3 mcpgen check; 0012 REPORT MC1-MC3",
+      "applicability": "required",
+      "leaf": "generated",
+      "inputs": "schema inputs, profile, generated protocol output and ownership metadata",
+      "context": "session host, CGO=0",
+      "command": "make generate-check",
+      "evidence": "generated pass line",
+      "acceptance": "scripts/test_make_tasks.py::TestMakeFoundation",
+      "control": "mcpgen ownership tests reject changed prior output"
+    },
+    {
+      "id": "generated.api-baseline",
+      "area": "Generated contracts",
+      "source": "scripts/gate.py api mode (R2/R5 generated and external-consumer API contract)",
+      "applicability": "deferred",
+      "reason": "v0.x makes no API compatibility claim; 0016 PLAN moves the remaining Stage 9 obligations to the v1.0 track and gate.py api stays an explicit incomplete mode"
+    },
+    {
+      "id": "generated.wire",
+      "area": "Generated contracts",
+      "source": "scripts/gate.py wire mode (Stage 7 guarded transports)",
+      "applicability": "deferred",
+      "reason": "raw-wire contract gate remains the incomplete gate.py wire owner on the v1.0 track (0016 PLAN Phase 7 scope)"
+    },
+    {
+      "id": "conformance.official",
+      "area": "Conformance",
+      "source": "0016 PLAN Phase 5; scripts/conformance.py",
+      "applicability": "required",
+      "leaf": "conformance",
+      "inputs": "prepared official runner pinned in tools/versions.json; acceptance inventory scenarios",
+      "context": "session host",
+      "command": "make conformance",
+      "evidence": "conformance reconciliation pass",
+      "acceptance": "scripts/test_conformance.py::TestReconciliation",
+      "control": "test_required_failure_fails"
+    },
+    {
+      "id": "coverage.floor",
+      "area": "Coverage",
+      "source": "0016 PLAN coverage directive",
+      "applicability": "required",
+      "leaf": "coverage",
+      "extension": "coverage-floor",
+      "inputs": "every module, cross-package profile",
+      "context": "session host, -coverpkg=./..., -count=1, CGO=0",
+      "command": "make coverage-check",
+      "evidence": "coverage.<module> pass lines",
+      "acceptance": "scripts/test_coverage_report.py::TestCoverageReport",
+      "control": "test_package_exactly_at_floor_passes_and_one_below_fails"
+    },
+    {
+      "id": "fuzz.campaigns",
+      "area": "Fuzz and leaks",
+      "source": "0002 PLAN Stage 9 step 5",
+      "applicability": "deferred",
+      "reason": "bounded fuzz campaigns stay on the v1.0 track (0016 PLAN Phase 7 scope); lifecycle leak tests run inside the test leaf"
+    },
+    {
+      "id": "performance.budgets",
+      "area": "Performance",
+      "source": "0002 PLAN Stage 9 steps 6-7",
+      "applicability": "deferred",
+      "reason": "numerical budgets stay on the v1.0 track (0016 PLAN Phase 7 scope)"
+    },
+    {
+      "id": "documentation.records",
+      "area": "Documentation",
+      "source": "CLAUDE.md records rules",
+      "applicability": "required",
+      "leaf": "records",
+      "inputs": "docs tree",
+      "context": "session host",
+      "command": "make check-records",
+      "evidence": "records pass line",
+      "acceptance": "scripts/test_make_tasks.py::TestMakeFoundation",
+      "control": "test_failed_leaf_fails_batch_without_hiding_later_results"
+    },
+    {
+      "id": "documentation.markdown",
+      "area": "Documentation",
+      "source": "CLAUDE.md pre-add checks (markdownlint-cli2 pin)",
+      "applicability": "required",
+      "leaf": "markdown",
+      "inputs": "every Markdown file, .markdownlint-cli2.jsonc",
+      "context": "session host, offline after setup-network",
+      "command": "make markdownlint",
+      "evidence": "markdown pass line",
+      "acceptance": "scripts/test_make_tasks.py::TestMakeFoundation",
+      "control": "test_combined_goals_share_owners"
+    },
+    {
+      "id": "security.vulnerability",
+      "area": "Local security",
+      "source": "0002 MADR CI03 and CI05; 0009 REPORT D3 C",
+      "applicability": "required",
+      "leaf": "vuln-evidence",
+      "inputs": "exact commit, every module, owner-installed govulncheck",
+      "context": "per push, single use, younger than the profile limit",
+      "command": "make vuln-evidence, consumed by make verify-receipt",
+      "evidence": "sealed evidence under the git common directory",
+      "acceptance": "scripts/test_cicd_receipt.py::TestCI05LocalSecurityBoundary",
+      "control": "missing, failed, expired, forged and reused evidence plants"
+    },
+    {
+      "id": "security.disclosure",
+      "area": "Local security",
+      "source": "0009 REPORT local fleet and pre-push enforcement; 0016 PLAN Phase 7 exclusions",
+      "applicability": "inapplicable",
+      "reason": "the disclosure guard is owner-managed in the global hooks repository; this repository neither wraps nor reconfigures it and provides only the verifier the hook may call"
+    },
+    {
+      "id": "reliability.selftests",
+      "area": "Gate reliability",
+      "source": "0002 MADR gate verification; 0016 PLAN TDD directive",
+      "applicability": "required",
+      "leaf": "selftest",
+      "inputs": "scripts/test_*.py",
+      "context": "session host",
+      "command": "make gate-selftest",
+      "evidence": "every selftest module OK",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC08HonestReadiness",
+      "control": "CONTROL lines in each test module"
+    },
+    {
+      "id": "reliability.scaffold",
+      "area": "Gate reliability",
+      "source": "0002 MADR LC04-LC07",
+      "applicability": "required",
+      "leaf": "scaffold",
+      "inputs": "Makefile managed section, tools/cicd-managed.json",
+      "context": "read-only inspection",
+      "command": "make cicd-inspect",
+      "evidence": "scaffold clean",
+      "acceptance": "scripts/test_cicd_contract.py::TestLC04Idempotence",
+      "control": "TestLC05Drift and TestLC06FailureRecovery plants"
+    },
+    {
+      "id": "fleet.lifecycle",
+      "area": "Fleet lifecycle",
+      "source": "0002 MADR CI07 and LC11",
+      "applicability": "required",
+      "leaf": "preflight",
+      "inputs": "exact-commit snapshot clone without a remote",
+      "context": "run-heavy on the session host, run-on-host for fleet roles; one job per role, shared Windows/WSL queue",
+      "command": "make preflight",
+      "evidence": "per-job status, queue wait, transfer and execution in the receipt cost report",
+      "acceptance": "scripts/test_cicd_receipt.py::TestCI07FleetLifecycle",
+      "control": "transfer failure, timeout, cancellation and contention plants"
+    },
+    {
+      "id": "readiness.receipt",
+      "area": "Readiness",
+      "source": "0002 MADR CI03, CI04, LC09; 0009 REPORT D3 C",
+      "applicability": "required",
+      "leaf": "verify-receipt",
+      "inputs": "git pre-push stdin, receipts and evidence under the git common directory",
+      "context": "local, no remote access",
+      "command": "make verify-receipt < pre-push ref lines",
+      "evidence": "accept line per outgoing tip",
+      "acceptance": "scripts/test_cicd_receipt.py::TestCI04ReceiptRejection",
+      "control": "missing, malformed, altered, future, expired and mismatched receipt plants"
+    },
+    {
+      "id": "readiness.qualification-matrix",
+      "area": "Readiness",
+      "source": "scripts/gate.py qualification mode (Stage 9 complete product matrix)",
+      "applicability": "deferred",
+      "reason": "the full Stage 9 release qualification stays on the v1.0 track (0016 PLAN Phase 7 scope); v0.x readiness is the preflight receipt"
+    }
+  ],
+  "receipt": {
+    "max-age-seconds": 3600,
+    "integrity": "hmac-sha256",
+    "state": "go-mcp-cicd",
+    "policy-inputs": [
+      "Makefile",
+      ".golangci.yml",
+      ".revive.toml",
+      ".markdownlint-cli2.jsonc",
+      "scripts/acceptance_inventory.py",
+      "scripts/check_records.py",
+      "scripts/cicd_cell.py",
+      "scripts/cicd_profile.py",
+      "scripts/cicd_receipt.py",
+      "scripts/cicd_runtime.py",
+      "scripts/cicd_scaffold.py",
+      "scripts/conformance.py",
+      "scripts/coverage_report.py",
+      "scripts/gate.py",
+      "scripts/gate_common.py",
+      "scripts/library_layout.py",
+      "scripts/make_tasks.py",
+      "scripts/preflight.py",
+      "scripts/prepare.py",
+      "scripts/verify_make_lint.py",
+      "tools/acceptance-inventory.json",
+      "tools/cicd-managed.json",
+      "tools/cicd-profile.json",
+      "tools/documentation-lint.json",
+      "tools/test-inventory.json",
+      "tools/versions.json"
+    ]
+  },
+  "vulnerability": {
+    "adapter": "govulncheck",
+    "max-age-seconds": 3600,
+    "single-use": true,
+    "applicability": "required"
+  },
+  "fleet": {
+    "adapter": "available-dev-hosts",
+    "max-wait-seconds": 7200,
+    "job-timeout-seconds": 14400
+  },
+  "extensions": {
+    "coverage-floor": {
+      "value": 80,
+      "owner": "coverage",
+      "applicability": "required",
+      "source": "0016 PLAN coverage directive; scripts/make_tasks.py COVERAGE_FLOOR"
+    },
+    "conformance-pin": {
+      "value": "tools/versions.json#conformance",
+      "owner": "conformance",
+      "applicability": "required",
+      "source": "0016 PLAN Phase 5"
+    }
+  }
+}
