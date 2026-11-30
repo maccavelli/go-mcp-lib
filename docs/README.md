@@ -43,6 +43,7 @@ This tree holds three kinds of document:
 | 0016 | MADR | [Adopt go-mcp-lib in the first fleet consumers](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) | accepted |
 | 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phases 0–5 complete, v0.1.0 released; Phase 6 (consumer migrations) remains |
 | 0017 | REPORT | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) | complete — owner ruled: not adopted (0002 OA01) |
+| 0018 | REPORT | [Tasks extension spike](reports/0018-REPORT-tasks-extension-spike.md) | complete — recommend server-side tasks in v0.2.0 |
 
 ## I want to…
 
