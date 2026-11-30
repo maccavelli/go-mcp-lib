@@ -40,8 +40,15 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"ErrProtocol": reflect.TypeOf(mcp.ErrProtocol), "ErrRegistration": reflect.TypeOf(mcp.ErrRegistration),
 		"ErrToolCall": reflect.TypeOf(mcp.ErrToolCall), "ErrTransport": reflect.TypeOf(mcp.ErrTransport),
 		"ErrResourceLimit": reflect.TypeOf(mcp.ErrResourceLimit), "ErrOverload": reflect.TypeOf(mcp.ErrOverload),
-		"ErrCancelled": reflect.TypeOf(mcp.ErrCancelled),
-		"ErrInternal":  reflect.TypeOf(mcp.ErrInternal),
+		"ErrCancelled":    reflect.TypeOf(mcp.ErrCancelled),
+		"ErrInternal":     reflect.TypeOf(mcp.ErrInternal),
+		"ErrStateInvalid": reflect.TypeOf(mcp.ErrStateInvalid), "ErrStateMismatch": reflect.TypeOf(mcp.ErrStateMismatch),
+		"ErrStateExpired": reflect.TypeOf(mcp.ErrStateExpired), "ErrStateOversized": reflect.TypeOf(mcp.ErrStateOversized),
+		"StateSealer": reflect.TypeFor[mcp.StateSealer](), "StateSealerOptions": reflect.TypeFor[mcp.StateSealerOptions](),
+		"NewStateSealer": reflect.TypeOf(mcp.NewStateSealer),
+		"SealState":      reflect.TypeOf(mcp.SealState[p.CallToolRequestParams]),
+		"OpenState":      reflect.TypeOf(mcp.OpenState[p.CallToolRequestParams]),
+		"InputRequired":  reflect.TypeOf(mcp.InputRequired),
 	}
 	actual := publicDeclarations(t)
 	for name := range actual {

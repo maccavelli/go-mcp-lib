@@ -243,23 +243,29 @@ func TestInputRequiredCancelledDuringFulfillment(t *testing.T) {
 }
 
 // TestInputRequiredRoundBounds pins the pinned-SDK bounds: ten calls in all,
-// and three rounds that request nothing.
+// and three rounds that request nothing and carry no state. A round whose
+// state changes is progress; TestStateProgressBounds covers that accounting.
 func TestInputRequiredRoundBounds(t *testing.T) {
 	cases := []struct {
 		name     string
 		requests map[string]string
+		state    bool
 		rounds   int32
 	}{
-		{"ten-calls", map[string]string{"ask": elicitationInput}, 10},
-		{"three-empty", map[string]string{}, 3},
+		{"ten-calls", map[string]string{"ask": elicitationInput}, true, 10},
+		{"three-empty", map[string]string{}, false, 3},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			var calls atomic.Int32
 			server := newTestServer(t)
 			endless := func(_ context.Context, req *ToolRequest, _ map[string]any) (*mcplib.CallToolResult, map[string]any, error) {
-				calls.Add(1)
-				return nil, nil, req.RequireInput(inputRequired(t, fmt.Sprint("round-", calls.Load()), test.requests))
+				round := calls.Add(1)
+				state := ""
+				if test.state {
+					state = fmt.Sprint("round-", round)
+				}
+				return nil, nil, req.RequireInput(inputRequired(t, state, test.requests))
 			}
 			if err := AddTool(server, &ToolRegistration{Name: "endless"}, endless); err != nil {
 				t.Fatal(err)

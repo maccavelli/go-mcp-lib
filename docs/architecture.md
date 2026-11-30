@@ -94,6 +94,16 @@ rejects mismatched response variants and blind retries after terminal errors.
 The pinned roots decoder needs a detached empty-params projection for a valid
 omitted params field; explicit null still rejects.
 
+A server's state-only `RequireInput` reaches modern clients as input-required.
+The library client retries immediately, echoing `requestState` byte-exact; a
+round with new state counts as progress within the 10-call cap. On legacy
+sessions it is a single typed error. `StateSealer` (`NewStateSealer`,
+`SealState`, `OpenState`) seals handler state with AES-256-GCM under
+HKDF-derived keys, bound to method, params digest and principal, with key
+rotation; failures are `ErrStateInvalid`, `ErrStateMismatch`,
+`ErrStateExpired` and `ErrStateOversized`. `CallToolWithParams` omits an absent
+`arguments` field rather than sending null or `{}`.
+
 Unit tests and external consumer tests live with their owning packages. The
 generator module retains its own integration tests and fixtures. Root-module
 test selection does not traverse that nested module; the local runner selects

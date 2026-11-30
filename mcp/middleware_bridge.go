@@ -220,7 +220,7 @@ func projectSDKCompleteResult(source sdk.Result) sdk.Result {
 	}
 }
 
-func restoreMiddlewareResult(method string, source any, prototype reflect.Type) (sdk.Result, error) {
+func restoreMiddlewareResult(method string, request sdk.Request, source any, prototype reflect.Type) (sdk.Result, error) {
 	if source == nil {
 		return nil, nil
 	}
@@ -243,7 +243,7 @@ func restoreMiddlewareResult(method string, source any, prototype reflect.Type) 
 			return ownedToolResult(result)
 		}
 		if input, ok := source.(*p.InputRequiredResult); ok {
-			return sdkbridge.InputRequired[sdk.CallToolResult](input)
+			return inputRequiredResult[sdk.CallToolResult](request, input)
 		}
 		return sdkbridge.ToSDK[sdk.CallToolResult](&source)
 	case "prompts/get":
@@ -280,12 +280,12 @@ func restoreMiddlewareResult(method string, source any, prototype reflect.Type) 
 	switch method {
 	case "prompts/get":
 		if input, ok := source.(*p.InputRequiredResult); ok {
-			return sdkbridge.InputRequired[sdk.GetPromptResult](input)
+			return inputRequiredResult[sdk.GetPromptResult](request, input)
 		}
 		return sdkbridge.ToSDK[sdk.GetPromptResult](&source)
 	case "resources/read":
 		if input, ok := source.(*p.InputRequiredResult); ok {
-			return sdkbridge.InputRequired[sdk.ReadResourceResult](input)
+			return inputRequiredResult[sdk.ReadResourceResult](request, input)
 		}
 		return sdkbridge.ToSDK[sdk.ReadResourceResult](&source)
 	case "tools/list":
@@ -359,7 +359,7 @@ func receivingMiddleware(link Middleware) sdk.Middleware {
 			mu.Lock()
 			template := prototype
 			mu.Unlock()
-			return restoreMiddlewareResult(method, result, template)
+			return restoreMiddlewareResult(method, source, result, template)
 		}
 	}
 }

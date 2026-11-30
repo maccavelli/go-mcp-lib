@@ -56,6 +56,36 @@ func TestInputRequiredRootsAdapter(t *testing.T) {
 	}
 }
 
+// TestInputRequiredStateOnlyMarksInput pins the bridge half of a state-only
+// result: the pinned SDK marks a result input-required only when its
+// InputRequests map is non-nil (mrtr.go handleMultiRoundTripResult), so a
+// state-only result must reach it with an empty, non-nil map.
+func TestInputRequiredStateOnlyMarksInput(t *testing.T) {
+	var owned p.InputRequiredResult
+	if err := codec.Unmarshal([]byte(`{"resultType":"input_required","requestState":"opaque"}`), &owned, codec.DefaultBounds()); err != nil {
+		t.Fatal(err)
+	}
+	tool, err := InputRequired[sdk.CallToolResult](&owned)
+	if err != nil || tool.InputRequests == nil || len(tool.InputRequests) != 0 || tool.RequestState != "opaque" {
+		t.Errorf("FAIL tools/call state-only result: %+v %v", tool, err)
+	}
+	prompt, err := InputRequired[sdk.GetPromptResult](&owned)
+	if err != nil || prompt.InputRequests == nil || len(prompt.InputRequests) != 0 || prompt.RequestState != "opaque" {
+		t.Errorf("FAIL prompts/get state-only result: %+v %v", prompt, err)
+	}
+	resource, err := InputRequired[sdk.ReadResourceResult](&owned)
+	if err != nil || resource.InputRequests == nil || len(resource.InputRequests) != 0 || resource.RequestState != "opaque" {
+		t.Errorf("FAIL resources/read state-only result: %+v %v", resource, err)
+	}
+	var both p.InputRequiredResult
+	if err := codec.Unmarshal([]byte(`{"resultType":"input_required","inputRequests":{"roots":{"method":"roots/list"}}}`), &both, codec.DefaultBounds()); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := InputRequired[sdk.CallToolResult](&both); err != nil || len(result.InputRequests) != 1 || result.RequestState != "" {
+		t.Errorf("FAIL requests-only result changed: %+v %v", result, err)
+	}
+}
+
 func TestInputCodecDiscriminators(t *testing.T) {
 	for _, body := range []string{
 		`{"request":{"roots":[{"uri":"file:///actual"}]}}`,

@@ -42,6 +42,28 @@ var (
 	ErrCancelled = errors.New("mcp: cancelled")
 )
 
+// Request-state failure classes. OpenState and SealState return a TypedError
+// whose Kind is ErrProtocol (ErrResourceLimit for ErrStateOversized) and whose
+// cause is one of these; match the class with errors.Is. No message carries
+// key material, the state, or its plaintext.
+var (
+	// ErrStateInvalid is a request state that does not authenticate: not
+	// unpadded base64url, truncated, an unknown format version, altered in any
+	// byte, or sealed under a key the sealer no longer holds.
+	ErrStateInvalid = errors.New("mcp: request state invalid")
+
+	// ErrStateMismatch is an authentic request state presented on a different
+	// request: another method, other parameters, or another principal.
+	ErrStateMismatch = errors.New("mcp: request state bound to another request")
+
+	// ErrStateExpired is an authentic request state presented after its TTL.
+	ErrStateExpired = errors.New("mcp: request state expired")
+
+	// ErrStateOversized is a request state longer than MaxStateBytes. Incoming
+	// state is measured before any decoding or cryptography.
+	ErrStateOversized = errors.New("mcp: request state oversized")
+)
+
 // TypedError classifies an error with a kind and bounded public
 // message. Wrap with %w so errors.Is reaches both the sentinel and
 // the underlying cause.

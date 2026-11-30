@@ -91,14 +91,21 @@ func inputIsRoots(request p.InputRequest) bool {
 
 // rounds retries only explicit input-required results. Transport/handler errors
 // are terminal. The ten-call and three-empty-result bounds match the pinned SDK.
-func rounds[R any](ctx context.Context, s *ClientSession, call func(sdk.InputResponseMap, string) (*R, error), inspect func(*R) (bool, sdk.InputRequestMap, string)) (*R, error) {
+//
+// Each retry carries exactly what the last result asked for: the fulfilled
+// responses when it had requests, none otherwise (the 2026-07-28 client MAY
+// retry a result without inputRequests at once), and its requestState echoed
+// unchanged, or no state when it had none (spec MUST NOT). A round without
+// requests is progress only when its state differs from the state the request
+// carried; otherwise it counts toward the three-empty bound.
+func rounds[R any](ctx context.Context, s *ClientSession, initialState string, call func(bool, sdk.InputResponseMap, string) (*R, error), inspect func(*R) (bool, sdk.InputRequestMap, string)) (*R, error) {
 	var responses sdk.InputResponseMap
-	state, empty := "", 0
+	state, empty := initialState, 0
 	for attempt := 0; attempt < 10; attempt++ {
 		if ctx.Err() != nil {
 			return nil, operationError(ctx, ErrCancelled, "request cancelled", ctx.Err())
 		}
-		result, err := call(responses, state)
+		result, err := call(attempt > 0, responses, state)
 		if err != nil {
 			return nil, operationError(ctx, ErrToolCall, "request failed", err)
 		}
@@ -109,18 +116,18 @@ func rounds[R any](ctx context.Context, s *ClientSession, call func(sdk.InputRes
 		if !needsInput {
 			return result, nil
 		}
-		if requests == nil {
-			return nil, typed(ErrProtocol, "input-required result omitted requests", nil)
-		}
-		if len(requests) == 0 {
+		if len(requests) == 0 && (nextState == "" || nextState == state) {
 			empty++
 		}
 		if empty >= 3 || attempt == 9 {
 			return nil, typed(ErrResourceLimit, "input-required round limit exceeded", nil)
 		}
-		responses, err = s.fulfill(ctx, requests)
-		if err != nil {
-			return nil, err
+		responses = nil
+		if len(requests) > 0 {
+			responses, err = s.fulfill(ctx, requests)
+			if err != nil {
+				return nil, err
+			}
 		}
 		state = nextState
 	}
@@ -128,9 +135,9 @@ func rounds[R any](ctx context.Context, s *ClientSession, call func(sdk.InputRes
 }
 
 func (s *ClientSession) callToolRounds(ctx context.Context, params *sdk.CallToolParams) (*sdk.CallToolResult, error) {
-	return rounds(ctx, s, func(responses sdk.InputResponseMap, state string) (*sdk.CallToolResult, error) {
+	return rounds(ctx, s, params.RequestState, func(retry bool, responses sdk.InputResponseMap, state string) (*sdk.CallToolResult, error) {
 		copy := *params
-		if responses != nil {
+		if retry {
 			copy.InputResponses, copy.RequestState = responses, state
 		}
 		return s.sdk.CallTool(ctx, &copy)
@@ -140,9 +147,9 @@ func (s *ClientSession) callToolRounds(ctx context.Context, params *sdk.CallTool
 }
 
 func (s *ClientSession) readResourceRounds(ctx context.Context, params *sdk.ReadResourceParams) (*sdk.ReadResourceResult, error) {
-	return rounds(ctx, s, func(responses sdk.InputResponseMap, state string) (*sdk.ReadResourceResult, error) {
+	return rounds(ctx, s, params.RequestState, func(retry bool, responses sdk.InputResponseMap, state string) (*sdk.ReadResourceResult, error) {
 		copy := *params
-		if responses != nil {
+		if retry {
 			copy.InputResponses, copy.RequestState = responses, state
 		}
 		return s.sdk.ReadResource(ctx, &copy)
@@ -152,9 +159,9 @@ func (s *ClientSession) readResourceRounds(ctx context.Context, params *sdk.Read
 }
 
 func (s *ClientSession) getPromptRounds(ctx context.Context, params *sdk.GetPromptParams) (*sdk.GetPromptResult, error) {
-	return rounds(ctx, s, func(responses sdk.InputResponseMap, state string) (*sdk.GetPromptResult, error) {
+	return rounds(ctx, s, params.RequestState, func(retry bool, responses sdk.InputResponseMap, state string) (*sdk.GetPromptResult, error) {
 		copy := *params
-		if responses != nil {
+		if retry {
 			copy.InputResponses, copy.RequestState = responses, state
 		}
 		return s.sdk.GetPrompt(ctx, &copy)

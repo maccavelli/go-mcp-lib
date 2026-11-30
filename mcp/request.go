@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // RequestContext carries an owned, independently decoded parameter snapshot and
@@ -79,9 +81,20 @@ func (r *RequestContext[P]) ProtocolVersion() string {
 // RequireInput returns an input-required result for this invocation. The SDK
 // retains dispatch ownership; the client fulfills the requests and echoes state
 // on the next invocation. Handlers must use state to avoid repeating side effects.
+//
+// The result must carry inputRequests, a non-empty requestState, or both (the
+// 2026-07-28 MRTR server MUST). A state-only result asks a 2026-07-28 client to
+// retry at once with the state and no inputs. A session negotiated at an
+// earlier revision has no retry loop, so a state-only result there fails the
+// request with an ErrProtocol error instead of reaching the client.
+//
+// The returned requestState comes back attacker-controlled; see StateSealer.
 func (r *RequestContext[P]) RequireInput(result *mcplib.InputRequiredResult) error {
 	if r == nil || result == nil {
 		return typed(ErrProtocol, "input-required result is required", nil)
+	}
+	if !hasInputRequests(result) && !hasRequestState(result) {
+		return typed(ErrProtocol, "input-required result needs inputRequests or requestState", nil)
 	}
 	owned, err := cloneValue(result)
 	if err != nil {
@@ -89,6 +102,50 @@ func (r *RequestContext[P]) RequireInput(result *mcplib.InputRequiredResult) err
 	}
 	r.inputRequired = owned
 	return nil
+}
+
+// InputRequired builds an input-required result for RequireInput. A nil or
+// empty requests map and an empty state each mean absent; at least one must
+// be present. The result is validated against the protocol schema and shares
+// no memory with requests.
+func InputRequired(requests map[string]mcplib.InputRequest, state string) (*mcplib.InputRequiredResult, error) {
+	result := &mcplib.InputRequiredResult{ResultType: "input_required"}
+	if len(requests) > 0 {
+		result.InputRequests = mcplib.Present(mcplib.InputRequests{Additional: requests})
+	}
+	if state != "" {
+		result.RequestState = mcplib.Present(state)
+	}
+	if !hasInputRequests(result) && !hasRequestState(result) {
+		return nil, typed(ErrProtocol, "input-required result needs inputRequests or requestState", nil)
+	}
+	owned, err := cloneValue(result)
+	if err != nil {
+		return nil, typed(ErrProtocol, "input-required result rejected", err)
+	}
+	return owned, nil
+}
+
+func hasInputRequests(result *mcplib.InputRequiredResult) bool {
+	_, present := result.InputRequests.Get()
+	return present
+}
+
+func hasRequestState(result *mcplib.InputRequiredResult) bool {
+	state, _ := result.RequestState.Get()
+	return state != ""
+}
+
+// inputRequiredResult converts a handler's input-required result for the
+// session that received the request. A pre-2026-07-28 session has no client
+// retry loop and the pinned SDK's legacy middleware only fulfills input
+// requests, so a state-only result fails here, once, instead of reaching the
+// client as an empty success.
+func inputRequiredResult[SDK any](request sdk.Request, result *mcplib.InputRequiredResult) (*SDK, error) {
+	if !hasInputRequests(result) && legacySession(request) {
+		return nil, typed(ErrProtocol, "state-only input-required result needs a 2026-07-28 session", nil)
+	}
+	return sdkbridge.InputRequired[SDK](result)
 }
 
 // ToolRequest is the owned context delivered to a typed tool handler.

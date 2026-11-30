@@ -153,7 +153,7 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 			return next(ctx, method, request)
 		}
 	})
-	client.sdk.AddSendingMiddleware(withoutResponseCache)
+	client.sdk.AddSendingMiddleware(withoutResponseCache, omitAbsentToolArguments)
 	return client, nil
 }
 

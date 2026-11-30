@@ -92,7 +92,7 @@ func AddPrompt(s *Server, reg *PromptRegistration, handler PromptHandler) error 
 			return nil, typed(ErrToolCall, "prompt handler failed", err)
 		}
 		if owned.inputRequired != nil {
-			return sdkbridge.InputRequired[sdk.GetPromptResult](owned.inputRequired)
+			return inputRequiredResult[sdk.GetPromptResult](request, owned.inputRequired)
 		}
 		return sdkbridge.ToSDK[sdk.GetPromptResult](result)
 	})
@@ -223,7 +223,7 @@ func resourceHandlerBridge(handler ResourceHandler) sdk.ResourceHandler {
 			return nil, typed(ErrToolCall, "resource handler failed", err)
 		}
 		if owned.inputRequired != nil {
-			return sdkbridge.InputRequired[sdk.ReadResourceResult](owned.inputRequired)
+			return inputRequiredResult[sdk.ReadResourceResult](request, owned.inputRequired)
 		}
 		return sdkbridge.ToSDK[sdk.ReadResourceResult](result)
 	}

@@ -125,7 +125,33 @@ func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.G
 	return convertClientResult[p.GetPromptResult]("get prompt", result)
 }
 
+// absentToolArgumentsKey marks a CallToolWithParams call whose caller left
+// arguments absent.
+type absentToolArgumentsKey struct{}
+
+// omitAbsentToolArguments sends a marked tools/call without an arguments
+// member. The pinned SDK's ClientSession.CallTool replaces nil Arguments with
+// {} (go-sdk v1.8.0 client.go CallTool); the raw parameter type encodes a nil
+// json.RawMessage as absent. Unmarked calls, including an explicit {}, pass
+// through unchanged.
+func omitAbsentToolArguments(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		if marked, _ := ctx.Value(absentToolArgumentsKey{}).(bool); marked && method == "tools/call" {
+			// The SDK sends a ClientRequest[Params] holding *CallToolParams.
+			if call, ok := request.(*sdk.ClientRequest[sdk.Params]); ok {
+				if params, ok := call.Params.(*sdk.CallToolParams); ok && params != nil {
+					raw := &sdk.CallToolParamsRaw{Meta: params.Meta, Name: params.Name,
+						InputResponses: params.InputResponses, RequestState: params.RequestState}
+					request = &sdk.ClientRequest[sdk.Params]{Session: call.Session, Params: raw}
+				}
+			}
+		}
+		return next(ctx, method, request)
+	}
+}
+
 // CallToolWithParams preserves metadata, exact raw arguments and request state.
+// An absent arguments field is omitted from the wire.
 func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.CallToolRequestParams) (returned *p.CallToolResult, returnedErr error) {
 	defer func() {
 		returnedErr = s.transportFailure(returnedErr)
@@ -145,7 +171,17 @@ func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.Ca
 	if err != nil {
 		return nil, typed(ErrProtocol, "tool parameters rejected", err)
 	}
-	result, err := s.callToolRounds(ctx, &sdk.CallToolParams{Meta: params.Meta, Name: params.Name, Arguments: params.Arguments, InputResponses: params.InputResponses, RequestState: params.RequestState})
+	call := &sdk.CallToolParams{Meta: params.Meta, Name: params.Name, InputResponses: params.InputResponses, RequestState: params.RequestState}
+	// Arguments is optional. A nil json.RawMessage stored in the SDK's `any`
+	// field is a non-nil interface and would encode as "arguments":null, which
+	// omitempty does not drop. Leave the interface nil, and mark the call so
+	// omitAbsentToolArguments also removes the SDK's {} default.
+	if params.Arguments != nil {
+		call.Arguments = params.Arguments
+	} else {
+		ctx = context.WithValue(ctx, absentToolArgumentsKey{}, true)
+	}
+	result, err := s.callToolRounds(ctx, call)
 	if err != nil {
 		return nil, err
 	}

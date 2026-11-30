@@ -104,7 +104,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 			return failure, nil
 		}
 		if owned.inputRequired != nil {
-			return sdkbridge.InputRequired[sdk.CallToolResult](owned.inputRequired)
+			return inputRequiredResult[sdk.CallToolResult](request, owned.inputRequired)
 		}
 		var response *sdk.CallToolResult
 		if result == nil {

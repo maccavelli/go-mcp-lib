@@ -848,3 +848,83 @@ After the fixes, the full three-host race run is repeated.
 
 The commit goes through the owner's pre-commit gate on `main` and is pushed
 under the session authorization.
+
+### 2026-11-29 — requestState continuation and sealing helper (owner directive)
+
+The owner said: "Write a helper for requireinput and requeststate or develop
+an api extension." This resolves the follow-up above. Grounding, verified in
+source and in the 2026-07-28 MRTR specification:
+
+* The spec allows a state-only result. `inputRequests` and `requestState` are
+  both optional, and servers "MUST include at least one". A client that gets a
+  result without `inputRequests` "MAY retry the original request immediately",
+  and "MUST echo back the exact value" of `requestState`.
+* go-sdk v1.8.0 marks a result input-required only when `inputRequests` is
+  non-nil (`mrtr.go:43,57`). The library bridge (`sdkbridge/input.go`) drops
+  an absent map, so a state-only result goes out as complete.
+* The library client's `rounds` loop (`mcp/fulfillment.go`) rejects a missing
+  map with "input-required result omitted requests".
+* The spec's state integrity rules: servers "MUST treat `requestState` as an
+  attacker-controlled input", MUST protect its integrity when it influences
+  authorization, resource access or business logic, and SHOULD bind it to the
+  principal, a short expiry, and the originating request.
+
+Coordinator decisions, under the owner's results directive:
+
+* **Wire.** A state-only `RequireInput` reaches the client as input-required.
+  The client retries immediately, echoing the state exactly and sending no
+  inputs. A round that carries new state counts as progress. The existing
+  10-round cap and the 3 no-progress-round bound stay. `RequireInput` rejects
+  a result that carries neither field. Legacy-session behavior is bounded and
+  tested.
+* **Helper API.** A new `mcp.StateSealer`:
+  * AES-256-GCM over a versioned payload with an expiry;
+  * associated data binding it to the method, a digest of the request's own
+    parameters (excluding `inputResponses`, `requestState` and `_meta`), and an
+    optional caller-supplied principal;
+  * key rotation: the first key seals, all keys open;
+  * a size bound on incoming state;
+  * typed errors for tampering, expiry, mismatch and oversize.
+
+  Request-context helpers seal and open state. The godoc states the spec's
+  single-use caveat.
+
+All of it is done test first with plants, followed by a security-focused
+review, the three-host `-race` suite, `make coverage-check` and the commit.
+
+**Results.** One implementation agent (general-purpose, Opus) did the work;
+every behavior went red to green and 22 plants were caught.
+
+* **Wire.** The bridge gives the SDK an empty, non-nil map, so a state-only
+  result is marked input-required (`TestInputRequiredStateOnlyMarksInput`).
+  Tool, prompt and resource continuations round-trip with the state echoed
+  byte-exact (`TestStateOnlyContinuationLive`). No state from the server means
+  no state on the retry. Changing state completes or stops at the 10-call cap,
+  and an alternating state stops at the cap. A result with neither field is
+  rejected.
+* **Legacy sessions.** Before the change, a 2025-11-25 client got an empty
+  success with the state leaked into it. A state-only result now fails once
+  with a typed protocol error naming the required 2026-07-28 session
+  (`TestEraServerLegacyStateOnlyBounded`).
+* **API.** `NewStateSealer`, `StateSealerOptions`, `SealState`, `OpenState`,
+  `InputRequired`, and the sentinels `ErrStateInvalid`, `ErrStateMismatch`,
+  `ErrStateExpired` and `ErrStateOversized`.
+* **Security review (code-reviewer).** OK to commit, with no blockers. The
+  should-fix was non-strict base64 decoding, which let up to 16 spellings open
+  as the same state. It is fixed with strict decoding and a trailing-bit
+  tamper test. The nits are also fixed:
+  * zero-value sealer guard;
+  * TTL capped at 24h;
+  * number-spelling binding pinned by a test;
+  * rotation guidance before 2^32 seals per key;
+  * leak checks now walk the full error chain, since the earlier checks could
+    never fail.
+* **Found and fixed during the work.** `CallToolWithParams` sent an absent
+  `arguments` field as `null`, which servers reject, and go-sdk itself
+  substitutes `{}`. A narrow client sending middleware now omits the field for
+  such calls only (`TestWithParamsOmitAbsentFields`). magictools forwards
+  calls through this API.
+* **Recorded TDD lapses.** The `InputRequired` builder was written before its
+  test; a plant shows its test catches a broken builder. The existing
+  `TestInputRequiredRoundBounds` three-empty case now sends no state, because
+  changing state now counts as progress.

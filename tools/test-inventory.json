@@ -421,6 +421,10 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraServerLegacyStateOnlyBounded"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
         "test": "TestEraServerLegacyWithMiddleware"
       },
       {
@@ -670,6 +674,70 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestRequireInputValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateOnlyContinuationLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRetryWithoutStateSendsNone"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateProgressBounds"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRequireInputNeedsRequestsOrState"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerRoundTrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerTamper"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerBinding"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerExpiry"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerOversize"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerRotation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNewStateSealerRejectsInvalid"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInputRequiredBuilder"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestWithParamsOmitAbsentFields"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestStateSealerNumberSpelling"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestAlternatingStateHitsCap"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge",
+        "test": "TestInputRequiredStateOnlyMarksInput"
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
