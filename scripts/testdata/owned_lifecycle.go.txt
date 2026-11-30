@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/mcp"
+	p "github.com/maccavelli/go-mcp-lib/protocol"
+	"github.com/maccavelli/go-mcp-lib/transport"
+)
+
+type scopeKey struct{}
+type writerKey struct{}
+type socketKey struct{}
+
+type lockedWriter struct {
+	http.ResponseWriter
+	mu sync.Mutex
+}
+
+func (w *lockedWriter) Write(body []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *lockedWriter) FlushError() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *lockedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *lockedWriter) barrier(label string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := fmt.Fprintf(w.ResponseWriter, ": oracle-barrier %s\n\n", label); err != nil {
+		return err
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+type listen struct {
+	mu      sync.Mutex
+	id      p.RequestID
+	session *mcp.ServerSession
+	ready   chan struct{}
+	done    chan struct{}
+	writer  *lockedWriter
+	socket  net.Conn
+}
+
+type fixture struct {
+	mu      sync.Mutex
+	listens map[string]*listen
+	server  *mcp.Server
+}
+
+func (f *fixture) receiving(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (any, error) {
+		if method != "subscriptions/listen" {
+			return next(ctx, method, request)
+		}
+		params := request.Parameters().(*p.SubscriptionsListenRequestParams)
+		var token string
+		if err := codec.Unmarshal(params.Meta.Additional["test/oracle"], &token, codec.DefaultBounds()); err != nil {
+			return nil, err
+		}
+		state := &listen{ready: make(chan struct{}), done: make(chan struct{})}
+		state.writer, _ = ctx.Value(writerKey{}).(*lockedWriter)
+		state.socket, _ = ctx.Value(socketKey{}).(net.Conn)
+		f.mu.Lock()
+		f.listens[token] = state
+		f.mu.Unlock()
+		result, err := next(context.WithValue(ctx, scopeKey{}, state), method, request)
+		// SDK resource/filter defers have returned through the public chain.
+		close(state.done)
+		return result, err
+	}
+}
+
+func (f *fixture) acknowledged(ctx context.Context, session *mcp.ServerSession, id p.RequestID) {
+	state := ctx.Value(scopeKey{}).(*listen)
+	state.mu.Lock()
+	state.id, state.session = id, session
+	state.mu.Unlock()
+	close(state.ready)
+}
+
+func reply(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		fmt.Fprintln(os.Stderr, "control response:", err)
+	}
+}
+
+func (f *fixture) control(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if r.URL.Path == "/shutdown" {
+		if err := f.server.Shutdown(ctx); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(w, 200, map[string]bool{"shutdown": true})
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			fmt.Fprintln(os.Stderr, "shutdown response:", err)
+		}
+		return
+	}
+	if r.URL.Path == "/publish" {
+		if err := f.server.ResourceUpdated(ctx, &p.ResourceUpdatedNotificationParams{URI: r.URL.Query().Get("uri")}); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		f.mu.Lock()
+		states := make([]*listen, 0, len(f.listens))
+		for _, state := range f.listens {
+			states = append(states, state)
+		}
+		f.mu.Unlock()
+		for _, state := range states {
+			select {
+			case <-state.done:
+				continue
+			default:
+			}
+			if state.writer != nil {
+				// A fixture-only SSE comment witnesses write ordering. It is
+				// never a protocol message or an alternative emission route.
+				if err := state.writer.barrier(r.URL.Query().Get("barrier")); err != nil {
+					reply(w, 500, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+		}
+		reply(w, 200, map[string]bool{"published": true})
+		return
+	}
+	f.mu.Lock()
+	state := f.listens[r.URL.Query().Get("token")]
+	f.mu.Unlock()
+	if state == nil {
+		reply(w, 404, map[string]string{"error": "unknown fixture token"})
+		return
+	}
+	select {
+	case <-state.ready:
+	case <-ctx.Done():
+		reply(w, 408, map[string]string{"error": "readiness deadline"})
+		return
+	}
+	switch r.URL.Path {
+	case "/wait":
+		select {
+		case <-state.done:
+			body, err := codec.Marshal(state.id, codec.DefaultBounds())
+			if err != nil {
+				reply(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			reply(w, 200, map[string]any{"id": json.RawMessage(body), "cleaned": true})
+		case <-ctx.Done():
+			reply(w, 408, map[string]string{"error": "cleanup deadline"})
+		}
+	case "/end":
+		// Both observer order labels exercise our cancel-before-stop policy.
+		// The independent oracle separately qualifies completion-first traces.
+		if err := state.session.EndSubscription(ctx, &p.CancelledNotificationParams{RequestID: state.id}); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(w, 200, map[string]bool{"ended": true})
+	case "/break":
+		if state.socket == nil {
+			reply(w, 500, map[string]string{"error": "fixture socket unavailable"})
+			return
+		}
+		if err := state.socket.Close(); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(w, 200, map[string]bool{"broken": true})
+	default:
+		reply(w, 404, map[string]string{"error": "unknown fixture action"})
+	}
+}
+
+func run() (returned error) {
+	mode := flag.String("mode", "", "stdio or http")
+	flag.Parse()
+	if *mode != "stdio" && *mode != "http" {
+		return errors.New("unknown fixture mode")
+	}
+	f := &fixture{listens: make(map[string]*listen)}
+	var err error
+	f.server, err = mcp.NewServer(&mcp.ServerOptions{
+		Implementation:        &p.Implementation{Name: "owned-lifecycle-fixture", Version: "1"},
+		ResourceSubscriptions: true, SubscriptionReady: f.acknowledged,
+	})
+	if err != nil {
+		return err
+	}
+	if err := f.server.UseMiddleware(f.receiving); err != nil {
+		return err
+	}
+	for _, uri := range []string{"test://subscription-control", "test://secondary"} {
+		if err := mcp.AddResource(f.server, &mcp.ResourceRegistration{URI: uri, Name: "fixture"},
+			func(context.Context, *mcp.ResourceRequest) (*p.ReadResourceResult, error) {
+				content, err := p.ReadResourceResultFieldsContentsItemFromTextResourceContents(p.TextResourceContents{URI: uri, Text: "fixture"})
+				return &p.ReadResourceResult{Contents: []p.ReadResourceResultFieldsContentsItem{content}, CacheScope: "private", TTLMs: "0", ResultType: "complete"}, err
+			}); err != nil {
+			return err
+		}
+	}
+	handler, err := f.server.HTTPHandler(nil)
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		writer := &lockedWriter{ResponseWriter: w}
+		ctx := context.WithValue(r.Context(), writerKey{}, writer)
+		handler.ServeHTTP(writer, r.WithContext(ctx))
+	})
+	mux.HandleFunc("/", f.control)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+		ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
+			return context.WithValue(ctx, socketKey{}, connection)
+		}}
+	defer func() { returned = errors.Join(returned, server.Close()) }()
+	if err := json.NewEncoder(os.Stderr).Encode(map[string]string{"url": "http://" + listener.Addr().String()}); err != nil {
+		return err
+	}
+	if *mode == "http" {
+		return server.Serve(listener)
+	}
+	serving := make(chan error, 1)
+	go func() { serving <- server.Serve(listener) }()
+	session, err := f.server.Connect(context.Background(), transport.Stdio())
+	if err != nil {
+		return err
+	}
+	if err := session.Wait(context.Background()); err != nil {
+		return err
+	}
+	// The observer owns this fixture process. Keep its separate admin listener
+	// available to witness cleanup after the protocol connection has ended.
+	return <-serving
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

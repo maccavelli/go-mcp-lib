@@ -296,6 +296,26 @@
         "test": "TestInternalTransportOwnership"
       },
       {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestNativeOutputAbort"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestNativeInputAbort"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestNativeStreamOwnership"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStdioBlockedProcess"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestTransportCleanupCauses"
+      },
+      {
         "package": "github.com/maccavelli/go-mcp-lib/transport",
         "test": "TestOpaqueHandles"
       },
@@ -314,6 +334,18 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge",
         "test": "TestInputRequiredRootsAdapter"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSubscriptionEndParameters"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSubscriptionEndConcurrency"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSubscriptionReadyReentrant"
       }
     ],
     "generator": [

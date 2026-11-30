@@ -89,7 +89,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		if err != nil {
 			return nil, typed(ErrProtocol, "tool request rejected", err)
 		}
-		owned := &ToolRequest{Params: params, session: &ServerSession{sdk: request.Session}, protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
+		owned := &ToolRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
 		result, out, err := handler(ctx, owned, in)
 		if err != nil {
 			if ctx.Err() != nil {

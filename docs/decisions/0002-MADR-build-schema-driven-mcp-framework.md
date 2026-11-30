@@ -1255,6 +1255,631 @@ the additional WSL runner, CGO-free ordinary operation and race-only CGO.
 
 ## More Information
 
+### Accepted amendment 2026-11-28 — Public runtime contract alignment
+
+The owner selected audit B after Stage 7 pass 1, then said “proceed”. Following
+the complete audit and proposed amendment, the owner selected D1 A, D2 C and
+D3 “A and B both”, approving the amendment and resumption of Stage 7. These
+rulings close SA01–SA03. The accepted architecture, qualified R1–R5 repairs,
+pins and explicit-recovery A ruling remain in force.
+
+The later SDK prerequisite deviation below was resolved by owner option A;
+the API rulings and conditional candidate qualification are accepted.
+
+Evidence:
+[0002-REPORT-public-runtime-sdk-forwarding-audit.md](../reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md).
+The audit covers every exported runtime operation/option, including the
+unqualified Stage 7 draft. It separates pre-existing contract assumptions,
+draft defects and absent qualification. Resume with the public-SDK feasibility
+prerequisite before promising the subscription/lifecycle APIs.
+
+The decision drivers are modern-protocol conformance, accurate public API
+meaning, public SDK composition, bounded lifecycle, and a small owned API for
+the first consumer. Allowing removed RPCs, inventing successful health checks,
+discarding failures or weakening the guards cannot satisfy these drivers.
+
+#### D1 — Public API transition
+
+| Option | Proposed contract and cost |
+| :--- | :--- |
+| A — Align the existing pre-v1 API (recommended) | Remove both legacy `Ping` methods, ping-based `KeepAlive`/threshold, direct `ServerSession.Elicit`, reverse-core `ClientSession.NotifyProgress`/`ServerOptions.Progress`, and protocol-session `ID` promises. Use existing `Discover(ctx)` for an actual client-to-server request, `Wait`/`Err` for local lifecycle, `RequireInput`/Option D for input, and explicit local `ConnectionID`. Add bounded `Shutdown(ctx)` and a per-listen lifecycle handle after public-SDK feasibility is proven. Document a separately named SSE-comment heartbeat if required; it makes no peer-health claim. Moderate breaking API/test migration now, before the first consumer. |
+| B — Keep documented compatibility adapters where meaningful | Make client `Ping(ctx)` a deprecated, explicitly documented discovery request; retain deprecated `ID` as an alias for the new local connection identity, with its changed meaning documented. Remove incompatible server Ping/keepalive/direct input/reverse progress contracts as in A; add the same lifecycle APIs. Moderate implementation cost plus additional adapter and deprecation tests; consumers retain two migration names, with no legacy wire traffic. |
+| C — Introduce a new connection/request/subscription facade | Put the complete modern contract behind new owned connection, request and subscription types, migrate existing methods and remove the incompatible facade in one pre-v1 change. Same protocol guarantees, higher design/migration cost and a wider reviewed API delta; a new detailed facade amendment is required before implementation. |
+
+Chosen option: A. Good, because the existing Discover and Option D paths
+already express real modern operations and avoid redundant probe APIs. Bad,
+because callers of incompatible pre-v1 methods must migrate. No option changes
+the pinned protocol, permits removed wire traffic or claims server-side remote
+health from local state.
+
+For A/B, `ConnectionID` identifies the local owned connection scope, shared by
+all views of that scope. HTTP server request scopes remain distinct; the ID is
+not a protocol session, principal, network-socket identifier or cross-peer
+identity. `Shutdown(ctx)` honors an earlier caller deadline and the accepted
+five-second maximum; `Close` uses that maximum. Return an explicit incomplete
+shutdown outcome when handlers/resources do not cooperate, retain accounting
+of unfinished work, and preserve the original SDK connection/private hooks.
+This covers transport termination needed by Stage 7; Stage 8 quotas remain
+outside the amendment.
+
+The proposed additive listen API returns an owned subscription object exposing
+its original request identity, acknowledgment, `Wait(ctx)`, `Err` and `Close`.
+Subscribe/Unsubscribe convenience operations may remain only as adapters to
+the same ownership implementation. A successful start is distinct from server
+acknowledgment. Before finalizing signatures, prove the public SDK can expose
+these events and isolate concurrent listens; an SDK fork or replacement of its
+private-hook-bearing connection requires a separate owner decision.
+
+#### D2 — Where server progress belongs
+
+| Option | Proposed contract and cost |
+| :--- | :--- |
+| A — Request-context progress (recommended) | Add `RequestContext.NotifyProgress` using the token offered by its active request; keep `ClientOptions.Progress` for incoming updates. Remove the session-level send convenience methods. Moderate API migration; narrowest ownership model. |
+| B — Session API with mandatory active request context | Retain server session progress methods but require a context bound to that exact active request; reject background, foreign, expired or token-mismatched contexts. Moderate runtime bookkeeping; fewer existing signature changes but stricter documented prerequisites. |
+| C — Both APIs through one implementation | Provide request-context progress and session convenience adapters enforcing B's context rules. Higher API/test cost, one shared registry and identical token/completion semantics. |
+
+Chosen option: C. Good, because request-context progress makes ownership explicit
+while session convenience methods can use the same validated implementation.
+Bad, because both entry points require acceptance coverage. All options
+enforce server-to-client direction, live offered string/integer token identity,
+strictly increasing updates and no updates after terminal completion; none
+introduces a reverse core progress extension.
+
+#### D3 — Input subcapability configuration
+
+| Option | Proposed contract and cost |
+| :--- | :--- |
+| A — Small owned input policy (recommended) | Add an owned configuration for sampling tools/context and form/URL elicitation; validate every advertised feature against its callback. Nil policy derives base sampling/roots and form-only elicitation from callbacks; optional tools/context/URL require explicit opt-in. An explicit empty policy advertises no optional subfeatures/modes. Moderate implementation cost, stable callback envelopes and a small API. |
+| B — Generated owned capability DTO | Accept `protocol.ClientCapabilities` with exact callback-consistency checks and canonical snapshots. Broader expressiveness with less handwritten mapping; larger public surface and coupling to generated schema changes. Omitted configuration needs the same safe defaults as A. |
+| C — Per-feature registrations | Register each input mode/callback with an owned descriptor that derives capabilities. Most explicit and extensible; highest API/migration cost and additional registration validation. Retain an envelope adapter for existing InputHandler callbacks. |
+
+Chosen option: A+B, as requested by the owner. An owned `InputPolicy` builder
+produces `protocol.ClientCapabilities`; `ClientOptions.Capabilities` accepts
+that generated DTO directly. Both entry points normalize to the same canonical
+DTO and use one callback-consistency validator and immutable snapshot. There
+are not two independently stored capability configurations to merge or order.
+
+The builder explicitly controls base sampling, sampling tools/context, roots
+and form/URL elicitation. Tools/context require base sampling. A nil client
+capability configuration derives base sampling/roots and form-only elicitation
+from available callbacks. A supplied empty DTO, including an empty policy's
+output, explicitly advertises no capabilities. Declared features require their
+callbacks; installed but undeclared callbacks remain unused. Generated extension
+fields retain their schema meaning and do not imply a new Stage 8 implementation.
+Snapshot/Options/WithParams behavior must preserve this one authoritative value.
+
+Good, because common callers get a small policy while advanced callers can
+use the full generated contract, without duplicated dispatch or precedence
+rules. Bad, because the builder and DTO paths both need equivalence and
+consistency tests. Required behavior: no claim without a callback, no tools/toolChoice
+without declared sampling tools, no invocation of an undeclared elicitation
+mode, detached immutable configuration, and no WithParams escalation of
+authoritative capabilities. Roots omission and Option D discriminator behavior
+remain unchanged.
+
+#### Amendment state table
+
+Test names below are acceptance requirements, not claims that tests exist or
+have passed. The owner rulings below select the public shape; the remaining
+decided rows retain modern-only, codec, lifecycle and owner-recovery invariants.
+
+| Case | Status and outcome | Required acceptance test |
+| :--- | :--- | :--- |
+| SA01 — Legacy API/identity/lifecycle transition | decided — D1 A; remove incompatible pre-v1 contracts, use modern discovery/input/lifecycle, add explicit local identity and bounded shutdown | `TestSA01ModernAPIContract` |
+| SA02 — Public progress entry point | decided — D2 C; request-context and server-session entry points share one registry and require the exact active request context/token | `TestSA02ProgressOwnership` |
+| SA03 — Public input capability policy/defaults | decided — D3 A+B; policy builder and direct generated DTO share one canonical configuration/validator; nil derives safe defaults, explicit empty disables claims | `TestSA03InputCapabilities` |
+| SA04 — Modern metadata, method role, envelope, compatibility switches | decided — preserve correct Discover/standard-operation injection; reject legacy fallback, malformed envelopes, wrong-direction standalone methods and unsupported revisions before SDK parse | `TestSA04ModernBoundary` |
+| SA05 — Callback views, cancellation, close races, uncooperative handlers | decided — one local lifecycle owner/cause per scope, correct cancellation classification and bounded termination with incomplete outcome; retain original SDK object | `TestSA05SharedLifecycle` |
+| SA06 — Absent/duplicate/wrong acknowledgment, subset filters, wrong subscription ID, overlapping listens, cancel/close/interruption | decided — correlate each active listen, isolate unrelated subscriptions, expose completion/interruption, never retry side effects or replay missed events | `TestSA06SubscriptionLifecycle` |
+| SA07 — Default/declared/above-ceiling/hard-cap bytes and depth, real payloads, concurrent policies | decided — immutable budgets throughout raw and owned/generated codecs; accepted limits remain unchanged; no global mutable override | `TestSA07EndToEndBounds` |
+| SA08 — Header annotations, encoded names/params, duplicate/mismatched headers, first tool call, changed declaration/auth scope | decided — validate legal declarations and authoritative mirrored metadata end to end; no stale unauthorized declaration or blind side-effect retry | `TestSA08HTTPMetadata` |
+| SA09 — Error statuses/MIME, middleware-mutated bodies, flush/short-write failures and error display | decided — bounded validated RPC input at the final receiving boundary, correct protocol/HTTP errors, first-cause preservation and bounded sanitized public text | `TestSA09HTTPBoundaries` |
+| SA10 — SSE separators/fragmentation/multiple events, open CR stream, wrong final ID, incomplete frame | decided — per-event budgets, immediate valid event availability, exact operation completion, zero invalid bytes released and no partial-frame success | `TestSA10Framing` |
+| SA11 — TLS/private CA/wrong host/expiry/cancel, HTTP/2, subprocess stdio, native targets | decided — preserve caller trust/ownership, qualify real transports and ordinary CGO-off/race-only CGO-on execution | `TestSA11NativeTransports` |
+| SA12 — Upstream forge, consumer migration, quota/cache implementation, pin upgrades or SDK fork | out of scope — this audit/amendment does not authorize these changes | Boundary review |
+
+If public SDK subscription/lifecycle hooks or generated codec bounds cannot
+satisfy a decided row, record the concrete failure and return for an owner
+decision. Do not replace the contract with an unobservable handle or padding-only
+test. Stage 7 resumes from failed pass 1 with its draft preserved; these API
+rulings are not passing evidence. Modern production transports and the first
+consumer checkpoint remain unqualified until the amended PLAN's exit passes.
+
+### Accepted deviation 2026-11-28 — SDK subscription prerequisite
+
+Stage 7 pass 2 reproduced the source-indicated F04 defect through SDK v1.8.0's
+public IO/server API. The single-listen control passed. Two acknowledged listens
+for the same resource on one channel produced an update only for the second;
+canceling the first then removed delivery for the second. See the exact failures
+and fixture identity in the paired PLAN. This is pre-existing pinned SDK
+behavior, independent of the Stage 7 draft, not a wrapper regression or a reason
+to serialize/disable concurrent subscriptions.
+
+The current SDK has one ID per session in its notification maps
+(`mcp/server.go:1268–1284`) and one ID per URI/session in resource subscriptions
+(`mcp/server.go:1228`). Cleanup deletes the session entry rather than the
+completed listen alone (`mcp/server.go:1246–1251`). The accepted public-SDK
+composition contract does not authorize patching those internals, a maintained
+fork or a new protocol dispatcher without owner review. The next build would
+also be a third Stage 7 pass and requires an allowance.
+
+Read-only upstream research found a concrete candidate:
+[v1.9.0-pre.1 release](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.9.0-pre.1).
+Its [server implementation](https://raw.githubusercontent.com/modelcontextprotocol/go-sdk/v1.9.0-pre.1/mcp/server.go)
+stores multiple request IDs per session and removes the specific completed
+listen. Release notes describe public request-ID middleware access and other
+transport/header/cache changes relevant to the audit. This is evidence for
+evaluation, not a passing candidate run or permission to change the pin.
+
+| Option | Resolution and cost |
+| :--- | :--- |
+| A — Qualify upstream v1.9.0-pre.1 (recommended) | Approve Stage 7 passes 3–6 to evaluate the immutable upstream candidate in isolation, run the unchanged reproduction, audit SDK/API/semantic drift and affected generated mappings, and qualify the owned integration before adopting its pin. Retain protocol/compiler pins, all selected API contracts, native targets, CGO policy and failure controls. Moderate-to-high requalification cost and prerelease dependency risk; no maintained fork. Adopt only if required checks pass; an unresolved contract still returns for review. |
+| B — Prepare a minimal maintained backport | Approve a narrow SDK-source repair based on v1.8.0, with exact patch/provenance/license and distribution strategy presented before adoption. Preserves the older baseline but changes the no-fork policy and adds ongoing patch ownership plus full qualification. A source/build allowance must be recorded before executing that repair. |
+| C — Wait for a qualifying stable upstream release | Retain v1.8.0 and all failed evidence; resume qualification only when a stable release containing the required behavior is available and approved. No patch maintenance or prerelease adoption, but an unknown external delay; Stage 7 and consumer readiness remain blocked. |
+
+Chosen option: A, selected by the owner after the pass-2 review. Approve Stage 7
+passes 3–6 for isolated v1.9.0-pre.1 evaluation and conditional adoption under
+the paired PLAN. This does not authorize a fork or relaxing a failed contract.
+Good, because upstream source already addresses the
+reproduced ownership defect and exposes useful public middleware hooks. Bad,
+because a prerelease and its broader changes need deliberate requalification.
+The separate upstream [server cancellation issue](https://github.com/modelcontextprotocol/go-sdk/issues/1263)
+documents a related missing teardown API; it does not establish that this
+candidate satisfies all SA06 lifecycle requirements. Keep the full matrix.
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA13 — Pinned SDK fails concurrent-listen delivery and cancel-one independence | decided — A; qualify upstream v1.9.0-pre.1 in isolation under passes 3–6, adopt only after required checks; preserve semantics with no serialization workaround or fork | Unchanged SA06 probe plus SDK/mapping/native qualification under the selected strategy |
+
+The deviation is resolved for execution; candidate success remains unproven.
+Stage 7 and the first-consumer gate stay unqualified until their exits pass.
+Pass 7, a different dependency strategy or a new public API decision requires
+another owner ruling.
+
+### Accepted qualification correction 2026-11-28 — Cancellation observation
+
+The owner approved SA13 A and Stage 7 passes 3–6. Pass 3 acquired and verified
+the immutable upstream candidate and ran the original fixture unchanged. The
+overlapping-delivery assertion did not fail; execution then timed out at the
+fixture's cancellation helper before testing remaining-listener delivery.
+That is not a passing candidate qualification.
+
+`scripts/testdata/sdk_subscriptions_test.go.txt:161–168` sends client
+cancellation, then requires a response with the canceled request's ID. This
+extra observation was present in the pass-2 fixture; its appearance on v1.8.0
+was observed SDK behavior, not a requirement of the accepted protocol contract.
+The [pinned cancellation specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation)
+says receivers should stop work, release resources and avoid responding, and
+clients should ignore late responses for canceled requests. Candidate
+`mcp/transport.go:263–281` calls `CancelFromPeer`, and its original IO connection
+implements response dropping. Waiting for that response is therefore an
+incorrect synchronization condition, not evidence of lost cancellation.
+
+The approved PLAN explicitly required the unchanged fixture. Correcting that
+condition needs this qualification amendment; do not silently turn the timeout
+green, extend its deadline or remove the delivery/isolation checks. D1 A,
+D2 C, D3 A+B and SA13 A remain accepted; the owner's B ruling below resolves
+this qualification amendment. SA15's later library-extension ruling and the
+remaining SA17 public API review are recorded below.
+
+| Option | Resolution and cost |
+| :--- | :--- |
+| A — Correct the cancellation observation (recommended) | Within the existing passes 4–6, observe the exact listen handler's completion/cleanup through public receiving/sending middleware, then run the unchanged remaining-listener delivery assertion. Keep the original overlapping-delivery oracle, positive control and all plants. Separate graceful server completion and client cancellation/raced late-response cases so their different wire expectations are tested explicitly. Add deliberate wrong/missing cleanup identity and lost-unrelated-delivery controls. Moderate fixture work; no protocol, timeout, SDK-source or runtime-API change. |
+| B — Complete the subscription lifecycle oracle before further candidate qualification | First review and implement a complete standalone oracle for client cancellation, server termination, graceful completion, late-response races and concurrent listeners on both transports, preserving the same delivery requirements. More initial test design/work; postpones adoption until this broader oracle is qualified. |
+| C — Hold for owner review of current evidence | Preserve the failed candidate run, unchanged fixture and current source; no further build or pin change. Lowest immediate work; candidate adoption and Stage 7 remain pending. |
+
+Chosen option: B, selected by the owner after the pass-3 review. Build and
+qualify the complete independent lifecycle oracle before further candidate
+qualification. Good, because transport and lifecycle cases share a reviewed
+state model rather than relying on one SDK's incidental replies. Bad, because
+this requires more fixture/observer qualification before adoption. All options preserve both original
+delivery assertions; none treats cancellation silence as successful cleanup.
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA14 — Client cancel, exact handler cleanup, optional raced response and independent active listen | decided — B; qualify the full lifecycle oracle on stdio and HTTP/SSE first, with exact cleanup observations, correlated late responses, independent delivery, server termination, graceful closure and unexpected disconnect | Standalone lifecycle model, real controlled stdio/HTTP peers, deliberate broken-trace plants and then isolated public-SDK observations |
+
+The owner approved this amendment and execution of B. Use the existing passes
+4–6; this does not grant another allowance. The SDK pin stays v1.8.0 during
+oracle qualification. Stage 7/consumer readiness remain unqualified until their
+full exits pass.
+
+The oracle distinguishes intentional client cancellation from server termination
+and network loss. Client cancellation requires an exact handler-cleanup witness
+and isolation of other listeners, not a reply. For server-initiated termination,
+apply both the cancellation page's required notification and the graceful
+completion contract retained by this PLAN; test these separately from client
+cancel. HTTP client cancellation closes that POST's response; stdio sends the
+request-ID notification. Only correlated late replies to locally canceled
+requests are ignored. A disconnect without completion is interruption, never
+successful graceful closure or proof of remote cleanup.
+
+| SA14 subcase | Outcome | Oracle acceptance |
+| :--- | :--- | :--- |
+| L01 — Open/listen identity, acknowledgment, subset filter | decided — unique live request ID, first acknowledgment per ID, accepted filters contained in request | Positive interleaving/subset controls; missing/duplicate/foreign ack and unrequested-filter plants |
+| L02 — Concurrent notification delivery | decided — exact requested recipient/URI and subscription ID; independent listeners remain active | Both original delivery-count cases; dropped/duplicate/foreign/wrong-URI plants |
+| L03 — Client cancellation/cleanup | decided — transport-specific signal, exact target cleanup witness, no reply required, unrelated listener continues | Silence and raced-reply positives; wrong/missing cleanup and lost-unrelated-delivery plants |
+| L04 — Server termination/graceful result | decided — required server cancellation references that listen; final complete result/metadata agree and precede stream closure | Both terminal message orders where valid; missing cancellation/result and mismatched final-ID plants |
+| L05 — Completion/cancel race | decided — no new cancel after observed completion; ignore only a correlated late reply after local cancel | Both race orderings; unrelated response/error and post-completion notification plants |
+| L06 — Unexpected disconnect/recovery | decided — classify interruption, never infer cleanup or auto-replay/retry; reconnect requires fresh listen/ack | Actual pipe/socket cuts; false-graceful and reused-identity/old-event plants |
+| L07 — Observer and oracle provenance | decided — qualify real controlled byte streams and fail deliberately broken traces before SDK evidence; preserve every failure | Nonempty expected case inventory, malformed trace/frame and missing-case controls; root pin/source preservation |
+
+### Owner ruling 2026-11-28 — Go API and complete MCP generator standards
+
+The owner explicitly requires Go API standards and best practices wherever this
+library adds functionality above the official Go SDK, with close adherence to
+MCP semantics/schema, and a hardened, measured, robust generator covering the
+MCP schema completely. This reinforces the accepted generator/runtime design;
+it is a standing acceptance constraint, not a claim that remaining work passed.
+It does not authorize an unrelated rewrite. The later SA15 owner ruling adds
+one explicit library-owned protocol extension; SA17 reviews its public API.
+
+Use the Go project's [API/code review guidance](https://go.dev/wiki/CodeReviewComments),
+[Effective Go](https://go.dev/doc/effective_go),
+[documentation conventions](https://go.dev/doc/comment) and
+[compatibility guidance](https://go.dev/blog/module-compatibility) as the review
+baseline. Go practices are applied to concrete use cases, not treated as a
+single mechanical certification or an excuse for new abstractions.
+
+Public enhancements must have clear package ownership, idiomatic naming and
+initialisms, documented zero/nil/default behavior, typed inputs/results and
+errors, and an explicit compatibility/migration assessment. Pass context first
+for blocking operations; do not store caller contexts in public configuration.
+Prefer concrete implementations and small interfaces justified by consumers;
+avoid speculative interfaces, redundant facades or fluent builders. Use
+generics where they preserve type safety, not to conceal protocol differences.
+Document cancellation, concurrent use and ownership of mutable data/resources.
+Keep errors inspectable with the established Is/As/cause contracts; do not hide
+unsupported behavior, panics or failed work behind successful return values.
+
+The D3 policy builder means a small configuration value/conversion helper that
+produces the generated capabilities DTO, not a stateful builder hierarchy.
+Both progress APIs retain D2 C's one implementation and active-request rules.
+SDK composition stays on documented public extension points; a missing SDK
+primitive is an explicit design/review case, not permission to emulate a core
+wire method or invoke undocumented dispatch paths.
+
+The pinned MCP schema and normative semantics remain authoritative. Complete
+support means every definition, schema location, used assertion and standard
+method/capability is represented and qualified; serialization alone or a total
+Go symbol count is insufficient. Preserve optional/absent/null/zero distinctions,
+exact numbers, constants/enums, unions/intersections, recursive references,
+object openness and valid extension/annotation data. No silent type erasure,
+unsupported-operation stub or missing semantic branch is accepted. Unknown
+annotations permitted by the dialect remain annotations; unsupported assertion
+semantics or required vocabularies fail with source diagnostics before output.
+This does not silently upgrade the protocol revision or claim every unrelated
+JSON Schema vocabulary is implemented.
+
+The generator must retain bounded local input/ref graphs, deterministic AST
+emission, total schema/semantic/API coverage, actual v2/SDK codec validation,
+and recoverable publication with ownership checks. Hardening includes malformed,
+hostile, concurrent, canceled and interrupted inputs, not only happy-path output.
+Optimization is measurement-led: preserve the accepted numeric budgets, measure
+phase time/allocations/retained memory and cold/warm behavior, and prove any
+improvement under equivalent validated workloads. No skipped validation,
+unsafe conversion, unbounded cache/pool or relaxed gate is a speed optimization.
+
+| Case | Owner ruling | Acceptance owner |
+| :--- | :--- | :--- |
+| SA16 — New/enhanced public Go API | decided — review idiom, type/ownership/lifecycle/error/default contracts and compatibility before implementation; documented SDK extension points only | Existing public API/compiler/consumer fixtures, selected SA01–SA05 cases, lint/documentation owner and API diff review |
+| GA01 — Entire pinned MCP schema and semantic contract | decided — all definitions/locations/used assertions/methods covered; valid openness retained; unsupported required semantics reject before publication | R2 schema/vocabulary/mapping/API/candidate controls and R4 canonical validation; independent inventories and removal/bypass plants |
+| GA02 — Generator input, resource and publication failures | decided — bounded, diagnostic, deterministic and recoverable; no silent partial success or loss of handwritten data | R1 loading/reference controls and R3 publication/recovery/native controls |
+| GA03 — Generated APIs, codec hooks and selected budgets | decided — idiomatic reviewed Go surface, exact schema semantics at actual codecs and immutable operation budgets; no default-bound gap under declared larger limits | Public API snapshots/compile consumers, R4/R5 codec/runtime controls and SA07 end-to-end bounds |
+| GA04 — Generator optimization claim | decided — measure and retain correctness/coverage before and after; no unmeasured speedup claim or weaker acceptance | Existing numeric budget owners plus phase/alloc/memory benchmarks and native compiler/regeneration evidence |
+
+These rows consolidate existing acceptance owners rather than adding redundant
+scans or claiming a new gate is qualified. The PLAN records remaining review
+and generator work; earlier R1–R5 evidence is reused only where inputs/checks
+remain equivalent. No new generator optimization was implemented or benchmarked
+by the lifecycle-oracle work.
+
+### Historical proposal 2026-11-28 — SDK server termination primitive
+
+The SA14 B oracle passed all 24 required groups on native Windows/amd64,
+physical Linux/amd64, native macOS/arm64 and additional WSL, at identical source
+identity. It exercises both transports, chunked and unchunked HTTP, cleanup
+witnesses, races, fault causes, exact identities and deliberately broken peers.
+This qualifies the oracle's written cases, not the library's Stage 7 exit.
+
+The isolated v1.9.0-pre.1 assessment passes 12 of 16 SDK scenarios. Four checks
+(server-end and completion-first on each transport) fail with
+`FAIL L04.server-cancel-missing: 'one'` at
+`scripts/subscription_oracle.py:284`. Actual traces contain the acknowledgment,
+exact handler cleanup and a correlated complete result; HTTP also closes the
+stream. No cancellation notification appears. The same omission is present in
+v1.8.0. This is a reproduced SDK prerequisite failure, not a weakened fixture
+expectation or a regression introduced by framework guards.
+
+Candidate `mcp/server.go:1376–1450` implements the listen lifetime, but has no
+typed server cancellation method. The generic sending table contains the
+notification (`mcp/server.go:2165`); calling a captured middleware handler with
+constructed requests can reach that dispatch. This is not evidence of a
+documented, validated termination API. The related
+[upstream issue](https://github.com/modelcontextprotocol/go-sdk/issues/1263)
+describes this entry-point gap and routing risks. A production repair must
+validate the active listen and route to its exact stream, retaining SDK
+ownership/private hooks; do not silently ship an out-of-band handler capture.
+
+The original no-fork/pin policy and SA13's conditional adoption do not authorize
+such an SDK change. Passes 3–6 are exhausted; no pass 7 runs unasked. All earlier
+API rulings, SA13 A and SA14 B remain accepted; proposed status applies only to
+this new strategy choice.
+
+| Option | Resolution and cost |
+| :--- | :--- |
+| A — Prepare an upstream SDK repair (recommended) | Approve passes 7–10 to design, implement and qualify the smallest typed server-termination repair in an isolated SDK copy, retaining a reviewable patch/provenance artifact here. Validate active-listen IDs, precise stream routing, client/server cancel races, errors and shutdown with the unchanged oracle, then prepare adoption of an official fixed revision when available. Moderate repair/qualification work and external merge/release uncertainty; preserves upstream ownership and no maintained fork. Posting a contribution, publishing or changing another repository still requires explicit authorization. |
+| B — Adopt a maintained fork dependency | Review and qualify a narrowly patched SDK under a real transitive module path/version, with license/provenance, import/mapping changes and update ownership. Higher migration and continuing maintenance cost; explicitly changes the no-fork policy. Prepare an exact distribution/implementation amendment before source execution. |
+| C — Wait for a qualifying upstream revision | Retain both failures and the existing v1.8.0 pin until an approved upstream revision provides the needed behavior. No patch ownership, but an unknown delay; the library/first-consumer readiness gate remains pending. |
+
+Recommended outcome: A. Good, because the protocol and both transports can use
+one SDK-owned validated primitive instead of duplicating protocol dispatch.
+Bad, because preparing a working patch does not make an official fixed
+dependency available. Keep consumer readiness separate from scratch proof.
+
+An upstream-style repair candidate is a typed server method for cancellation
+of an active `subscriptions/listen`, with request ID inferred from a live listen
+context or provided explicitly and checked against that session. It must set
+the matching subscription metadata and internal routing context, propagate
+send failures, and integrate with explicit server termination/shutdown without
+sending server cancellation for ordinary client cancel or a non-listen request.
+Absent/invalid/finished/foreign IDs, valid zero/string/large-integer IDs, caller
+deadlines, wrong context, two concurrent streams and close races all require
+positive/negative tests before adoption. The final SDK API remains subject to
+the selected repair review; no library public API changes are inferred here.
+
+A library-local replace directive or its vendor directory is not a transitive
+dependency fix for downstream applications. Option B must use a genuinely
+consumable module strategy; see the
+[Go module replacement rules](https://go.dev/ref/mod#go-mod-file-replace).
+Do not require the first consumer to repair this library's dependency graph.
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA15 — Both SDK revisions omit server cancellation during teardown | decided — owner subsequently selected a go-mcp-lib extension, as recorded below; the earlier upstream/fork/wait alternatives were not selected | Unchanged L04 and full oracle applied separately to unmodified SDK controls and the real library; extension state/routing/error/native qualification and eventual consumer graph proof |
+
+At this historical proposal the next pass was paused. The owner's later
+extension ruling replaces the proposed SDK repair direction; the public API
+and exact implementation plan below still require review. Stage 7 remains
+unqualified and the first consumer waits.
+
+### Owner ruling 2026-11-28 — Implement SA15 as a go-mcp-lib extension
+
+The owner instructed: fix the missing cancellation in this library as an
+extension. Chosen option: "library-owned subscription termination". No upstream
+repair, SDK fork or dependency replacement is selected. This explicitly amends
+the earlier prohibition on library-owned core-method emission for the narrow
+`notifications/cancelled` operation required by subscription teardown. It does
+not authorize an undocumented SDK dispatch path or a parallel MCP runtime.
+
+Good, because this library can supply the missing standard behavior through its
+own validated transport boundary and downstream consumers receive the fix as
+ordinary library code. Bad, because go-mcp-lib must now own the extension's
+active-listen state, concurrency, transport-write/error semantics and upstream
+compatibility tests. This is a Go API extension implementing a standard MCP
+operation, not a custom wire method or new protocol/schema vocabulary.
+
+Read-only grounding finds serialized outbound stdio frames in
+`internal/transporthandle/stream.go:161–198` and the exact POST response writer
+in `internal/transporthandle/http_server.go:125,177–219`. These are candidate
+owned emission seams, not a completed feasibility qualification. The current
+HTTP guard needs serialization before concurrent extension writes are safe.
+Keep the original SDK connection and its private hooks; do not wrap a connection
+in a way that loses those hooks, mutate the module cache, capture an SDK sending
+handler for later invocation, forge private context keys, or write to an
+unrelated/first-available HTTP stream. Preserve origin/header/raw/schema guards.
+
+Use generated `protocol.RequestID` and `protocol.CancelledNotificationParams`
+contracts, including exact string/integer identity and standard subscription
+metadata. The extension sends and flushes the cancellation on the specific
+live carrier before ending that SDK handler's owned child context. The SDK
+continues to own resource dispatch, subscription registration/filtering and the
+final completion result. Do not manufacture a successful SDK completion or
+turn a transport cut into graceful termination. Capture wire-write failures
+through existing classified errors and lifecycle state.
+
+The root v1.8.0 pin still fails overlap and exact-ID controls, which a narrow
+termination extension does not repair. Continue SA13's isolated candidate path
+and controlled mapping/API/generator re-audit. Its condition is amended to
+require full library-plus-extension conformance before adoption, while retaining
+the unmodified candidate's four known L04 failures as separate evidence. Never
+change the standalone SDK fixture to emit the missing notification or label the
+SDK itself repaired. No root pin change occurs solely to accept this direction.
+
+#### Public API review — SA17
+
+One API style must be selected before source implementation. The signatures
+below are proposals, not existing exports; all use context-first operations,
+private SDK ownership and a single internal lifecycle implementation.
+
+| Option | Proposed public contract and cost |
+| :--- | :--- |
+| A — Session method with canonical parameters (recommended) | Add `ServerSession.EndSubscription(ctx context.Context, params *protocol.CancelledNotificationParams) error` and an optional `ServerOptions.SubscriptionReady func(context.Context, *ServerSession, protocol.RequestID)` callback after acknowledgment is successfully written. Canonical DTOs preserve optional reason/extension data; the registry verifies that the ID belongs to an active listen on this exact connection. Extends the current session API with canonical protocol types; callers retain the session/ID delivered by the owned callback. |
+| B — Opaque subscription handle | Expose a concrete `Subscription` through the owned listen request and an acknowledgment-ready callback; provide `End(ctx context.Context, reason string) error`. Identity/carrier remain private and each handle names one accepted listen. Stronger lifetime ergonomics, but adds a public type, readiness callback and callback reentrancy/ownership contracts. |
+| C — Request-scoped termination | Add `EndSubscription(ctx context.Context, reason string) error` on the concrete owned request context and the sealed request interface. It uses privately retained listen identity and supports a worker retaining the owned request. Fewer new types; the method appears on non-listen request contexts too and must reject them, making discoverability less precise. |
+
+For A, the owned readiness callback gives the consumer a session and exact ID
+after acknowledgment; its control worker creates canonical cancellation
+parameters and calls the method with its own bounded operation context. The
+callback runs without registry/transport locks, may synchronously end its own
+listen, and receives immutable identity data; nil installs no callback. Success
+from EndSubscription means cancellation was written/flushed and the handler
+was signaled to stop; it does not claim the later completion was delivered.
+Completion failures remain observable through the owned lifecycle/carrier.
+The implementation retains only internal active-handler context/cancel state
+for routing/cleanup; caller operation contexts never become public configuration
+or global state. ID metadata stays immutable across middleware snapshots.
+Consumers do not need private SDK middleware or a polling loop to learn readiness.
+
+| Case | Outcome | Required proof |
+| :--- | :--- | :--- |
+| SA17 — Public termination and readiness API | decided — owner selected A and approved the amended plan and passes 7–8: canonical-parameter session termination and an optional owned readiness callback | Consumer usage/API diff review; public external-package compile fixtures and snapshots |
+| SE01 — Accepted active listen, stdio | decided — one validated cancellation with matching request ID and subscription metadata; stop handler; retain SDK completion | Real library wire oracle, exact cleanup and terminal response |
+| SE02 — Accepted active listen, HTTP | decided — same messages on that listen's exact POST/SSE response; serialize writes and flush; no fallback carrier | Concurrent distinct response writers and filters; wrong-stream plant |
+| SE03 — Missing/nil/malformed/foreign/non-listen/legacy identity | decided — classified validation error and no emission or unrelated cancellation | Canonical codec and registry positive/negative controls; invalid zero-value DTO versus valid integer zero |
+| SE04 — Not yet acknowledged or rejected listen | decided — no pre-ack cancellation; report not-active/not-ready rather than waiting from inside dispatch | Held-ack/rejection controls and usable public readiness observation |
+| SE05 — Empty reason and extension data | decided — preserve generated optional/absent semantics and valid extension fields; derive reserved subscription metadata from owned identity, reject conflicts | Actual generated codec round trips; conflicting metadata and malformed payload plants |
+| SE06 — Client cancel/EOF/interruption | decided — distinguish causes; no new server-cancel intent for a client stop, no graceful success invented after a broken carrier | Both client cancellation forms, real cuts, preserved causes and fresh reconnect |
+| SE07 — Concurrent/repeated end and completed handle | decided — serialize terminal ownership; one emitted cancellation at most; a loser returns a classified no-longer-active outcome, never cancels another listen | End/end, client/end and completion/end races, reused ID on a fresh connection |
+| SE08 — Caller context canceled before commit | decided — return original cancellation/deadline classification without mutation or emission | Held writer/ownership and expired caller controls |
+| SE09 — Cancellation/deadline/short-write/flush failure during emission | decided — retain cause and outcome uncertainty; terminate affected carrier safely; no success or blind retry; do not cancel an independent carrier | Blocked/short/failing writer and flush plants; bounded call/process cleanup |
+| SE10 — Graceful session/server/Run shutdown | decided — quiesce ingress, end all owned active listens on live carriers, then drain/close; aggregate failures while still attempting required cleanup | Multiple listens, shutdown/end/client races, per-carrier faults, no deadlock/leaked registry/processes |
+| SE11 — Compiler/target/concurrency/resource bounds | decided — ordinary CGO off, supported race lane CGO on only; bounded active state and no retention after cleanup | Native three-target matrix, additional WSL, race and resource/budget controls through existing gate owners |
+| SE12 — Candidate adoption and transitive consumer | decided — unmodified SDK comparisons stay failing; complete real library behavior must pass, controlled pin/mapping audit and ordinary consumer dependency graph must qualify | Same unchanged L01–L07 oracle plus extension cases, generator/API checks and isolated downstream build without consumer replace directives |
+
+Owner resolution: A, with the amended PLAN and passes 7–8 approved. A third
+source revision requires another deviation review. This acceptance authorizes
+implementation, not a qualification claim. The extension still must meet every
+decided case before Stage 7 completion or a coherent phase commit.
+
+### Accepted deviation 2026-11-28 — Abort contract and built-in stdio ownership
+
+SA17 A remains accepted. Pass 7 exercised the existing owned IO seam in an
+isolated, checksum-verified candidate copy on native Windows/amd64. The
+cooperative writer control passed: cancellation plus connection close released
+the blocked write with its original closed-pipe cause. The deliberately
+non-cooperative writer remained blocked until the fixture explicitly released
+and joined it. The qualifier retained exit 1 and all failure diagnostics.
+
+The probe's original expectation was too broad: public `transport.IO` already
+requires Close to unblock pending IO (`transport/transport.go:46–47`). The bad
+writer does not meet that public contract; its failure is not evidence that
+supported custom IO is infeasible. Preserve this as a broken-contract diagnostic
+rather than claim a new SDK/runtime regression. Go's
+[io.WriteCloser](https://pkg.go.dev/io#WriteCloser) only groups Write and Close;
+the library's additional interruption contract is necessary. The
+[net.Conn contract](https://pkg.go.dev/net#Conn) explicitly provides that guarantee.
+
+There is a separate inconsistency in the pre-existing unqualified Stage 7 draft:
+`transport/transport.go:22–31` feeds `stdoutWriter` into IO, but its Close is a
+no-op and it erases any concrete file deadline capability. That adapter does
+not implement the promised close-unblocks-write mechanism. The normal stdio
+path therefore needs its own blocked-output qualification and a real native
+abort mechanism while preserving the selected stdout ownership contract.
+This wrapper was already present before pass 7; it is not the committed HEAD's
+SDK StdioTransport adapter and no new production change introduced it here.
+This is source evidence; pass 7 did not execute a blocked real stdout pipe on
+all targets or prove that a particular native adapter solves it.
+
+Do not reinterpret a caller timeout as cancellation of the underlying write,
+detach a blocked writer goroutine, close borrowed stdout without authority,
+drop stdio support, or change the negative test into a false successful runtime
+case. Correct the case classification explicitly and qualify the actual native
+adapter before claiming SE09. The new fixture's exact failed assertion remains
+at `scripts/testdata/subscription_abort_test.go.txt:92`.
+
+| Resolution | Work and cost |
+| :--- | :--- |
+| A — Preserve the API and borrowed stdout; qualify native abort adapters (recommended) | Keep SA17 A and the existing IO interruption obligation. Retain the non-conforming-writer failure as a separate diagnostic, add independently accounted contract-valid IO and actual blocked-stdio cases, and implement native cancellable stdio output without closing borrowed stdout or losing SDK hooks. Moderate-to-high platform work; assess owned descriptor/handle and deadline/abort behavior on all three native targets before adopting any mechanism. If no safe ownership-preserving adapter qualifies, stop rather than weaken SE09. |
+| B — Transfer stdio stream ownership explicitly | Amend the public Stdio contract to transfer both streams, then implement/qualify native output configured for interruptible IO and connection-owned closure. Ownership alone does not make an arbitrary OS write interruptible: native cancellation/deadline proof remains required. Moderate platform work plus a deliberate breaking ownership migration; preserve SA17 A. |
+| C — Expose explicit transport cancellation capabilities | Amend the custom IO/stdio assembly API to accept a typed context-aware output/abort capability, with qualified native adapters supplied by the library. Keep the same deadline/no-stranded-work guarantee and rejection diagnostics; arbitrary plain writers still need a genuine interruption implementation. Larger public API/consumer migration and adapter qualification; preserves SA17 A's session termination method. |
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA18 — Supported writer obligations and built-in stdio abort ownership | decided — owner selected A: preserve API/borrowed stdout, retain the broken-contract diagnostic, qualify native interruption and contract-valid IO; resume pass 8 without relaxing guarantees | Contract-valid IO, retained broken-contract diagnostic, actual blocked stdio and borrowed/owned descriptor behavior on all native targets, plus unchanged SE08–SE11 |
+
+The owner selected A and authorized resuming pass 8. The approved SA17 API and
+earlier owner rulings stay settled. No additional source revision beyond pass 8
+is inferred; completion still requires the full extension exits.
+
+### Accepted deviation 2026-11-28 — Portable closure witness and next source passes
+
+SA18 A is implemented as a native adapter draft: Unix duplicates use nonblocking
+IO and a private poll wake pipe; original nonblocking state is restored on close.
+Windows duplicates pin each synchronous IO operation to its OS thread and use
+CancelSynchronousIo for that thread, joining the operation before releasing its
+handle. Stdio acquires streams at Connect, preserves the original SDK connection,
+closes owned input and leaves application output open. The protocol exclusively
+uses these streams while connected. This describes implementation, not a full
+qualification or a bounded-driver-failure claim.
+
+Pass 8's four native tests passed on macOS/arm64, physical Linux/amd64 and WSL.
+On Windows/amd64, blocked output, borrowed-output state and real child-process
+stdio passed. `TestNativeInputAbort` failed at
+`internal/transporthandle/stdio_native_test.go:151–152`:
+`FAIL SE09.owned-input-open: GetFileType |0: The handle is invalid.`
+The assertion requires Stat on a closed file to wrap os.ErrClosed; Windows
+instead reports a native invalid-handle error. This is a new fixture defect
+from pass 8, not a justified relaxation of the owned-input-close requirement.
+The Windows qualifier still exits 1. Native Linux's separate race lane passed.
+
+Use an observable, portable closure witness. The Go
+[File.Close contract](https://pkg.go.dev/os#File.Close) says a second Close
+returns an error; pinned Windows source maps an already-closed Go file to
+os.ErrClosed. Stat only promises a PathError on failure. A strong closure test
+must distinguish proper owned-file closure from an open or merely invalid raw
+handle. Retain the underlying IO error/cause checks and deliberately plant a
+missing owned-input close before accepting a replacement witness.
+
+Pinned scoped lint also fails: seven errcheck findings in the new native tests,
+nine in the earlier Stage 7 transport draft, and an existing missing Error.Is
+comment under pinned Revive. All must be corrected with explicit error handling
+or retained observable causes, without exclusions, discarded errors or suppressions.
+A first host had the wrong linter version; the qualified local tool reproduced
+the findings, so the wrong-version run is not acceptance evidence.
+
+| Option | Resolution and cost |
+| :--- | :--- |
+| A — Portable already-closed witness (recommended) | Replace the Stat sentinel assertion with a second File.Close that must report the already-closed Go-file condition; if the file remained open, that close succeeds and the assertion fails. Add a missing-owned-close plant, fix the lint/error-handling findings, and authorize passes 9–10 to continue the accepted extension plan and qualification. Smallest portable witness; no new public API or ownership change. |
+| B — Closed-read behavioral witness | Prove the original owned file rejects Read with the closed-file condition; bound and join the deliberately broken open-reader control, then perform the same lint fixes and accepted extension work under passes 9–10. Slightly more test lifecycle code; directly checks unusable IO. |
+| C — RawConn lifecycle witness | Prove the original file's RawConn.Control rejects access after owned closure and never invokes its callback; verify a still-open control and a missing-close plant, then perform the same lint fixes and accepted extension work under passes 9–10. More syscall-boundary test machinery, with no new public API. |
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA19 — Portable owned-input closure witness and continued source work | decided — owner selected A and approved passes 9–10: use an already-closed File.Close witness, add the missing-close plant, fix error handling/lint and continue the accepted extension plan without relaxing outcomes | Native four-test matrix, missing-close and existing abort/ownership/state plants, supported native race, pinned lint/documentation checks and remaining SE01–SE12 exits |
+
+The owner selected A and authorized passes 9–10. SA17 A and SA18 A remain
+accepted. Qualification, a coherent phase commit and any SDK adoption still
+require all applicable exits; no consumer migration, push or tag is authorized.
+
+### Qualification evidence 2026-11-28 — Extension passes 9–10; shutdown remains unqualified
+
+SA19 A's portable closure/error-retention correction passed its named native
+controls on Windows, macOS and WSL Linux. Deliberately missing owned-input
+closure and dropped cleanup/body-close causes were rejected. This is evidence
+for the named prerequisites, not complete native fault/deadline qualification.
+
+Pass 10 implements SA17 A in the owned API without changing the root SDK pin.
+Its isolated candidate-backed Windows run passed all sixteen existing stdio and
+HTTP wire scenarios and three required Go groups. Deliberately bypassed active
+state, wrong cancellation IDs and omitted cancellation were rejected in scratch;
+all three new Go groups were observed failing under those controls. Scoped pinned
+golangci-lint and Revive checks passed against the unchanged root dependency.
+
+The aggregate qualifier failed both additional multi-listen shutdown cases:
+stdio reported `Remote end closed connection without response`, and HTTP
+reported `control shutdown failed with status 500`. The current observer does
+not retain those failed response bodies or the fixture's stderr in its report,
+so a production-versus-fixture root cause is not established. These are new
+pass-10 execution paths. SE10, the complete platform/fault/budget/adoption exits
+and Stage 7 remain unqualified; mcp-server-magictools is not yet cleared for
+adoption. No qualified phase commit or dependency adoption occurred.
+
+The accepted behavior and signatures above remain unchanged. The approved
+source passes are exhausted; the paired PLAN preserves the exact evidence and
+three continuation options for owner review before pass 11. This qualification
+note grants no further source allowance and does not relax any decided case.
+
+### Owner ruling 2026-11-28 — Explicit modern transport recovery
+
+The owner selected A after reviewing Stage 7's recovery ambiguity. This
+clarifies the existing modern-only policy; it does not enable legacy replay.
+
+| Case | Ruling and acceptance owner |
+| :--- | :--- |
+| Valid modern stream interrupted after acknowledgment | decided — expose the interruption through an owned lifecycle/error API; caller reconnects, opens a fresh subscription, observes its acknowledgment and refreshes state; `TestD06TransportQualification`. |
+| Interrupted tool operation with no final response | decided — report interruption with execution outcome unknown, never automatically reissue its side effect; `TestD06TransportQualification`. |
+| Corruption, invalid revision or downgrade/fallback | decided — retain the first rejection, close the original SDK connection and expose no invalid bytes or recovery requests; `TestG08PredecodeGuards` / `TestG12ModernOnly`. |
+| Cancellation or explicit close during recovery | decided — honor the caller context and explicit ownership; no background subscription retry or hidden process supervision; lifecycle tests. |
+
+The client does not automatically recover subscriptions. Reopening a modern
+subscription does not replay missed events or establish exactly-once delivery.
+The caller supplies recovery policy and state reconciliation. Preserve the
+malicious event-ID/retry fixtures as fail-stop controls even though modern
+positive recovery uses fresh POST requests. The PLAN retains the original
+wording and records this approved clarification rather than treating legacy
+GET replay as modern behavior.
+
 ### Qualification evidence 2026-11-28 — R1–R5 prerequisite repairs qualified
 
 The paired PLAN's dated R5 exit supersedes the earlier unqualified execution

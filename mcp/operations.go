@@ -50,7 +50,13 @@ func pagination[SDK any](s *ClientSession, parameters []*p.PaginatedRequestParam
 }
 
 // ListPrompts discovers one page, preserving the SDK's opaque cursor contract.
-func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.PaginatedRequestParams) (*p.ListPromptsResult, error) {
+func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.PaginatedRequestParams) (returned *p.ListPromptsResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	params, err := pagination[sdk.ListPromptsParams](s, parameters)
 	if err != nil {
 		return nil, err
@@ -63,7 +69,13 @@ func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.Pagina
 }
 
 // ListResourceTemplates discovers the configured RFC 6570 templates.
-func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ...*p.PaginatedRequestParams) (*p.ListResourceTemplatesResult, error) {
+func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ...*p.PaginatedRequestParams) (returned *p.ListResourceTemplatesResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	params, err := pagination[sdk.ListResourceTemplatesParams](s, parameters)
 	if err != nil {
 		return nil, err
@@ -76,12 +88,24 @@ func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ..
 }
 
 // GetPrompt executes a prompt and fulfills explicit input-required rounds.
-func (s *ClientSession) GetPrompt(ctx context.Context, name string, arguments map[string]string) (*p.GetPromptResult, error) {
+func (s *ClientSession) GetPrompt(ctx context.Context, name string, arguments map[string]string) (returned *p.GetPromptResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	return s.GetPromptWithParams(ctx, &p.GetPromptRequestParams{Name: name, Arguments: p.Present(p.GetPromptRequestParamsFieldsArguments{Additional: arguments})})
 }
 
 // GetPromptWithParams preserves request metadata and state in a detached request.
-func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.GetPromptRequestParams) (*p.GetPromptResult, error) {
+func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.GetPromptRequestParams) (returned *p.GetPromptResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -102,7 +126,13 @@ func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.G
 }
 
 // CallToolWithParams preserves metadata, exact raw arguments and request state.
-func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.CallToolRequestParams) (*p.CallToolResult, error) {
+func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.CallToolRequestParams) (returned *p.CallToolResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -123,7 +153,13 @@ func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.Ca
 }
 
 // ReadResourceWithParams preserves request metadata and input-required state.
-func (s *ClientSession) ReadResourceWithParams(ctx context.Context, parameters *p.ReadResourceRequestParams) (*p.ReadResourceResult, error) {
+func (s *ClientSession) ReadResourceWithParams(ctx context.Context, parameters *p.ReadResourceRequestParams) (returned *p.ReadResourceResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -144,7 +180,13 @@ func (s *ClientSession) ReadResourceWithParams(ctx context.Context, parameters *
 }
 
 // Complete requests configured prompt/resource argument completion.
-func (s *ClientSession) Complete(ctx context.Context, parameters *p.CompleteRequestParams) (*p.CompleteResult, error) {
+func (s *ClientSession) Complete(ctx context.Context, parameters *p.CompleteRequestParams) (returned *p.CompleteResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -165,7 +207,13 @@ func (s *ClientSession) Complete(ctx context.Context, parameters *p.CompleteRequ
 }
 
 // Capabilities returns a detached snapshot from SDK discovery during Connect.
-func (s *ClientSession) Capabilities() (*p.ServerCapabilities, error) {
+func (s *ClientSession) Capabilities() (returned *p.ServerCapabilities, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -173,7 +221,13 @@ func (s *ClientSession) Capabilities() (*p.ServerCapabilities, error) {
 }
 
 // Discover performs server/discover through the SDK's registered standard method.
-func (s *ClientSession) Discover(ctx context.Context) (*p.DiscoverResult, error) {
+func (s *ClientSession) Discover(ctx context.Context) (returned *p.DiscoverResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -185,7 +239,8 @@ func (s *ClientSession) Discover(ctx context.Context) (*p.DiscoverResult, error)
 }
 
 // NotifyProgress sends request-correlated progress with canonical parameters.
-func (s *ClientSession) NotifyProgress(ctx context.Context, parameters *p.ProgressNotificationParams) error {
+func (s *ClientSession) NotifyProgress(ctx context.Context, parameters *p.ProgressNotificationParams) (returnedErr error) {
+	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if err := s.ready(); err != nil {
 		return err
 	}

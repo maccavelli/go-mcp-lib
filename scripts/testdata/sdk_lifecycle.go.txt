@@ -1,0 +1,239 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type scopeKey struct{}
+type writerKey struct{}
+type socketKey struct{}
+
+type lockedWriter struct {
+	http.ResponseWriter
+	mu sync.Mutex
+}
+
+func (w *lockedWriter) Write(body []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *lockedWriter) FlushError() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *lockedWriter) Flush() { _ = w.FlushError() }
+
+func (w *lockedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *lockedWriter) barrier(label string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := fmt.Fprintf(w.ResponseWriter, ": oracle-barrier %s\n\n", label); err != nil {
+		return err
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+type listen struct {
+	mu     sync.Mutex
+	id     any
+	cancel context.CancelFunc
+	done   chan struct{}
+	writer *lockedWriter
+	socket net.Conn
+}
+
+type fixture struct {
+	mu      sync.Mutex
+	listens map[string]*listen
+	server  *sdk.Server
+}
+
+func (f *fixture) receiving(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		if method != "subscriptions/listen" {
+			return next(ctx, method, request)
+		}
+		token, _ := request.GetParams().GetMeta()["test/oracle"].(string)
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		state := &listen{cancel: cancel, done: make(chan struct{})}
+		state.writer, _ = ctx.Value(writerKey{}).(*lockedWriter)
+		state.socket, _ = ctx.Value(socketKey{}).(net.Conn)
+		f.mu.Lock()
+		f.listens[token] = state
+		f.mu.Unlock()
+		result, err := next(context.WithValue(ctx, scopeKey{}, state), method, request)
+		// SDK subscription cleanup defers have completed before next returns.
+		close(state.done)
+		return result, err
+	}
+}
+
+func (f *fixture) sending(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		if method == "notifications/subscriptions/acknowledged" {
+			if state, ok := ctx.Value(scopeKey{}).(*listen); ok {
+				state.mu.Lock()
+				state.id = request.GetParams().GetMeta()[sdk.MetaKeySubscriptionID]
+				state.mu.Unlock()
+			}
+		}
+		return next(ctx, method, request)
+	}
+}
+
+func reply(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (f *fixture) control(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if r.URL.Path == "/publish" {
+		if err := f.server.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: r.URL.Query().Get("uri")}); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		f.mu.Lock()
+		states := make([]*listen, 0, len(f.listens))
+		for _, state := range f.listens {
+			states = append(states, state)
+		}
+		f.mu.Unlock()
+		for _, state := range states {
+			select {
+			case <-state.done:
+				continue
+			default:
+			}
+			if state.writer != nil {
+				// ResourceUpdated has completed its writes. This fixture-only
+				// SSE comment is an ordering witness, never an MCP message.
+				if err := state.writer.barrier(r.URL.Query().Get("barrier")); err != nil {
+					reply(w, 500, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+		}
+		reply(w, 200, map[string]bool{"published": true})
+		return
+	}
+	f.mu.Lock()
+	state := f.listens[r.URL.Query().Get("token")]
+	f.mu.Unlock()
+	if state == nil {
+		reply(w, 404, map[string]string{"error": "unknown fixture token"})
+		return
+	}
+	switch r.URL.Path {
+	case "/wait":
+		select {
+		case <-state.done:
+			state.mu.Lock()
+			reply(w, 200, map[string]any{"id": state.id, "cleaned": true})
+			state.mu.Unlock()
+		case <-ctx.Done():
+			reply(w, 408, map[string]string{"error": "cleanup deadline"})
+		}
+	case "/end":
+		// End the actual SDK handler. Do not synthesize missing protocol
+		// notifications/results: the oracle must see what the SDK emits.
+		state.cancel()
+		reply(w, 200, map[string]bool{"ended": true})
+	case "/break":
+		if state.socket == nil {
+			reply(w, 500, map[string]string{"error": "fixture socket unavailable"})
+			return
+		}
+		if err := state.socket.Close(); err != nil {
+			reply(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		reply(w, 200, map[string]bool{"broken": true})
+	default:
+		reply(w, 404, map[string]string{"error": "unknown fixture action"})
+	}
+}
+
+func run() error {
+	mode := flag.String("mode", "", "stdio or http")
+	flag.Parse()
+	if *mode != "stdio" && *mode != "http" {
+		return fmt.Errorf("unknown fixture mode")
+	}
+	f := &fixture{listens: make(map[string]*listen)}
+	f.server = sdk.NewServer(&sdk.Implementation{Name: "lifecycle-fixture", Version: "1"}, &sdk.ServerOptions{
+		Logger:                    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Capabilities:              &sdk.ServerCapabilities{Resources: &sdk.ResourceCapabilities{Subscribe: true}},
+		SubscribeHandler:          func(context.Context, *sdk.SubscribeRequest) error { return nil },
+		UnsubscribeHandler:        func(context.Context, *sdk.UnsubscribeRequest) error { return nil },
+		SupportedProtocolVersions: []string{"2026-07-28"},
+	})
+	for _, uri := range []string{"test://subscription-control", "test://secondary"} {
+		f.server.AddResource(&sdk.Resource{URI: uri, Name: "fixture"},
+			func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: uri, Text: "fixture"}}}, nil
+			})
+	}
+	f.server.AddReceivingMiddleware(f.receiving)
+	f.server.AddSendingMiddleware(f.sending)
+	mux := http.NewServeMux()
+	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return f.server }, &sdk.StreamableHTTPOptions{
+		Stateless: true, PropagateRequestCancellation: true,
+	})
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		writer := &lockedWriter{ResponseWriter: w}
+		ctx := context.WithValue(r.Context(), writerKey{}, writer)
+		handler.ServeHTTP(writer, r.WithContext(ctx))
+	})
+	mux.HandleFunc("/", f.control)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+		ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
+			return context.WithValue(ctx, socketKey{}, connection)
+		}}
+	defer server.Close()
+	if err := json.NewEncoder(os.Stderr).Encode(map[string]string{"url": "http://" + listener.Addr().String()}); err != nil {
+		return err
+	}
+	if *mode == "http" {
+		return server.Serve(listener)
+	}
+	go func() { _ = server.Serve(listener) }()
+	session, err := f.server.Connect(context.Background(), &sdk.IOTransport{Reader: os.Stdin, Writer: os.Stdout}, nil)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	return session.Wait()
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

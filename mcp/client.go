@@ -107,7 +107,7 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 				return nil, err
 			}
 			if method == "notifications/subscriptions/acknowledged" && owned.SubscriptionsAcknowledged != nil {
-				view, err := ownedMiddlewareRequest[mcplib.SubscriptionsAcknowledgedNotificationParams](request)
+				view, err := ownedMiddlewareRequest[mcplib.SubscriptionsAcknowledgedNotificationParams](ctx, request)
 				if err != nil {
 					return nil, err
 				}
@@ -144,17 +144,20 @@ func (c *Client) Connect(ctx context.Context, t Transport) (*ClientSession, erro
 	if underlying == nil {
 		return nil, typed(ErrTransport, "valid unused transport is required", nil)
 	}
-	sess, err := c.sdk.Connect(ctx, underlying, nil)
+	failure := transporthandle.State(t)
+	sess, err := c.sdk.Connect(transporthandle.WithFailure(ctx, failure), underlying, nil)
 	if err != nil {
-		return nil, typed(ErrTransport, "connect", err)
+		return nil, transportFailure(failure, typed(ErrTransport, "connect", err))
 	}
-	return &ClientSession{sdk: sess, opts: c.opts}, nil
+	go func() { failure.Finish(sess.Wait()) }()
+	return &ClientSession{sdk: sess, opts: c.opts, failure: failure}, nil
 }
 
 // ClientSession is an owned client-side connection handle.
 type ClientSession struct {
-	sdk  *sdk.ClientSession
-	opts ClientOptions
+	sdk     *sdk.ClientSession
+	opts    ClientOptions
+	failure *transporthandle.Failure
 }
 
 // ID returns the connection's stable session identifier.
@@ -166,7 +169,8 @@ func (s *ClientSession) ID() string {
 }
 
 // Ping checks liveness with the caller's deadline.
-func (s *ClientSession) Ping(ctx context.Context) error {
+func (s *ClientSession) Ping(ctx context.Context) (returnedErr error) {
+	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -177,7 +181,8 @@ func (s *ClientSession) Ping(ctx context.Context) error {
 }
 
 // Close tears the connection down. It is safe to call more than once.
-func (s *ClientSession) Close() error {
+func (s *ClientSession) Close() (returnedErr error) {
+	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return nil
 	}
@@ -188,7 +193,13 @@ func (s *ClientSession) Close() error {
 }
 
 // ListTools discovers the server's tools with the caller's deadline.
-func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (*mcplib.ListToolsResult, error) {
+func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListToolsResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -204,7 +215,13 @@ func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.Pag
 }
 
 // ListResources discovers the server's static resources.
-func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (*mcplib.ListResourcesResult, error) {
+func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListResourcesResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -220,7 +237,13 @@ func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib
 }
 
 // ReadResource reads one resource by URI.
-func (s *ClientSession) ReadResource(ctx context.Context, uri string) (*mcplib.ReadResourceResult, error) {
+func (s *ClientSession) ReadResource(ctx context.Context, uri string) (returned *mcplib.ReadResourceResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -232,7 +255,8 @@ func (s *ClientSession) ReadResource(ctx context.Context, uri string) (*mcplib.R
 
 // Subscribe asks the server to notify this session of resource
 // updates for a URI.
-func (s *ClientSession) Subscribe(ctx context.Context, uri string) error {
+func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr error) {
+	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -259,7 +283,8 @@ func (s *ClientSession) Subscribe(ctx context.Context, uri string) error {
 }
 
 // Unsubscribe stops update notifications for a URI.
-func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) error {
+func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedErr error) {
+	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -274,7 +299,13 @@ func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) error {
 }
 
 // CallTool invokes a tool with the caller's deadline.
-func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map[string]any) (*mcplib.CallToolResult, error) {
+func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map[string]any) (returned *mcplib.CallToolResult, returnedErr error) {
+	defer func() {
+		returnedErr = s.transportFailure(returnedErr)
+		if returnedErr != nil {
+			returned = nil
+		}
+	}()
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}

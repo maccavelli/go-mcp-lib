@@ -12,6 +12,7 @@ import (
 func (s *Server) liveReceiving() sdk.Middleware {
 	return func(dispatch sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			ctx = context.WithValue(ctx, serverOwnerKey{}, s)
 			snapshot := s.chainSnapshot()
 			observe := snapshot.observe
 			snapshot.observe = nil
@@ -20,12 +21,25 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				if err != nil {
 					return nil, err
 				}
+				ctx, operation, err := s.beginOperation(ctx, method, request)
+				if err != nil {
+					return nil, err
+				}
+				defer operation.finish()
 				identity := operationIdentity(request)
 				checkedDispatch := func(ctx context.Context, method string, forwarded sdk.Request) (sdk.Result, error) {
 					if operationIdentity(forwarded) != identity {
 						return nil, typed(ErrProtocol, "middleware changed authorized operation identity", nil)
 					}
-					return dispatch(ctx, method, forwarded)
+					if ctx.Value(operationKey{}) != operation {
+						return nil, typed(ErrProtocol, "middleware changed active request context", nil)
+					}
+					// WithoutCancel retains values but must not detach the actual
+					// handler from connection/client cancellation.
+					child, cancel := context.WithCancel(ctx)
+					stop := context.AfterFunc(operation.ctx, cancel)
+					defer func() { stop(); cancel() }()
+					return dispatch(child, method, forwarded)
 				}
 				result, err := snapshot.wrap(checkedDispatch)(ctx, method, request)
 				if err != nil {
@@ -84,7 +98,7 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 	if err := mandatoryGate(ctx, method, request); err != nil {
 		return ctx, request, typed(ErrProtocol, "invalid request", err)
 	}
-	if _, err := middlewareRequest(method, request); err != nil {
+	if _, err := middlewareRequest(ctx, method, request); err != nil {
 		return ctx, request, typed(ErrProtocol, "canonical request rejected", err)
 	}
 	s.mu.Lock()

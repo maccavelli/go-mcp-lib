@@ -14,7 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func ownedMiddlewareRequest[P any](source sdk.Request) (Request, error) {
+func ownedMiddlewareRequest[P any](ctx context.Context, source sdk.Request) (Request, error) {
 	params := source.GetParams()
 	value, err := sdkbridge.FromSDK[P](&params)
 	if err != nil {
@@ -22,7 +22,7 @@ func ownedMiddlewareRequest[P any](source sdk.Request) (Request, error) {
 	}
 	result := &RequestContext[P]{Params: value}
 	if session, ok := source.GetSession().(*sdk.ServerSession); ok {
-		result.session = &ServerSession{sdk: session}
+		result.session = ownedServerSession(ctx, session)
 	}
 	if version, ok := source.(interface{ ProtocolVersion() string }); ok {
 		result.protocolVersion = version.ProtocolVersion()
@@ -38,29 +38,29 @@ func copiedRequestHeaders(source sdk.Request) http.Header {
 	return nil
 }
 
-func middlewareRequest(method string, source sdk.Request) (Request, error) {
+func middlewareRequest(ctx context.Context, method string, source sdk.Request) (Request, error) {
 	if source == nil || reflect.ValueOf(source).IsNil() {
 		return nil, typed(ErrProtocol, "nil middleware request", nil)
 	}
 	switch method {
 	case "tools/call":
-		return ownedMiddlewareRequest[p.CallToolRequestParams](source)
+		return ownedMiddlewareRequest[p.CallToolRequestParams](ctx, source)
 	case "prompts/get":
-		return ownedMiddlewareRequest[p.GetPromptRequestParams](source)
+		return ownedMiddlewareRequest[p.GetPromptRequestParams](ctx, source)
 	case "resources/read":
-		return ownedMiddlewareRequest[p.ReadResourceRequestParams](source)
+		return ownedMiddlewareRequest[p.ReadResourceRequestParams](ctx, source)
 	case "tools/list", "prompts/list", "resources/list", "resources/templates/list":
-		return ownedMiddlewareRequest[p.PaginatedRequestParams](source)
+		return ownedMiddlewareRequest[p.PaginatedRequestParams](ctx, source)
 	case "completion/complete":
-		return ownedMiddlewareRequest[p.CompleteRequestParams](source)
+		return ownedMiddlewareRequest[p.CompleteRequestParams](ctx, source)
 	case "server/discover":
-		return ownedMiddlewareRequest[p.RequestParams](source)
+		return ownedMiddlewareRequest[p.RequestParams](ctx, source)
 	case "subscriptions/listen":
-		return ownedMiddlewareRequest[p.SubscriptionsListenRequestParams](source)
+		return ownedMiddlewareRequest[p.SubscriptionsListenRequestParams](ctx, source)
 	case "notifications/cancelled":
-		return ownedMiddlewareRequest[p.CancelledNotificationParams](source)
+		return ownedMiddlewareRequest[p.CancelledNotificationParams](ctx, source)
 	case "notifications/progress":
-		view, err := ownedMiddlewareRequest[p.ProgressNotificationParams](source)
+		view, err := ownedMiddlewareRequest[p.ProgressNotificationParams](ctx, source)
 		if err != nil {
 			return nil, err
 		}
@@ -69,23 +69,23 @@ func middlewareRequest(method string, source sdk.Request) (Request, error) {
 		}
 		return view, nil
 	case "notifications/message":
-		return ownedMiddlewareRequest[p.LoggingMessageNotificationParams](source)
+		return ownedMiddlewareRequest[p.LoggingMessageNotificationParams](ctx, source)
 	case "notifications/resources/updated":
-		return ownedMiddlewareRequest[p.ResourceUpdatedNotificationParams](source)
+		return ownedMiddlewareRequest[p.ResourceUpdatedNotificationParams](ctx, source)
 	case "notifications/subscriptions/acknowledged":
-		return ownedMiddlewareRequest[p.SubscriptionsAcknowledgedNotificationParams](source)
+		return ownedMiddlewareRequest[p.SubscriptionsAcknowledgedNotificationParams](ctx, source)
 	case "notifications/tools/list_changed", "notifications/prompts/list_changed", "notifications/resources/list_changed":
-		return ownedMiddlewareRequest[p.NotificationParams](source)
+		return ownedMiddlewareRequest[p.NotificationParams](ctx, source)
 	case "elicitation/create":
-		return ownedMiddlewareRequest[p.ElicitRequestParams](source)
+		return ownedMiddlewareRequest[p.ElicitRequestParams](ctx, source)
 	case "sampling/createMessage":
-		return ownedMiddlewareRequest[p.CreateMessageRequestParams](source)
+		return ownedMiddlewareRequest[p.CreateMessageRequestParams](ctx, source)
 	case "roots/list":
-		return ownedMiddlewareRequest[p.ListRootsRequestFieldsParams](source)
+		return ownedMiddlewareRequest[p.ListRootsRequestFieldsParams](ctx, source)
 	default:
 		// The SDK's auxiliary methods and extension payloads have no canonical
 		// parameter binding in this schema. Keep them opaque and SDK-free.
-		return ownedMiddlewareRequest[p.JSONValue](source)
+		return ownedMiddlewareRequest[p.JSONValue](ctx, source)
 	}
 }
 
@@ -292,7 +292,7 @@ func restoreMiddlewareResult(method string, source any, prototype reflect.Type) 
 func receivingMiddleware(link Middleware) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, source sdk.Request) (sdk.Result, error) {
-			request, err := middlewareRequest(method, source)
+			request, err := middlewareRequest(ctx, method, source)
 			if err != nil {
 				return nil, err
 			}
@@ -336,7 +336,7 @@ func observationMiddleware(link Middleware) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		ordinary := receivingMiddleware(link)(next)
 		return func(ctx context.Context, method string, source sdk.Request) (sdk.Result, error) {
-			if _, err := middlewareRequest(method, source); err != nil {
+			if _, err := middlewareRequest(ctx, method, source); err != nil {
 				cause := mandatoryGate(ctx, method, source)
 				if cause == nil {
 					cause = err

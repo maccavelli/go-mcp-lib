@@ -104,7 +104,7 @@ func typed(kind error, msg string, cause error) *TypedError {
 
 func operationError(ctx context.Context, kind error, message string, cause error) error {
 	if ctx.Err() != nil {
-		return typed(ErrCancelled, "operation cancelled", ctx.Err())
+		return typed(ErrCancelled, "operation cancelled", errors.Join(ctx.Err(), cause))
 	}
 	return typed(kind, message, cause)
 }

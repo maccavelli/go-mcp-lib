@@ -26,6 +26,9 @@ import (
 // thereafter. Zero fields mean SDK defaults; the framework never
 // silently re-fills them.
 type ServerOptions struct {
+	// SubscriptionReady runs after a listen acknowledgment has been written.
+	// It may synchronously call EndSubscription; it must return promptly.
+	SubscriptionReady func(context.Context, *ServerSession, mcplib.RequestID)
 	// ResourceSubscriptions enables SDK-managed resource update subscriptions.
 	// Application authorization still runs on the subscriptions/listen request.
 	ResourceSubscriptions bool
@@ -94,7 +97,10 @@ type Server struct {
 	// output owns declared-output validation before emission (S6.4).
 	output *outputValidator
 
-	mu sync.Mutex
+	mu          sync.Mutex
+	lifecycleMu sync.Mutex
+	connections map[*sdk.ServerSession]*serverConnection
+	closing     bool
 }
 
 type registration struct {
@@ -130,7 +136,7 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 	}
 	if owned.Completion != nil {
 		sdkOpts.CompletionHandler = func(ctx context.Context, request *sdk.CompleteRequest) (*sdk.CompleteResult, error) {
-			view, err := ownedMiddlewareRequest[mcplib.CompleteRequestParams](request)
+			view, err := ownedMiddlewareRequest[mcplib.CompleteRequestParams](ctx, request)
 			if err != nil {
 				return nil, err
 			}
@@ -162,6 +168,7 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 		output:     newOutputValidator(),
 	}
 	s.sdk.AddReceivingMiddleware(s.liveReceiving())
+	s.sdk.AddSendingMiddleware(s.subscriptionSending())
 	return s, nil
 }
 
@@ -180,15 +187,21 @@ func (s *Server) Connect(ctx context.Context, transport Transport) (*ServerSessi
 	if ctx.Err() != nil {
 		return nil, operationError(ctx, ErrTransport, "connect cancelled", ctx.Err())
 	}
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.closing {
+		return nil, typed(ErrTransport, "server is shutting down", nil)
+	}
 	underlying := transporthandle.Claim(transport)
 	if s == nil || underlying == nil {
 		return nil, typed(ErrTransport, "valid server and transport required", nil)
 	}
-	session, err := s.sdk.Connect(ctx, underlying, nil)
+	failure := transporthandle.State(transport)
+	session, err := s.sdk.Connect(transporthandle.WithFailure(ctx, failure), underlying, nil)
 	if err != nil {
-		return nil, operationError(ctx, ErrTransport, "server connect failed", err)
+		return nil, transportFailure(failure, operationError(ctx, ErrTransport, "server connect failed", err))
 	}
-	return &ServerSession{sdk: session}, nil
+	return s.connectionForLocked(session, failure).view(), nil
 }
 
 // Run serves one connection until it closes or the caller cancels it.
@@ -199,14 +212,18 @@ func (s *Server) Run(ctx context.Context, transport Transport) error {
 	if ctx.Err() != nil {
 		return operationError(ctx, ErrTransport, "run cancelled", ctx.Err())
 	}
-	underlying := transporthandle.Claim(transport)
-	if s == nil || underlying == nil {
-		return typed(ErrTransport, "valid server and transport required", nil)
+	// Preserve request values while retaining a live carrier for graceful
+	// cancellation emission when the caller asks Run to stop.
+	session, err := s.Connect(context.WithoutCancel(ctx), transport)
+	if err != nil {
+		return err
 	}
-	if err := s.sdk.Run(ctx, underlying); err != nil {
-		return operationError(ctx, ErrTransport, "server run failed", err)
+	select {
+	case <-session.connection.done:
+		return session.Err()
+	case <-ctx.Done():
+		return operationError(ctx, ErrTransport, "server run stopped", session.Shutdown(context.Background()))
 	}
-	return nil
 }
 
 // ResourceUpdated notifies the SDK-managed subscribers without caching responses.

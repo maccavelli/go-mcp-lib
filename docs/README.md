@@ -17,10 +17,11 @@ This tree holds three kinds of document:
 | :--- | :--- | :--- | :--- |
 | 0001 | MADR | [Adopt the fleet workspace scaffold](decisions/0001-MADR-workspace-scaffold.md) | accepted |
 | 0001 | PLAN | [Implement the fleet workspace scaffold](decisions/0001-PLAN-workspace-scaffold.md) | in-progress |
-| 0002 | MADR | [Build a schema-driven MCP framework](decisions/0002-MADR-build-schema-driven-mcp-framework.md) | accepted — local-cicd-scaffolding scope recorded |
-| 0002 | PLAN | [Implement the schema-driven MCP framework](decisions/0002-PLAN-build-schema-driven-mcp-framework.md) | in-progress — R1–R5 repairs qualified; Stage 7 next, pending review and execution approval |
+| 0002 | MADR | [Build a schema-driven MCP framework](decisions/0002-MADR-build-schema-driven-mcp-framework.md) | accepted — SA17/SA18/SA19 A approved |
+| 0002 | PLAN | [Implement the schema-driven MCP framework](decisions/0002-PLAN-build-schema-driven-mcp-framework.md) | in-progress — pass 9 prerequisites qualified; pass 10 wire cases pass, shutdown fails; continuation review pending |
 | 0002 | REPORT | [Qualify MCP framework boundaries](reports/0002-REPORT-qualify-mcp-framework-boundaries.md) | complete |
 | 0002 | REPORT | [Stage 0 grounding and framework inventory](reports/0002-REPORT-stage-0-framework-inventory.md) | historical; prerequisite repairs qualified in paired PLAN |
+| 0002 | REPORT | [Public runtime SDK-forwarding audit](reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md) | complete — contract decisions and Stage 7 repairs proposed |
 | 0003 | MADR | [Name the Bash and heredocs deny hook](decisions/0003-MADR-name-bash-heredoc-hook.md) | accepted |
 | 0003 | PLAN | [Name the Bash and heredocs deny hook](decisions/0003-PLAN-name-bash-heredoc-hook.md) | implemented |
 | 0004 | REPORT | [Stage 1 execution: modules, tool pins, and honest gates](reports/0004-REPORT-stage-1-modules-tool-pins-gates.md) | historical; prerequisite repairs qualified in paired PLAN |
@@ -35,6 +36,7 @@ This tree holds three kinds of document:
 | 0013 | REPORT | [Library package layout assessment](reports/0013-REPORT-library-package-layout-assessment.md) | complete — revised functional layout accepted |
 | 0014 | MADR | [Organize MCP packages by capability and dependency ownership](decisions/0014-MADR-organize-mcp-runtime-package.md) | accepted |
 | 0014 | PLAN | [Implement functional MCP packages and scoped internals](decisions/0014-PLAN-organize-mcp-runtime-package.md) | complete — qualified migration committed as c28f603 |
+| 0015 | REPORT | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) | complete — critical path identified; no adoption work authorized |
 
 ## I want to…
 
@@ -45,10 +47,12 @@ This tree holds three kinds of document:
 | know why the repository has the files and gates it has | [0001-MADR-workspace-scaffold.md](decisions/0001-MADR-workspace-scaffold.md) |
 | review the selected CI/CD policy | [CI/CD standardization assessment](reports/0009-REPORT-cicd-standardization-assessment.md) |
 | understand the audit that required repairs before Stage 7 | [Pre-Stage 7 completion audit](reports/0011-REPORT-pre-stage-7-completion-audit.md) |
+| review the Stage 7 API decisions and forwarding gaps | [Public runtime SDK-forwarding audit](reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md) |
 | review the qualified prerequisite repairs and next stage | [R1–R5 execution record](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#execution-record) |
 | compare repair implementation options | [R1–R5 research, recommendations and required work](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#research-refinement--2026-11-25) |
 | streamline local checks without losing coverage | [Local gate duplication assessment](reports/0012-REPORT-local-gate-duplication-assessment.md) |
 | organize library source below the repository root | [Library package layout assessment](reports/0013-REPORT-library-package-layout-assessment.md) |
+| see what blocks MagicTools adopting this library | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) |
 | migrate an application's runtime import | [Runtime import migration guide](guides/runtime-import-migration.md) |
 | generate, check or recover the protocol contract | [Generation and recovery guide](guides/generate-protocol.md) |
 | review the Make targets this repository needs | [Makefile reassessment](reports/0012-REPORT-local-gate-duplication-assessment.md#makefile-reassessment--2026-11-27) |

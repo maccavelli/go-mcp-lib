@@ -1,0 +1,96 @@
+package transporthandle
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+)
+
+// abortProbeWriter satisfies io.WriteCloser in both modes. The io contract
+// imposes no requirement that Close interrupt an in-progress Write.
+type abortProbeWriter struct {
+	entered       chan struct{}
+	release       chan struct{}
+	once          sync.Once
+	interruptible bool
+}
+
+func (w *abortProbeWriter) Write([]byte) (int, error) {
+	close(w.entered)
+	<-w.release
+	return 0, io.ErrClosedPipe
+}
+
+func (w *abortProbeWriter) Close() error {
+	if w.interruptible {
+		w.unblock()
+	}
+	return nil
+}
+
+func (w *abortProbeWriter) unblock() { w.once.Do(func() { close(w.release) }) }
+
+func TestSE09IOAbortFeasibility(t *testing.T) {
+	for _, interruptible := range []bool{true, false} {
+		name := "close-unblocks-write"
+		if !interruptible {
+			name = "plain-writecloser-has-no-abort-contract"
+		}
+		t.Run(name, func(t *testing.T) {
+			writer := &abortProbeWriter{entered: make(chan struct{}), release: make(chan struct{}), interruptible: interruptible}
+			reader, source := io.Pipe()
+			defer source.Close()
+			handle, err := IO(reader, writer, Limits{})
+			if err != nil {
+				t.Fatalf("FAIL SE09.constructor: %v", err)
+			}
+			connection, err := Unwrap(handle).Connect(context.Background())
+			if err != nil {
+				t.Fatalf("FAIL SE09.connect: %v", err)
+			}
+			defer connection.Close()
+			message, err := jsonrpc.DecodeMessage([]byte(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"one","_meta":{"io.modelcontextprotocol/subscriptionId":"one"}}}`))
+			if err != nil {
+				t.Fatalf("FAIL SE09.frame: %v", err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- connection.Write(ctx, message) }()
+			// Always release and join the deliberate stalled writer, including
+			// the negative case. No goroutine survives this experiment.
+			defer func() {
+				writer.unblock()
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Error("FAIL SE09.probe-cleanup: writer did not join")
+				}
+			}()
+			select {
+			case <-writer.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("FAIL SE09.enter: cancellation frame did not reach the writer")
+			}
+			cancel()
+			if err := connection.Close(); err != nil {
+				t.Errorf("FAIL SE09.close: %v", err)
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, io.ErrClosedPipe) {
+					t.Errorf("FAIL SE09.cause: got %v, want closed pipe", err)
+				}
+				// Leave the result for the unconditional cleanup join.
+				done <- err
+			case <-time.After(250 * time.Millisecond):
+				t.Error("FAIL SE09.abort: caller canceled and Connection.Close returned, but Write remains blocked; arbitrary io.WriteCloser cannot guarantee bounded abort")
+			}
+		})
+	}
+}
