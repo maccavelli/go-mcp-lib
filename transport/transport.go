@@ -4,6 +4,7 @@ package transport
 import (
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"io"
+	"net/http"
 )
 
 // Handle is an opaque transport; construct one here rather than using its zero value.
@@ -54,4 +55,14 @@ type HTTPClientOptions = transporthandle.HTTPClientOptions
 // HTTPClient constructs a modern POST-only transport with explicit caller recovery.
 func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	return transporthandle.HTTPClient(endpoint, options)
+}
+
+// HTTPAbortBoundary wraps the application's HTTP handler outside middleware
+// that hides optional ResponseWriter methods. It preserves response-local abort
+// authority for MCP subscriptions without changing caller write deadlines.
+// Middleware must preserve the request context and its response-writer pairing.
+// The application still owns the listener, TLS, HTTP policy and server shutdown.
+// Nested boundaries share one request scope. Nil next is rejected.
+func HTTPAbortBoundary(next http.Handler) (http.Handler, error) {
+	return transporthandle.HTTPAbortBoundary(next)
 }

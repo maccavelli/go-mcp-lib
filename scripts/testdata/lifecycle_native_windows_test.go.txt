@@ -1,0 +1,66 @@
+package transporthandle
+
+import (
+	"os"
+	"testing"
+
+	"golang.org/x/sys/windows"
+)
+
+var l1ReadFile = windows.ReadFile
+var l1Cancel = cancelSynchronousIO.Call
+
+func l1NativeFault(t *testing.T) (*nativeStream, *os.File, <-chan struct{}, <-chan struct{}, func(), error, func(*testing.T, *nativeStream)) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeNativeTestFile(t, reader); closeNativeTestFile(t, writer) })
+	stream, err := newNativeStream(reader, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inject a permanent native API failure while ReadFile really blocks in the
+	// kernel. The qualifier adds this call seam only to its isolated source copy.
+	oldCancel, oldRead := l1Cancel, l1ReadFile
+	l1Cancel = func(...uintptr) (uintptr, uintptr, error) { return 0, 0, windows.ERROR_ACCESS_DENIED }
+	entered, readDone := make(chan struct{}), make(chan struct{})
+	l1ReadFile = func(handle windows.Handle, body []byte, n *uint32, overlapped *windows.Overlapped) error {
+		close(entered)
+		return windows.ReadFile(handle, body, n, overlapped)
+	}
+	t.Cleanup(func() { l1Cancel, l1ReadFile = oldCancel, oldRead })
+	go func() { _, _ = stream.Read(make([]byte, 1)); close(readDone) }()
+	release := func() {
+		if _, err := writer.Write([]byte{1}); err != nil {
+			t.Errorf("FAIL L1.native-permanent-fault-release: %v", err)
+		}
+	}
+	inspect := func(t *testing.T, stream *nativeStream) {
+		t.Helper()
+		stream.state.Lock()
+		defer stream.state.Unlock()
+		nodes := 0
+		var visit func(error)
+		visit = func(err error) {
+			if err == nil || nodes > 8 {
+				return
+			}
+			nodes++
+			switch chain := err.(type) {
+			case interface{ Unwrap() []error }:
+				for _, child := range chain.Unwrap() {
+					visit(child)
+				}
+			case interface{ Unwrap() error }:
+				visit(chain.Unwrap())
+			}
+		}
+		visit(stream.err)
+		if nodes == 0 || nodes > 8 {
+			t.Errorf("FAIL L1.native-permanent-error-retention: nodes=%d", nodes)
+		}
+	}
+	return stream, reader, entered, readDone, release, windows.ERROR_ACCESS_DENIED, inspect
+}

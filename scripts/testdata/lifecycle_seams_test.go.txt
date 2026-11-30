@@ -1,0 +1,542 @@
+package contracttest_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const l1Marker = "test/private-publication-operation"
+
+func l1Identity(value any) string { return fmt.Sprintf("%T:%v", value, value) }
+
+type l1Capture struct {
+	net.Conn
+	mu       sync.Mutex
+	input    []byte
+	output   []byte
+	receipts int
+}
+
+func (c *l1Capture) Read(body []byte) (int, error) {
+	n, err := c.Conn.Read(body)
+	c.mu.Lock()
+	c.input = append(c.input, body[:n]...)
+	c.mu.Unlock()
+	return n, err
+}
+
+func (c *l1Capture) Write(body []byte) (int, error) {
+	n, err := c.Conn.Write(body)
+	c.mu.Lock()
+	c.output = append(c.output, body[:n]...)
+	if n == len(body) && err == nil {
+		c.receipts++
+	}
+	c.mu.Unlock()
+	return n, err
+}
+
+type l1OriginalTransport struct {
+	sdk.Transport
+	connects atomic.Int32
+}
+
+func (s *l1OriginalTransport) Connect(ctx context.Context) (sdk.Connection, error) {
+	s.connects.Add(1)
+	return s.Transport.Connect(ctx) // Return the original connection, unchanged.
+}
+
+type l1Message struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params map[string]any  `json:"params"`
+	Result map[string]any  `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+type l1Read struct {
+	message l1Message
+	err     error
+}
+
+type l1Listen struct {
+	cancel   context.CancelFunc
+	acked    chan struct{}
+	returned chan struct{}
+	release  chan struct{}
+	once     sync.Once
+}
+
+type l1Log struct {
+	mu   sync.Mutex
+	body bytes.Buffer
+}
+
+func (l *l1Log) Write(body []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.body.Write(body)
+}
+
+func (l *l1Log) text() string { l.mu.Lock(); defer l.mu.Unlock(); return l.body.String() }
+
+type l1Peer struct {
+	t         *testing.T
+	ctx       context.Context
+	server    *sdk.Server
+	session   *sdk.ServerSession
+	capture   *l1Capture
+	transport *l1OriginalTransport
+	encoder   *json.Encoder
+	encodeMu  sync.Mutex
+	reads     chan l1Read
+	readerEnd chan struct{}
+	mu        sync.Mutex
+	listens   map[string]*l1Listen
+	log       *l1Log
+	held      bool
+	failure   *transporthandle.Failure
+}
+
+func newL1Peer(t *testing.T, held bool) *l1Peer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	p := &l1Peer{t: t, ctx: ctx, listens: make(map[string]*l1Listen), log: &l1Log{}, held: held,
+		reads: make(chan l1Read, 128), readerEnd: make(chan struct{})}
+	p.server = sdk.NewServer(&sdk.Implementation{Name: "public-lifecycle-seams", Version: "1"}, &sdk.ServerOptions{
+		Logger:                    slog.New(slog.NewTextHandler(p.log, nil)),
+		Capabilities:              &sdk.ServerCapabilities{Resources: &sdk.ResourceCapabilities{Subscribe: true}},
+		SubscribeHandler:          func(context.Context, *sdk.SubscribeRequest) error { return nil },
+		UnsubscribeHandler:        func(context.Context, *sdk.UnsubscribeRequest) error { return nil },
+		SupportedProtocolVersions: []string{"2026-07-28"},
+	})
+	p.server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method != "subscriptions/listen" {
+				return next(ctx, method, request)
+			}
+			id := l1Identity(request.GetID().Raw())
+			child, stop := context.WithCancel(ctx)
+			defer stop()
+			state := &l1Listen{cancel: stop, acked: make(chan struct{}), returned: make(chan struct{}), release: make(chan struct{})}
+			p.mu.Lock()
+			p.listens[id] = state
+			p.mu.Unlock()
+			result, err := next(child, method, request)
+			close(state.returned) // SDK filter cleanup has returned through next.
+			if held {
+				<-state.release
+			}
+			return result, err
+		}
+	})
+	p.server.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			result, err := next(ctx, method, request)
+			if method == "notifications/subscriptions/acknowledged" && err == nil {
+				id := l1Identity(request.GetParams().GetMeta()[sdk.MetaKeySubscriptionID])
+				p.mu.Lock()
+				state := p.listens[id]
+				p.mu.Unlock()
+				close(state.acked)
+			}
+			return result, err
+		}
+	})
+	serverSide, clientSide := net.Pipe()
+	p.capture = &l1Capture{Conn: serverSide}
+	if err := clientSide.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := transporthandle.IO(p.capture, p.capture, transporthandle.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.transport = &l1OriginalTransport{Transport: transporthandle.Unwrap(handle)}
+	p.failure = transporthandle.State(handle)
+	p.session, err = p.server.Connect(ctx, p.transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.encoder = json.NewEncoder(clientSide)
+	go func() {
+		defer close(p.readerEnd)
+		decoder := json.NewDecoder(clientSide)
+		for {
+			var message l1Message
+			err := decoder.Decode(&message)
+			if err == nil && message.Method == "ping" && len(message.ID) != 0 {
+				err = p.encode(map[string]any{"jsonrpc": "2.0", "id": message.ID,
+					"result": map[string]any{"resultType": "complete"}})
+				if err == nil {
+					continue
+				}
+			}
+			select {
+			case p.reads <- l1Read{message, err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		p.mu.Lock()
+		for _, state := range p.listens {
+			state.cancel()
+			state.once.Do(func() { close(state.release) })
+		}
+		p.mu.Unlock()
+		_ = clientSide.Close()
+		_ = p.session.Close()
+		cancel()
+		<-p.readerEnd
+	})
+	return p
+}
+
+func (p *l1Peer) send(id, method string, params map[string]any) {
+	p.t.Helper()
+	if err := p.encode(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *l1Peer) encode(message any) error {
+	p.encodeMu.Lock()
+	defer p.encodeMu.Unlock()
+	return p.encoder.Encode(message)
+}
+
+func (p *l1Peer) ping() error {
+	return p.session.Ping(p.ctx, &sdk.PingParams{Meta: map[string]any{
+		"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+	}})
+}
+
+func l1Meta() map[string]any {
+	return map[string]any{"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": map[string]any{}}
+}
+
+func (p *l1Peer) read() l1Message {
+	p.t.Helper()
+	select {
+	case read := <-p.reads:
+		if read.err != nil {
+			p.t.Fatalf("FAIL L1.public-wire-read: %v", read.err)
+		}
+		return read.message
+	case <-p.ctx.Done():
+		p.t.Fatal("FAIL L1.public-wire-deadline")
+		return l1Message{}
+	}
+}
+
+type l1BlockedWriter struct {
+	entered, released, joined chan struct{}
+	start, close              sync.Once
+	closes                    atomic.Int32
+}
+
+func (w *l1BlockedWriter) Write([]byte) (int, error) {
+	w.start.Do(func() { close(w.entered) })
+	<-w.released
+	close(w.joined)
+	return 0, io.ErrClosedPipe
+}
+
+func (w *l1BlockedWriter) Close() error {
+	w.close.Do(func() { w.closes.Add(1); close(w.released) })
+	return nil
+}
+
+func TestL1PublicSDKWriteAbort(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reader, peer := net.Pipe()
+	defer peer.Close()
+	output := &l1BlockedWriter{entered: make(chan struct{}), released: make(chan struct{}), joined: make(chan struct{})}
+	defer output.Close()
+	handle, err := transporthandle.IO(reader, output, transporthandle.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := sdk.NewServer(&sdk.Implementation{Name: "blocked-sdk-writer", Version: "1"}, &sdk.ServerOptions{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), SupportedProtocolVersions: []string{"2026-07-28"},
+	})
+	session, err := server.Connect(ctx, transporthandle.Unwrap(handle), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	abortJoined := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		transporthandle.State(handle).Fail(ctx.Err())
+		close(abortJoined)
+	})
+	defer func() {
+		if !stop() {
+			<-abortJoined
+		}
+	}()
+	if err := json.NewEncoder(peer).Encode(map[string]any{"jsonrpc": "2.0", "id": "blocked", "method": "server/discover", "params": map[string]any{"_meta": l1Meta()}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-output.entered:
+	case <-time.After(2 * time.Second):
+		t.Error("FAIL L1.sdk-write-not-entered")
+	}
+	cancel()
+	select {
+	case <-output.joined:
+	case <-time.After(250 * time.Millisecond):
+		t.Error("FAIL L1.sdk-active-write-not-joined")
+		_ = output.Close() // Release broken scratch input only after its failure.
+		<-output.joined
+	}
+	if err := session.Wait(); !errors.Is(transporthandle.State(handle).Err(), context.Canceled) || output.closes.Load() != 1 {
+		t.Errorf("FAIL L1.sdk-original-abort-outcome: %v closes=%d", err, output.closes.Load())
+	}
+}
+
+func (p *l1Peer) listen(id, uri string) *l1Listen {
+	p.t.Helper()
+	p.send(id, "subscriptions/listen", map[string]any{"_meta": l1Meta(), "notifications": map[string]any{"resourceSubscriptions": []string{uri}}})
+	message := p.read()
+	meta, _ := message.Params["_meta"].(map[string]any)
+	if message.Method != "notifications/subscriptions/acknowledged" || meta[sdk.MetaKeySubscriptionID] != id {
+		p.t.Fatalf("FAIL L1.public-ack-identity: %+v", message)
+	}
+	p.mu.Lock()
+	state := p.listens[l1Identity(id)]
+	p.mu.Unlock()
+	select {
+	case <-state.acked:
+	case <-p.ctx.Done():
+		p.t.Fatal("FAIL L1.public-ack-commit-missing")
+	}
+	return state
+}
+
+func TestL1PublicCarrierFacts(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		t.Run(fmt.Sprintf("close-before-final=%t", early), func(t *testing.T) {
+			p := newL1Peer(t, true)
+			state := p.listen("one", "test://one")
+			if err := p.failure.Emit(p.ctx, []byte(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"one","_meta":{"io.modelcontextprotocol/subscriptionId":"one"}}}`)); err != nil {
+				t.Errorf("FAIL L1.extension-original-carrier: %v", err)
+			}
+			if message := p.read(); message.Method != "notifications/cancelled" {
+				t.Errorf("FAIL L1.extension-original-wire: %+v", message)
+			}
+			state.cancel()
+			<-state.returned
+			closed := make(chan error, 1)
+			if early {
+				if err := p.ping(); err != nil {
+					t.Fatalf("FAIL L1.open-close-probe: %v", err)
+				}
+				go func() { closed <- p.session.Close() }()
+				observed := false
+				for attempts := 0; attempts < 100 && p.ctx.Err() == nil; attempts++ {
+					err := p.ping()
+					if errors.Is(err, sdk.ErrConnectionClosed) {
+						observed = true
+						break
+					}
+					if err != nil {
+						t.Errorf("FAIL L1.close-probe: %v", err)
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+				if !observed {
+					t.Error("FAIL L1.held-close-state-not-observed")
+					state.once.Do(func() { close(state.release) })
+					_ = p.session.Close() // Join a broken scratch fixture after its failure.
+				}
+			}
+			state.once.Do(func() { close(state.release) })
+			if early {
+				<-closed
+				<-p.readerEnd
+				p.capture.mu.Lock()
+				output := string(p.capture.output)
+				p.capture.mu.Unlock()
+				if strings.Contains(output, `"result"`) || !strings.Contains(p.log.text(), "connection is closing") {
+					t.Errorf("FAIL L1.premature-close-causal-control: wire=%s log=%s", output, p.log.text())
+				}
+			} else {
+				message := p.read()
+				if string(message.ID) != `"one"` || message.Result["resultType"] != "complete" {
+					t.Errorf("FAIL L1.public-sdk-final: %+v", message)
+				}
+				if err := p.session.Close(); err != nil {
+					t.Errorf("FAIL L1.public-sdk-drain: %v", err)
+				}
+			}
+			if p.transport.connects.Load() != 1 {
+				t.Error("FAIL L1.original-sdk-connection-replaced")
+			}
+			p.capture.mu.Lock()
+			defer p.capture.mu.Unlock()
+			if !bytes.Contains(p.capture.input, []byte(`"subscriptions/listen"`)) || p.capture.receipts == 0 {
+				t.Error("FAIL L1.public-carrier-facts-missing")
+			}
+		})
+	}
+}
+
+type l1Publication struct {
+	ctx    context.Context
+	mu     sync.Mutex
+	errors []error
+	calls  int
+}
+
+type l1PublicationContextKey struct{}
+
+func (*l1Publication) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("private operation marker reached encoder")
+}
+
+func (op *l1Publication) record(err error) {
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	op.calls++
+	if err != nil {
+		op.errors = append(op.errors, err)
+	}
+}
+
+func l1Publish(server *sdk.Server, ctx context.Context, caller *sdk.ResourceUpdatedNotificationParams) (error, error, int) {
+	if _, exists := caller.GetMeta()[l1Marker]; exists {
+		return errors.New("publication marker collision"), nil, 0
+	}
+	body, err := json.Marshal(caller)
+	if err != nil {
+		return err, nil, 0
+	}
+	var snapshot sdk.ResourceUpdatedNotificationParams
+	if err := json.Unmarshal(body, &snapshot); err != nil {
+		return err, nil, 0
+	}
+	op := &l1Publication{ctx: ctx}
+	meta := maps.Clone(snapshot.GetMeta())
+	if meta == nil {
+		meta = make(map[string]any)
+	}
+	meta[l1Marker] = op
+	snapshot.SetMeta(meta)
+	sdkErr := server.ResourceUpdated(ctx, &snapshot)
+	return errors.Join(op.errors...), sdkErr, op.calls
+}
+
+func TestL1PublicPublicationSeam(t *testing.T) {
+	p := newL1Peer(t, false)
+	p.listen("one", "test://one")
+	p.listen("two", "test://two")
+	p.server.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method == "notifications/resources/updated" && ctx.Value(l1PublicationContextKey{}) != "owned publication context" {
+				return nil, errors.New("publication caller context lost before normal SDK next")
+			}
+			return next(ctx, method, request)
+		}
+	})
+	p.server.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method != "notifications/resources/updated" {
+				return next(ctx, method, request)
+			}
+			meta := maps.Clone(request.GetParams().GetMeta())
+			op, ok := meta[l1Marker].(*l1Publication)
+			if !ok {
+				return nil, errors.New("publication marker lost in SDK copy")
+			}
+			delete(meta, l1Marker)
+			request.GetParams().SetMeta(meta)
+			if err := op.ctx.Err(); err != nil {
+				op.record(err)
+				return nil, err
+			}
+			result, err := next(op.ctx, method, request)
+			op.record(err)
+			return result, err
+		}
+	})
+	caller := &sdk.ResourceUpdatedNotificationParams{URI: "test://one", Meta: sdk.Meta{"test/value": map[string]any{"nested": "unchanged"}}}
+	before, err := json.Marshal(caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicationContext := context.WithValue(p.ctx, l1PublicationContextKey{}, "owned publication context")
+	expired, cancel := context.WithCancel(publicationContext)
+	cancel()
+	type outcome struct {
+		err, sdkErr error
+		calls       int
+		expired     bool
+	}
+	outcomes := make(chan outcome, 2)
+	var group sync.WaitGroup
+	for _, canceled := range []bool{false, true} {
+		group.Go(func() {
+			ctx := publicationContext
+			if canceled {
+				ctx = expired
+			}
+			err, sdkErr, calls := l1Publish(p.server, ctx, caller)
+			outcomes <- outcome{err, sdkErr, calls, canceled}
+		})
+	}
+	group.Wait()
+	close(outcomes)
+	for result := range outcomes {
+		if result.sdkErr != nil || result.calls != 1 || result.expired && !errors.Is(result.err, context.Canceled) || !result.expired && result.err != nil {
+			t.Errorf("FAIL L1.publication-context-error-attribution: %+v", result)
+		}
+	}
+	p.send("barrier", "server/discover", map[string]any{"_meta": l1Meta()})
+	deliveries := 0
+	for {
+		message := p.read()
+		if string(message.ID) == `"barrier"` {
+			break
+		}
+		deliveries++
+		meta, _ := message.Params["_meta"].(map[string]any)
+		if message.Method != "notifications/resources/updated" || meta[sdk.MetaKeySubscriptionID] != "one" || meta[l1Marker] != nil {
+			t.Errorf("FAIL L1.publication-filter-marker: %+v", message)
+		}
+	}
+	if deliveries != 1 {
+		t.Errorf("FAIL L1.publication-independent-delivery: %d", deliveries)
+	}
+	after, err := json.Marshal(caller)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Errorf("FAIL L1.publication-caller-mutated: %s %v", after, err)
+	}
+	collision := &sdk.ResourceUpdatedNotificationParams{URI: caller.URI, Meta: sdk.Meta{l1Marker: "caller-owned"}}
+	if err, _, calls := l1Publish(p.server, p.ctx, collision); err == nil || calls != 0 || collision.GetMeta()[l1Marker] != "caller-owned" {
+		t.Error("FAIL L1.publication-collision-overwritten")
+	}
+}

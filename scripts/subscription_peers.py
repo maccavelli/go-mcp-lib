@@ -15,6 +15,7 @@ from subscription_oracle import LifecycleOracle, UPDATED
 
 DEADLINE = 5.0
 LIMIT = 1024 * 1024
+STDERR_LIMIT = 64 * 1024
 URI = "test://subscription-control"
 OTHER_URI = "test://secondary"
 SCENARIOS = ("single", "overlap", "filters", "identities", "server-end", "completion-first", "interrupt", "reconnect")
@@ -90,12 +91,28 @@ class PeerProcess:
         self.stopped = False
         self.observer_error = ""
         self.injected_cuts = set()
+        self.stderr_lock = threading.Lock()
+        self.stderr_tail = bytearray()
+        self.stderr_bytes = 0
+        self.stderr_error = ""
+        self.returncode_before_cleanup = None
+        self.termination_requested = False
         startup = queue.Queue(maxsize=1)
 
-        def read_startup() -> None:
-            startup.put(self.process.stderr.readline(4097))
+        def read_stderr() -> None:
+            try:
+                first = self.process.stderr.readline(4097)
+                self._retain_stderr(first)
+                startup.put(first, timeout=DEADLINE)
+                while True:
+                    body = self.process.stderr.read(4096)
+                    if not body:
+                        return
+                    self._retain_stderr(body)
+            except (OSError, ValueError, queue.Full) as error:
+                self.stderr_error = type(error).__name__ + ": " + str(error)
 
-        worker = threading.Thread(target=read_startup, name="oracle-startup", daemon=True)
+        worker = threading.Thread(target=read_stderr, name="oracle-stderr", daemon=True)
         self.workers.append(worker)
         worker.start()
         try:
@@ -118,8 +135,35 @@ class PeerProcess:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_):
-        self.close()
+    def __exit__(self, _kind, error, _traceback):
+        cleanup = None
+        try:
+            self.close()
+        except (OSError, ObservationError) as cause:
+            cleanup = cause
+        if isinstance(error, (ObservationError, OSError, http.client.HTTPException)):
+            detail = str(error) + "; fixture=" + json.dumps(self.diagnostics(), sort_keys=True)
+            if cleanup is not None:
+                detail += "; cleanup=" + str(cleanup)
+            raise ObservationError(detail) from error
+        if cleanup is not None:
+            raise cleanup
+
+    def _retain_stderr(self, body: bytes) -> None:
+        with self.stderr_lock:
+            self.stderr_bytes += len(body)
+            self.stderr_tail.extend(body)
+            del self.stderr_tail[:-STDERR_LIMIT]
+
+    def diagnostics(self) -> dict:
+        with self.stderr_lock:
+            return {"returncode": self.process.poll(),
+                    "returncode_before_cleanup": self.returncode_before_cleanup,
+                    "termination_requested": self.termination_requested,
+                    "stderr": self.stderr_tail.decode("utf-8", errors="replace"),
+                    "stderr_bytes": self.stderr_bytes,
+                    "stderr_truncated": self.stderr_bytes > STDERR_LIMIT,
+                    "stderr_error": self.stderr_error}
 
     def _put(self, kind: str, value: object, stream: str) -> None:
         try:
@@ -217,14 +261,14 @@ class PeerProcess:
         self.until(oracle, lambda kind, value, _: kind == "message" and value.get("method") == ACK
                    and identity(value["params"]["_meta"][SUBSCRIPTION_ID]) == identity(request_id))
 
-    def event(self, deadline: float) -> tuple:
+    def event(self, deadline: float, *, raise_errors: bool = True) -> tuple:
         if self.observer_error:
             raise ObservationError(self.observer_error)
         try:
             value = self.events.get(timeout=max(0.001, deadline - time.monotonic()))
         except queue.Empty as error:
             raise ObservationError("bounded observation deadline expired") from error
-        if value[0] == "error":
+        if value[0] == "error" and raise_errors:
             raise ObservationError(str(value[1]))
         return value
 
@@ -251,7 +295,9 @@ class PeerProcess:
             response = connection.getresponse()
             body = response.read(LIMIT + 1)
             if response.status != 200 or len(body) > LIMIT:
-                raise ObservationError(f"control {action} failed with status {response.status}")
+                detail = {"status": response.status, "body": body[:LIMIT].decode("utf-8", errors="replace"),
+                          "oversized": len(body) > LIMIT}
+                raise ObservationError(f"control {action} failed: " + json.dumps(detail, sort_keys=True))
             value = json.loads(body)
             if not isinstance(value, dict):
                 raise ObservationError("control record must be an object")
@@ -355,7 +401,9 @@ class PeerProcess:
         self.stopped = True
         for token in self.streams:
             self.close_stream(token)
+        self.returncode_before_cleanup = self.process.poll()
         if self.process.poll() is None:
+            self.termination_requested = True
             self.process.terminate()
         try:
             self.process.wait(timeout=DEADLINE)
@@ -369,6 +417,59 @@ class PeerProcess:
             pipe.close()
         if alive:
             raise ObservationError("fixture observer thread survived cleanup")
+        if self.stderr_error:
+            raise ObservationError("fixture stderr reader failed: " + self.stderr_error)
+
+    def collect_terminal(self, oracle) -> list[str]:
+        """Retain terminal events even after a control fails; never infer success."""
+        errors = []
+        deadline = time.monotonic() + DEADLINE
+        while time.monotonic() < deadline:
+            states = oracle.listens.values()
+            terminal = all(state.closed or state.completed for state in states)
+            if terminal and (self.mode == "stdio" or all(state.closed for state in oracle.listens.values())):
+                return errors
+            try:
+                kind, value, stream = self.event(deadline, raise_errors=False)
+            except ObservationError as error:
+                errors.append(str(error))
+                return errors
+            if kind == "error":
+                errors.append("stream " + stream + ": " + str(value))
+                oracle.closed(stream, cause=str(value))
+                continue
+            if kind == "message":
+                oracle.observe(value, stream)
+            elif kind == "closed":
+                oracle.closed(stream, cause=value)
+        errors.append("terminal observation deadline expired")
+        return errors
+
+
+def exercise_shutdown(command: list[str], mode: str, trace: list) -> list[str]:
+    """Observe shutdown, cleanup and wire outcomes independently of control status."""
+    oracle = LifecycleOracle(mode)
+    oracle.trace = trace
+    errors = []
+    with PeerProcess(command, mode) as peer:
+        peer.open(oracle, "one", {"resourceSubscriptions": [URI]}, "one")
+        peer.open(oracle, "two", {"resourceSubscriptions": [OTHER_URI]}, "two")
+        oracle.server_end("one")
+        oracle.server_end("two")
+        try:
+            peer.control("shutdown")
+        except (ObservationError, OSError, http.client.HTTPException) as error:
+            errors.append("shutdown control: " + str(error))
+        for token in ("one", "two"):
+            try:
+                peer.witness_cleanup(oracle, token, token)
+            except (ObservationError, OSError, http.client.HTTPException) as error:
+                errors.append("cleanup " + token + ": " + str(error))
+        errors += peer.collect_terminal(oracle)
+    errors += oracle.finish({"one": "graceful", "two": "graceful"})
+    if errors:
+        errors.append("fixture=" + json.dumps(peer.diagnostics(), sort_keys=True))
+    return errors
 
 
 def exercise_peer(command: list[str], mode: str, scenario: str, *, trace: list | None = None) -> list[str]:

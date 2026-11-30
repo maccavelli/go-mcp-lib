@@ -1,0 +1,157 @@
+package transporthandle
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// l1NativeAttempt is an isolated ownership prototype, not a replacement for
+// the library's unfinished lifecycle owner. A deadline ends an observation;
+// the one cleanup worker and its resources remain explicitly owned until join.
+type l1NativeAttempt struct {
+	once sync.Once
+	done chan struct{}
+	run  func() error
+	err  error
+}
+
+func (a *l1NativeAttempt) wait(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.once.Do(func() {
+		go func() {
+			defer close(a.done)
+			a.err = a.run()
+		}()
+	})
+	select {
+	case <-a.done:
+		return a.err
+	case <-ctx.Done():
+		return errors.Join(errors.New("native cleanup incomplete; owner retained"), ctx.Err())
+	}
+}
+
+func TestL1NativeFaultOwnership(t *testing.T) {
+	stream, original, entered, readDone, release, fault, inspect := l1NativeFault(t)
+	var starts atomic.Int32
+	closed := make(chan struct{})
+	attempt := &l1NativeAttempt{done: make(chan struct{}), run: func() error {
+		starts.Add(1)
+		defer close(closed)
+		return stream.Close()
+	}}
+	<-entered
+	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Millisecond)
+	started := time.Now()
+	err := attempt.wait(ctx)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 250*time.Millisecond {
+		t.Errorf("FAIL L1.native-bounded-incomplete: %v", err)
+	}
+	select {
+	case <-closed:
+		t.Error("FAIL L1.native-fault-did-not-hold-cleanup")
+	default:
+	}
+	select {
+	case <-attempt.done:
+		t.Error("FAIL L1.native-false-completion")
+	default:
+	}
+	if _, err := original.Stat(); err != nil {
+		t.Errorf("FAIL L1.native-borrowed-output-lost: %v", err)
+	}
+	inspect(t, stream)
+	expired, expire := context.WithCancel(t.Context())
+	expire()
+	for range 16 {
+		if err := attempt.wait(expired); !errors.Is(err, context.Canceled) {
+			t.Errorf("FAIL L1.native-expired-observer: %v", err)
+		}
+	}
+	if starts.Load() != 1 {
+		t.Errorf("FAIL L1.native-restarted-cleanup: %d", starts.Load())
+	}
+	// This releases the controlled fault only after the pending/error assertions.
+	// A permanent OS failure cannot be called a joined success by the prototype.
+	release()
+	select {
+	case <-readDone:
+	case <-time.After(2 * time.Second):
+		t.Error("FAIL L1.native-read-not-joined")
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Error("FAIL L1.native-close-not-joined")
+	}
+	select {
+	case <-attempt.done:
+	case <-time.After(2 * time.Second):
+		t.Error("FAIL L1.native-owner-not-joined")
+	}
+	if err := attempt.wait(t.Context()); !errors.Is(err, fault) {
+		t.Errorf("FAIL L1.native-cleanup-cause-lost: %v", err)
+	}
+}
+
+func TestL1NativeStreamKinds(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "regular-stream-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeNativeTestFile(t, file)
+	stream, err := newNativeStream(file, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := stream.Write([]byte("regular")); err != nil || n != len("regular") {
+		t.Errorf("FAIL L1.native-regular-write: %d %v", n, err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("FAIL L1.native-regular-close: %v", err)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	stream, err = newNativeStream(file, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := make([]byte, len("regular"))
+	if n, err := stream.Read(body); err != nil || n != len(body) || string(body) != "regular" {
+		t.Errorf("FAIL L1.native-regular-read: %q %d %v", body, n, err)
+	}
+	if _, err := stream.Read(body); !errors.Is(err, io.EOF) {
+		t.Errorf("FAIL L1.native-regular-eof: %v", err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("FAIL L1.native-regular-input-close: %v", err)
+	}
+	device, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeNativeTestFile(t, device)
+	stream, err = newNativeStream(device, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := stream.Write([]byte("device")); err != nil || n != len("device") {
+		t.Errorf("FAIL L1.native-device-write: %d %v", n, err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("FAIL L1.native-device-close: %v", err)
+	}
+	if _, err := device.Write([]byte("borrowed")); err != nil {
+		t.Errorf("FAIL L1.native-device-ownership: %v", err)
+	}
+}

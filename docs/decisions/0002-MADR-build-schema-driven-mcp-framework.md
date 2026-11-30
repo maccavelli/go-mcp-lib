@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-28
+date: 2026-11-29
 ---
 
 # Build a schema-driven MCP framework around the upstream Go SDK
@@ -1860,6 +1860,269 @@ source passes are exhausted; the paired PLAN preserves the exact evidence and
 three continuation options for owner review before pass 11. This qualification
 note grants no further source allowance and does not relax any decided case.
 
+### Accepted amendment 2026-11-29 — Lifecycle ownership after the full audit
+
+The owner selected pass-10 continuation C: complete the lifecycle ownership
+audit and present the necessary restructuring and source allowance before
+implementation. That audit is complete in
+[0002-REPORT-subscription-lifecycle-ownership-audit.md](../reports/0002-REPORT-subscription-lifecycle-ownership-audit.md).
+Earlier accepted choices remain historical owner rulings. After reviewing the
+audit, the owner selected SA20 A and approved L1–L4 and up to eight additional
+source/build passes beginning at 11, at most two revisions per subphase. The
+case refinements below are accepted; feasibility failures still stop execution.
+
+The audit establishes a source-level ordering race: the owned shutdown worker
+can call SDK Close after stop signaling but before the final response. In the
+candidate SDK, Close sets connClosing and the final response writer checks that
+state. It also finds readiness/retirement transitions outside the operation
+gate, failure notification before cleanup completion, lost outcome uncertainty,
+HTTP deadline/lifetime problems, unqualified native abort faults, and a resource
+broadcast API that discards the supplied context and delivery errors. This is
+broader than a single shutdown assertion. The exact dynamic cause of the two
+pass-10 shutdown failures still needs retained control/stderr/wire evidence.
+
+#### SA20 — Choose the lifecycle repair structure
+
+| Owner review item | Status and authority |
+| :--- | :--- |
+| Pass-10 continuation scope | decided — owner selected C on 2026-11-29: full lifecycle audit and documentation, no further implementation |
+| SA20 repair strategy and L1–L4 source allowance | decided — owner selected A and approved the paired L1–L4 plan and source allowance on 2026-11-29 |
+
+| Option | Structure, consequence and cost |
+| :--- | :--- |
+| A — Explicit lifecycle states with short locks and operation gates (recommended) | One private connection/operation owner records admission, acknowledgment commit, terminal reservation, handler return, wire outcome, SDK drain and joined cleanup separately. Context-aware operation/carrier gates order writes; typed carrier observations supply completion facts without replacing SDK connections. Moderate-to-high coordinated repair and test work; reuses the existing architecture with explicit invariants and fewer distributed boolean implications. |
+| B — Per-connection actor | A bounded event/command queue owns those same states; separate tracked IO workers perform writes/aborts and report results so the actor never waits for IO or callbacks. Highest queue, backpressure, reentrancy and worker-lifetime machinery; preserves the same API and SDK ownership, with a single event-order authority. |
+| C — Repair the current distributed fields with explicit completion barriers | Retain the existing operation/Failure structures and add every missing readiness, wire-completion, abort and cleanup barrier, with documented cross-object predicates. Lowest initial structural churn but higher ongoing proof/maintenance cost; all audit findings and identical gates still have to pass. This is not permission to patch only the two failing shutdown cases. |
+
+Chosen option: "A — Explicit lifecycle states with short locks and operation gates". Good, because the state transitions become reviewable while
+remaining idiomatic Go using private concrete types, short mutex sections,
+channels for observable completion and contexts for cancellation. Bad, because
+the runtime and carrier guards must change together and require deterministic
+interleaving tests. B is viable but introduces an additional queued subsystem;
+C is viable only with the same complete proof across more distributed state.
+No option permits a fork, private SDK-key access, captured handler invocation,
+lost errors, skipped cases or weaker native ownership.
+
+#### Accepted lifecycle rules
+
+* Keep the selected SubscriptionReady and EndSubscription signatures. End
+  success remains written/flushed cancellation plus stop signaling. A handler
+  return is never a final-response or cleanup receipt.
+* Observe wire admission and the actual final response write/flush, including
+  rejected and short-circuited calls. Bind admitted work to its SDK request
+  context when available. Keep internal generation identity until retirement;
+  a captured operation must not emit for a later reuse of its wire ID.
+* Session-plus-ID End selects the current active invocation on that connection.
+  An old saved ID has no public generation token; document that limitation.
+  Reuse of completed JSON-RPC IDs remains supported. No lifetime tombstone set,
+  ID-reuse ban or silent serialization of independent listens is introduced.
+* Serialize acknowledgment commit/readiness and terminal reservation with
+  update admission. Invoke readiness outside all ownership locks. A pre-ack End
+  returns not-ready. Pin both client-cancel/server-end orders and the write
+  commit boundary; SDK client-response suppression remains authoritative.
+* Quiesce ingress, end active listens on live carriers, observe all required
+  handler and wire outcomes, then call the original SDK Close. Await the actual
+  SDK/carrier/abort cleanup joins before reporting completed shutdown. An
+  uncooperative operation returns an explicit incomplete outcome within the
+  accepted bound while its unfinished work remains accounted.
+* Accepted canceled-first-call policy: a Shutdown context already canceled
+  before shutdown initiation returns its cancellation without starting teardown.
+  The first valid initiator owns the shared shutdown attempt, bounded by its
+  earlier deadline and five seconds. A later caller's cancellation ends only
+  that caller's wait. Later observers can await retained cleanup and its actual
+  failure; they do not restart teardown or erase uncertainty.
+* Err may report a cause before cleanup finishes. Wait observes actual lifecycle
+  completion, or its caller deadline with retained diagnostic causes. Failure
+  notification, cleanup completion and outcome uncertainty are separate facts.
+  Preserve primary, distinct SDK/secondary, and cleanup causes without replacing
+  one with another or growing a repeated native-error chain indefinitely.
+* Preserve application HTTP deadlines and the ResponseWriter lifetime. Ordinary
+  SDK writes and extension writes share bounded carrier ownership. Unsupported
+  deadline/abort capabilities and native permanent faults are feasibility
+  gates, not permission to disable supported behavior or leave detached IO.
+* Preserve SDK recipient/filter dispatch for ResourceUpdated. Prove an isolated,
+  per-publication transfer of context/outcomes through public SDK parameter and
+  sending-middleware seams; remove any private marker before wire encoding and
+  retain normal next invocation. No global last-error state or duplicated filter
+  registry. An infeasible seam returns for review before implementation proceeds.
+* Reuse the same owner for callback views and accepted progress APIs. Propagate
+  immutable per-operation codec/carrier budgets through their existing owners.
+  Do not implement Stage 8 quotas as an unreviewed fix or hand-edit generated
+  codecs. API removals, input capabilities and controlled SDK/generator adoption
+  remain the existing Stage 7 integration work.
+
+#### State and verification table
+
+The LO rows refine the existing SA/SE outcomes; their test names are required
+acceptance groups, not claims of installed or passing gates. The owner accepted
+these outcomes with SA20 A; each still requires implementation and proof.
+
+| Case | Status and accepted outcome | Required acceptance group |
+| :--- | :--- | :--- |
+| LO01 — Server/session/Run shutdown with pending final responses | decided — quiesce, terminate listens, observe final wire outcomes, then SDK Close and joined cleanup; no lost ordinary-request response | TestLO01ShutdownDrain |
+| LO02 — Handler return, rejection, queued request, client cancel, EOF and ID reuse | decided — separate admission/handler/wire/cleanup facts, exact generation, SDK response suppression and original cause; no early retirement or foreign emission | TestLO02OperationRetirement |
+| LO03 — Ack/update/end and empty accepted filters | decided — ordered readiness commit, no post-ack lost delivery, pre-ack rejection, unlocked synchronous callback; preserve immediate completion for an empty accepted filter | TestLO03ReadinessOrdering |
+| LO04 — Failure before cleanup, close errors and uncertain writes | decided — Err retains causes/uncertainty; Wait awaits actual completion or deadline; no fallback/cleanup cause loss | TestLO04FailureAndCompletion |
+| LO05 — Expired first caller, simultaneous observers and uncooperative handlers | decided — accepted initiator/observer policy above, bounded waits, one shutdown attempt and retained unfinished work | TestLO05ShutdownOwnership |
+| LO06 — HTTP deadlines, wrapper capabilities, flush failure and handler return | decided — preserve caller policy and exact POST ownership; no writer/abort access after ServeHTTP; capability feasibility proven before adoption | TestLO06HTTPWriterLifetime |
+| LO07 — Native permanent cancellation/wake/device faults | decided — bounded truthful operation/cleanup outcomes, bounded retained errors, borrowed stdout preserved; no detached or falsely joined native IO | TestLO07NativeAbortFaults |
+| LO08 — Concurrent resource publications and partial delivery faults | decided — per-call context and outcome attribution through normal SDK dispatch, no hidden marker on wire, no cross-call error loss | TestLO08PublicationOwnership |
+| LO09 — Ordinary SDK ack/update/final writes blocked before or during End | decided — active carrier write has an abort owner; expired queued End cannot commit later or abort an unrelated carrier | TestLO09CarrierWriteOwnership |
+| LO10 — Failed controls, fixture exit, stderr pressure and missing cases | decided — retain bounded diagnostics plus terminal wire observations; independently account every shutdown/fault case and preserve all failure statuses | TestLO10QualificationEvidence |
+| LO11 — Public connection views, lifecycle and progress entry points | decided — shared owner/cause across Connect and callbacks; apply already accepted D1/D2 contracts without parallel state | TestLO11SharedViews plus TestSA01ModernAPIContract and TestSA02ProgressOwnership |
+| LO12 — Per-operation bytes/depth, publication inputs and duplicated validation | decided — existing immutable policy reaches every required codec/guard, one owner per identical check, no generated hand edit or mutable global | TestLO12BudgetAndCheckOwnership plus TestSA07EndToEndBounds |
+
+The owner approved up to eight further source/build passes, beginning at 11,
+divided among four repair subphases with at most two revisions each. Each subphase must have
+its decided cases tested and deliberate defects caught before advancing; a
+third revision still requires a deviation review. No phase commit or consumer
+readiness claim follows from audit completion.
+
+### Accepted deviation 2026-11-29 — Bind HTTP abort capability before opaque middleware
+
+SA20 A and its LO outcomes remain accepted. L1's real public-library feasibility
+case now establishes a missing capability: an ordinary flushing HTTP middleware
+wrapper can permit acknowledgment, yet hide both SetWriteDeadline and Unwrap.
+EndSubscription then returns `feature not supported` at
+internal/transporthandle/http_server.go:289 without emitting cancellation. The
+test uses a real net/http listener and the same protocol assertions as the
+passing server-end case. It is not the earlier deliberately non-conforming IO
+writer. No production source or root dependency changed for this reproduction.
+
+Go's [ResponseController contract](https://pkg.go.dev/net/http@go1.27.4#ResponseController)
+provides optional operations through the writer or its unwrapping chain and
+returns ErrNotSupported when an operation is unavailable. Its ordinary
+ResponseWriter interface does not supply an abort operation. Cancellation of a
+context does not by itself add one to an opaque writer. Clearing an unknown
+application deadline or returning from ServeHTTP while a borrowed writer worker
+remains active cannot supply the missing safe capability.
+
+The accepted plan requires this feasibility failure to return for review before
+dependent production implementation. The remedy needs an explicit way to bind
+the real response's abort authority while it is available. This adds assembly
+API/contract beyond the previously selected SubscriptionReady/EndSubscription
+signatures, so it is not silently implemented under SA20 A.
+
+#### SA21 — Choose the HTTP abort binding surface
+
+All options preserve the existing public subscription signatures, original SDK
+connections, SDK dispatch/filter ownership, caller-owned HTTP listener, existing
+HTTP deadlines and the exact POST response. No option permits removing the
+opaque wrapper case, closing a shared HTTP/2 connection to abort one response,
+using global writer lookup, or declaring detached IO completed.
+
+| Option | Concrete surface, assembly and cost |
+| :--- | :--- |
+| A — Outer abort boundary handler (recommended) | Add transport.HTTPAbortBoundary(next http.Handler) (http.Handler, error). It wraps the application chain at the serving boundary, retains that request's original response controller in a private lifetime-managed binding, and passes the binding through the request context across opaque middleware. Existing HTTPHandler uses that binding or directly available standard capabilities. Moderate implementation and application assembly work; keeps ordinary net/http composition and avoids per-request user callbacks. |
+| B — Explicit per-request abort factory | Add HTTPServerOptions.ResponseAbort func(context.Context, http.ResponseWriter, *http.Request) (func(error) error, error). The application returns the exact response's abort operation from its serving stack; the library owns invocation/join lifetime and propagates its errors. Moderate-to-high contract and callback testing cost; useful for custom serving stacks, but the application must correctly provide bounded, idempotent response-local interruption. |
+| C — Response-writer adapter | Add transport.WithHTTPResponseAbort(writer http.ResponseWriter, abort func(error) error) (http.ResponseWriter, error). The application supplies its already-wrapped writer and the original response's abort action where both are available. The returned adapter forwards response/flush capabilities and exposes a library-recognized abort capability; the runtime owns the active-use lease and join. Moderate adapter testing and per-wrapper integration work; no request-context assembly helper, but more application wiring than A. |
+
+Chosen option: A, accepted by the owner on 2026-11-29. Good, because a standard outer http.Handler can capture the
+original response capability without modifying the opaque middleware or taking
+listener ownership. Bad, because applications with such middleware need an
+explicit outer boundary in their assembly. B/C can provide the same safety for
+custom stacks, with additional caller-supplied interruption obligations. These
+were the reviewed alternatives; acceptance is not a passing capability proof.
+
+For A the intended assembly is:
+
+```go
+protocolHandler, err := server.HTTPHandler(nil)
+// Handle err before assembling application middleware.
+handler, err := transport.HTTPAbortBoundary(applicationMiddleware(protocolHandler))
+// Handle err before setting the application's http.Server.Handler.
+```
+
+Binding acquires no new socket and clears no application deadline. Its private
+capability is scoped to one actual response, independent of local connection ID
+or JSON-RPC ID. The owner must stop new abort leases and join already-acquired
+ones before returning the borrowed writer. Nested boundaries are idempotent for
+that request. If the real serving stack supplies no interruptible response
+capability at all, that remains a concrete configuration/feasibility error;
+neither an opaque wrapper nor a callback can manufacture an absent capability.
+
+| Case | Status and required outcome | Acceptance |
+| :--- | :--- | :--- |
+| SA21 — Public HTTP abort binding and added L1 allowance | decided — A; owner approved the paired continuation and two added L1 revisions, passes 13–14, with the total ceiling extended to 20 | HA01–HA05 and the L1 feasibility exit |
+| HA01 — Opaque middleware over a standard response | decided — retain the unchanged opaque wrapper and protocol assertions; bind real response abort authority before it is hidden; successful End emits/flushed cancellation and preserves SDK completion | Real HTTP/1 and HTTP/2, independently active responses and wrong-binding plant |
+| HA02 — Missing/unusable binding | decided — report explicit configuration failure before acknowledging a listen that requires an unavailable capability; no late feature-disable success | Unbound opaque and non-interruptible underlying writer controls |
+| HA03 — Expired/foreign/reused response binding | decided — no emission or abort on another response, and no access after handler return | Exact response identity, nested boundary, handler-finish/abort races |
+| HA04 — Caller write deadline, blocked write, flush/error and cleanup | decided — preserve deadline policy, bound the operation, retain original/secondary causes and uncertainty; join actual owned abort work before returning writer ownership | Real WriteTimeout, short/blocked/flush faults, retained-error and late-abort plants |
+| HA05 — Nil/duplicate/nested assembly and normal default | decided — construction rejects missing required inputs; nesting is idempotent; plain net/http behavior needs no opaque-wrapper callback | Construction, nested-use and default/direct-controller controls |
+
+The owner approved two additional L1 revisions for this binding proof and the
+evidence-driver correction, then the original L2–L4 work with its existing
+two-revision limits. The total allowance extends through pass 20. Feasibility
+failures still stop dependent implementation; acceptance does not waive the
+remaining L1 exits. Earlier accepted decisions remain recorded above.
+
+### Evidence correction 2026-11-29 — SA21 pass-14 qualification is incomplete
+
+SA20 A, SA21 A and HA01–HA05 remain accepted. Pass 14's public/native fixture
+failed normal dependency compilation because its injected native calls referred
+to declarations present only in internal test files. Seven native groups passed;
+the three public-SDK groups and mutation controls remained unexecuted. This is
+a new fixture integration defect, not evidence against the unexecuted public
+SDK seams. The PLAN records the exact compiler errors and a proposed continuation.
+
+The HTTP/2 isolation fixture also failed: its second response survived on the
+same connection, but its first empty response ended without the asserted
+interruption. Returning immediately after requesting a deadline is not an actual
+abort/join witness. Go 1.27.4's HTTP/2 implementation distinguishes a strictly
+past deadline from its queued deadline path; the current time.Now() argument and
+handler-return ordering need controlled verification. This observation does not
+establish that every HTTP/2 abort is broken or qualify the exact failure's cause.
+The selected response-local abort and lifetime contract is unchanged. The failed
+assertion remains mandatory, and the earlier pass-13 Linux result cannot certify
+the newer source or this Windows outcome. No new source allowance is granted by
+this evidence correction.
+
+### Owner ruling 2026-11-29 — Separate SDK and native qualification contexts
+
+| Case | Owner ruling and verification |
+| :--- | :--- |
+| L1 pass-14 fixture/HTTP/diagnostic continuation | decided — B, separate SDK/native scratch modules; approve L1 passes 15–16 and overall ceiling 22; retain SA20/SA21 and all assertions, repair actual HTTP abort observation and Go build diagnostic retention, then qualify both contexts before L2/L3 |
+
+Chosen option: B. Good, because the SDK probe uses native dependency sources
+without fault-injection rewrites, while the native prototype keeps its private
+test-only hooks in its own test binary. Bad, because two distinct build contexts
+need explicit inventory and evidence accounting. This does not adopt the SDK,
+alter native production behavior or qualify any unexecuted case.
+
+### Accepted continuation 2026-11-29 — Observe actual SDK closing admission
+
+The owner selected A and approved this continuation after both B-approved L1
+revisions failed. Earlier architecture and owner rulings remain accepted. Separate scratch
+contexts work: native feasibility, the compiler diagnostic controls and Windows
+HTTP qualification passed. The remaining public SDK carrier fixture fails its
+close-state witness on all three native platforms. The initial text correction
+in pass 16 did not address the deeper mistake: the pinned SDK deliberately
+allows outbound notifications while an incoming request remains in flight.
+NotifyProgress therefore cannot establish that Close has entered its closing
+state while the fixture holds that request. Its successful notification is
+consistent with the SDK contract, not evidence that Close was not entered.
+
+The SDK candidate's internal/jsonrpc2/conn.go:266–299 and 785–798 establish the
+notification exception; Call at 307–344 checks closing admission unconditionally.
+The public Ping method uses Call and maps its closing result to the exported
+ErrConnectionClosed sentinel. An alternative witness is a valid inbound modern
+request whose rejected response is observed through the public structured
+logger, correlated by request ID. Neither requires replacing the SDK connection,
+private context keys or changes to the upstream dependency.
+
+| Case | State, outcome and verification |
+| :--- | :--- |
+| Existing held-listen close witness | decided — A, a public SDK request and responding raw peer. Retain actual final-write, original-connection and cleanup assertions and reject a deliberately absent Close in the carrier fixture. |
+| Additional source allowance | decided — approve L1 passes 17–18 and overall ceiling 24; L2/L3/L4 retain at most two revisions each, after the complete L1 exit. |
+
+Chosen option: A. Good, because the exported request result and
+errors.Is provide a direct public contract witness; the raw peer must answer
+any probe admitted before Close so the observer itself creates no blocked work.
+Bad, because the fixture gains a request responder and must prove its cleanup.
+B has moderate additional structured-log correlation work and depends on the
+pinned logger event shape. C adds investigation time and leaves the source
+repair pending. Doing nothing preserves a failed L1 exit and blocks L2/L3.
+
 ### Owner ruling 2026-11-28 — Explicit modern transport recovery
 
 The owner selected A after reviewing Stage 7's recovery ambiguity. This
@@ -2026,6 +2289,49 @@ the builder are verified during explicit preparation and normal lint.
 
 The owner approved the focused A scope, not the larger validation-graph option.
 The existing R3 allowance ends at pass 6; this ruling does not grant pass 7.
+
+### Owner ruling 2026-11-29 — Spec-defined era interoperability
+
+The owner ruled: "follow the spec. if it maintains a fallback we need to."
+The 2026-07-28 specification defines dual-era clients and servers. A client
+probes and falls back to `initialize` per transport binding; a server **MAY**
+serve legacy and modern clients on one endpoint
+([versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/lifecycle)).
+This ruling supersedes two earlier statements. One is "Protocol policy is
+modern-only for this project" (Scope and ownership). The other is
+"Compatibility with legacy MCP servers is out of scope" (Artifacts and large
+transfers). Both are kept above as historical text. Modern-only remains
+available as an explicit narrowing option, not the default.
+
+| Case | Input or state | Owner ruling and verification |
+| :--- | :--- | :--- |
+| ER01 | Library client or server meets a legacy (`2025-11-25` and earlier) peer | decided — dual-era behavior as specified; rows EI01–EI10 of [0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) hold the outcomes and tests. |
+| ER02 | Existing tests asserting legacy rejection (G12) | decided — re-expressed as modern-only narrowing tests under EI07; no assertion is dropped. |
+| ER03 | Deprecated HTTP+SSE legacy transport | out of scope — Deprecated in the specification; no fleet server uses it. |
+
+### Owner ruling 2026-11-29 — No OpenAPI or OpenRPC API description
+
+The owner ruled: "we will not adopt openapi standards." This followed
+[0017-REPORT-openapi-adoption-assessment.md](../reports/0017-REPORT-openapi-adoption-assessment.md).
+The MCP schema input (JSON Schema 2020-12) remains the single protocol contract
+source. The Go API inventory remains the library contract.
+
+| Case | Input or state | Owner ruling and verification |
+| :--- | :--- | :--- |
+| OA01 | API description standard for go-mcp-lib | decided — no OpenAPI and no OpenRPC document is produced or maintained. Contract checks stay on the generated protocol and the Go API inventory. |
+| OA02 | Bridge between OpenAPI and MCP tools | out of scope — no consumer needs one. A future need requires its own MADR, placed outside the core `mcp` closure. |
+
+### Amendment 2026-11-29 — Consumer-gated v0.x release track accepted
+
+Status: accepted. The owner selected FA20 A and accepted
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md)
+on 2026-11-29. A v0.x adoption release is now gated on
+consumer-traceable rows instead of the full Stage 8–10 contract. That contract
+becomes the v1.0 track and is retained in substance. Stage 7's L1 stops at the
+state recorded for pass 16. L2–L4 move to the v1.0 track and are re-justified
+there against consumer evidence. The root pin stays go-sdk v1.8.0 stable for
+v0.x. This amendment does not certify Stage 7 and does not relax any v1.0
+criterion; it reorders release gates.
 
 ### Source map for review
 

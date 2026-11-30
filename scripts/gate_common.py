@@ -121,6 +121,7 @@ def account_tests(stdout: str, expected_packages: set[str],
     no_test_packages = no_test_packages or set()
     packages: dict[str, str] = {}
     tests: dict[tuple[str, str], str] = {}
+    build_output: set[str] = set()
     passed = 0
     for number, line in enumerate(stdout.splitlines(), 1):
         if not line.strip():
@@ -134,6 +135,20 @@ def account_tests(stdout: str, expected_packages: set[str],
             errors.append(f"line {number}: event is not an object")
             continue
         action, package, test = (event.get(key) for key in ("Action", "Package", "Test"))
+        if action in {"build-output", "build-fail"}:
+            imported = event.get("ImportPath")
+            if not isinstance(imported, str) or not imported or package is not None or test is not None:
+                errors.append(f"line {number}: malformed build identity")
+            elif action == "build-output":
+                if not isinstance(event.get("Output"), str):
+                    errors.append(f"{imported}: malformed build output")
+                else:
+                    build_output.add(imported)
+            else:
+                errors.append(f"{imported}: build failed")
+                if imported not in build_output:
+                    errors.append(f"{imported}: build failure diagnostics missing")
+            continue
         if not isinstance(package, str) or package not in expected_packages:
             errors.append(f"line {number}: unknown or missing package {package!r}")
             continue
@@ -259,12 +274,23 @@ def failed_test_diagnostics(stream: str) -> list[str]:
     """
     details = {}
     failed = set()
+    build_details = {}
+    build_failed = set()
     for line in stream.splitlines():
         try:
             event = json.loads(line)
         except (json.JSONDecodeError, ValueError):
             continue
         if not isinstance(event, dict):
+            continue
+        action = event.get("Action")
+        if action == "build-output" and isinstance(event.get("ImportPath"), str):
+            imported = event["ImportPath"]
+            if isinstance(event.get("Output"), str):
+                build_details[imported] = (build_details.get(imported, "") + event["Output"])[-8192:]
+            continue
+        if action == "build-fail" and isinstance(event.get("ImportPath"), str):
+            build_failed.add(event["ImportPath"])
             continue
         package, test = event.get("Package"), event.get("Test")
         if not isinstance(package, str) or not isinstance(test, str):
@@ -276,6 +302,12 @@ def failed_test_diagnostics(stream: str) -> list[str]:
             details[key] = (details.get(key, "") + event["Output"])[-8192:]
     output = []
     budget = 65536
+    for imported in sorted(build_failed):
+        message = f"{imported} retained compiler failure detail:\n{build_details.get(imported, 'build output missing')}"
+        if not budget:
+            break
+        output.append(message[:budget])
+        budget -= len(output[-1])
     for key in sorted(failed):
         message = f"{key[0]}/{key[1]} retained failure detail:\n{details.get(key, '')}"
         if not budget:

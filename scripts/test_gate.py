@@ -35,6 +35,48 @@ GOOD = stream(("start", None), ("run", "TestCase"), ("pass", "TestCase"), ("pass
 
 
 class TestRepairA02GateAccounting(unittest.TestCase):
+    def test_go_build_failure_diagnostics(self):
+        package = "example.invalid/buildfailure"
+        required = {(package, "TestCase")}
+        with tempfile.TemporaryDirectory(prefix="mcp-build-diagnostics-") as temporary:
+            root = Path(temporary)
+            (root / "go.mod").write_text("module " + package + "\n\ngo 1.27.0\n")
+            source = root / "build_test.go"
+            source.write_text('package buildfailure\nimport "testing"\nfunc TestCase(t *testing.T) { if false { t.Fatal("control") } }\n')
+            command = ["go", "test", "-vet=off", "-count=1", "-json", "."]
+            valid = common.run(command, root)
+            self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+            self.assertEqual(common.account_tests(valid.stdout, {package}, required_tests=required), ([], 1))
+            before = source.read_text()
+            self.assertEqual(before.count("if false"), 1)
+            changed = before.replace("if false", "if missingBuildSymbol", 1)
+            source.write_text(changed)
+            self.assertEqual(source.read_text(), changed)
+            broken = common.run(command, root)
+            self.assertEqual(broken.returncode, 1, broken.stdout + broken.stderr)
+            errors, _ = common.account_tests(broken.stdout, {package}, required_tests=required)
+            self.assertTrue(any("build failed" in error for error in errors), "FAIL LO10.compiler-failure-blessed")
+            self.assertIn("undefined: missingBuildSymbol", "\n".join(common.failed_test_diagnostics(broken.stdout)),
+                          "FAIL LO10.build-diagnostics-lost")
+            print("CONTROL compiler: raw exit 1; FAIL undefined: missingBuildSymbol retained")
+
+    def test_build_events_strict_accounting(self):
+        notice = dict(Action="build-output", ImportPath="fixture/dependency", Output="compiler notice\n")
+        body = json.dumps(notice) + "\n" + GOOD
+        self.assertEqual(common.account_tests(body, {"fixture/p"}), ([], 1))
+        for case, event in {
+            "missing-identity": {"Action": "build-fail"},
+            "bad-output": {"Action": "build-output", "ImportPath": "fixture/dependency", "Output": 3},
+            "failed-dependency": {"Action": "build-fail", "ImportPath": "fixture/dependency"},
+        }.items():
+            with self.subTest(case=case):
+                errors, _ = common.account_tests(json.dumps(event) + "\n" + GOOD, {"fixture/p"})
+                self.assertTrue(errors, "FAIL LO10.invalid-build-event-blessed: " + case)
+                print("CONTROL build-event." + case + ": FAIL " + errors[0])
+        broken = [dict(Action="build-output", ImportPath="fixture/dependency", Output="x" * 100000),
+                  dict(Action="build-fail", ImportPath="fixture/dependency")]
+        self.assertLessEqual(len("".join(common.failed_test_diagnostics("\n".join(map(json.dumps, broken))))), 65536)
+
     def test_native_producer_retains_every_byte(self):
         with tempfile.TemporaryDirectory(prefix="mcp-retention-test-") as temporary:
             directory = Path(temporary)

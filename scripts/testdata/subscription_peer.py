@@ -161,7 +161,30 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             states = list(LISTENS.values())
             state = LISTENS.get(query.get("token"))
-        if parsed.path == "/publish":
+        if parsed.path == "/control-error":
+            sys.stderr.buffer.write(b"diagnostic-start\n" + b"x" * (256 * 1024) + b"\ndiagnostic-end\n")
+            sys.stderr.buffer.flush()
+            self.json_response({"error": "deliberate-control-failure"}, 503)
+        elif parsed.path == "/exit":
+            sys.stderr.write("deliberate-exit-23\n")
+            sys.stderr.flush()
+            os._exit(23)
+        elif parsed.path == "/shutdown":
+            for index, current in enumerate(states):
+                if PLANT == "interrupted-shutdown-stream" and index == 0:
+                    current.done.set()
+                    current.disconnect()
+                    continue
+                current.emit(frame("notifications/cancelled", current.request_id, requestId=current.request_id))
+                current.emit(complete(current.request_id))
+                current.done.set()
+                current.finish_stream()
+                current.disconnect()
+            if PLANT in {"failed-shutdown-control", "interrupted-shutdown-stream"}:
+                self.json_response({"error": "shutdown-control-failed-after-terminal-wire"}, 500)
+            else:
+                self.json_response({"shutdown": True})
+        elif parsed.path == "/publish":
             for current in states:
                 if PLANT != "lost-delivery" and not current.done.is_set() and query["uri"] in current.filters.get("resourceSubscriptions", []):
                     current.emit(frame("notifications/resources/updated", current.request_id, uri=query["uri"]))
@@ -202,7 +225,7 @@ def main():
     global PLANT, CHUNKED
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("stdio", "http"), required=True)
-    parser.add_argument("--plant", choices=("duplicate-json", "truncated", "missing-cleanup", "lost-delivery", "malformed-chunk"), default="")
+    parser.add_argument("--plant", choices=("duplicate-json", "truncated", "missing-cleanup", "lost-delivery", "malformed-chunk", "failed-shutdown-control", "interrupted-shutdown-stream"), default="")
     parser.add_argument("--unchunked", action="store_true")
     args = parser.parse_args()
     PLANT = args.plant

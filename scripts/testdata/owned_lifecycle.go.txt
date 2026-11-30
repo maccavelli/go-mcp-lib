@@ -22,6 +22,14 @@ type scopeKey struct{}
 type writerKey struct{}
 type socketKey struct{}
 
+// opaqueWriter preserves ordinary response and flush operations while hiding
+// the optional deadline/Unwrap capability. It is a real HTTP middleware case.
+type opaqueWriter struct{ http.ResponseWriter }
+
+func (w *opaqueWriter) FlushError() error {
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
 type lockedWriter struct {
 	http.ResponseWriter
 	mu sync.Mutex
@@ -105,12 +113,33 @@ func reply(w http.ResponseWriter, status int, value any) {
 	}
 }
 
+func diagnosticCauses(err error) []string {
+	var result []string
+	var visit func(error)
+	visit = func(err error) {
+		if err == nil || len(result) >= 32 {
+			return
+		}
+		result = append(result, fmt.Sprintf("%T: %v", err, err))
+		switch chain := err.(type) {
+		case interface{ Unwrap() []error }:
+			for _, child := range chain.Unwrap() {
+				visit(child)
+			}
+		case interface{ Unwrap() error }:
+			visit(chain.Unwrap())
+		}
+	}
+	visit(err)
+	return result
+}
+
 func (f *fixture) control(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if r.URL.Path == "/shutdown" {
 		if err := f.server.Shutdown(ctx); err != nil {
-			reply(w, 500, map[string]string{"error": err.Error()})
+			reply(w, 500, map[string]any{"error": err.Error(), "causes": diagnosticCauses(err)})
 			return
 		}
 		reply(w, 200, map[string]bool{"shutdown": true})
@@ -178,7 +207,7 @@ func (f *fixture) control(w http.ResponseWriter, r *http.Request) {
 		// Both observer order labels exercise our cancel-before-stop policy.
 		// The independent oracle separately qualifies completion-first traces.
 		if err := state.session.EndSubscription(ctx, &p.CancelledNotificationParams{RequestID: state.id}); err != nil {
-			reply(w, 500, map[string]string{"error": err.Error()})
+			reply(w, 500, map[string]any{"error": err.Error(), "causes": diagnosticCauses(err)})
 			return
 		}
 		reply(w, 200, map[string]bool{"ended": true})
@@ -199,6 +228,8 @@ func (f *fixture) control(w http.ResponseWriter, r *http.Request) {
 
 func run() (returned error) {
 	mode := flag.String("mode", "", "stdio or http")
+	opaque := flag.Bool("opaque-response-writer", false, "exercise a flushing HTTP wrapper without deadline access")
+	unbound := flag.Bool("unbound-response-writer", false, "omit the outer HTTP abort boundary")
 	flag.Parse()
 	if *mode != "stdio" && *mode != "http" {
 		return errors.New("unknown fixture mode")
@@ -232,14 +263,25 @@ func run() (returned error) {
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		writer := &lockedWriter{ResponseWriter: w}
 		ctx := context.WithValue(r.Context(), writerKey{}, writer)
-		handler.ServeHTTP(writer, r.WithContext(ctx))
+		var target http.ResponseWriter = writer
+		if *opaque {
+			target = &opaqueWriter{ResponseWriter: writer}
+		}
+		handler.ServeHTTP(target, r.WithContext(ctx))
 	})
 	mux.HandleFunc("/", f.control)
+	var servingHandler http.Handler = mux
+	if !*unbound {
+		servingHandler, err = transport.HTTPAbortBoundary(mux)
+		if err != nil {
+			return err
+		}
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+	server := &http.Server{Handler: servingHandler, ReadHeaderTimeout: 5 * time.Second,
 		ConnContext: func(ctx context.Context, connection net.Conn) context.Context {
 			return context.WithValue(ctx, socketKey{}, connection)
 		}}
@@ -266,7 +308,9 @@ func run() (returned error) {
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if encodingErr := json.NewEncoder(os.Stderr).Encode(map[string]any{"fixture_error": diagnosticCauses(err)}); encodingErr != nil {
+			fmt.Fprintln(os.Stderr, "fixture diagnostic encoding:", encodingErr)
+		}
 		os.Exit(1)
 	}
 }

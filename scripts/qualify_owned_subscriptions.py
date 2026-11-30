@@ -10,33 +10,80 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
+import unittest
 
 from gate_common import account_tests, failed_test_diagnostics, report, run
 from probe_sdk_subscriptions import prepare_candidate
 from qualify_subscription_lifecycle import qualify_oracle
-from subscription_oracle import LifecycleOracle, ObservationError
-from subscription_peers import OTHER_URI, URI, PeerProcess, SCENARIOS, exercise_peer
+from subscription_oracle import ObservationError
+from subscription_peers import SCENARIOS, exercise_peer, exercise_shutdown
 
 PACKAGE = "github.com/maccavelli/go-mcp-lib/mcp"
 REQUIRED_TESTS = {"TestSubscriptionEndParameters", "TestSubscriptionEndConcurrency", "TestSubscriptionReadyReentrant"}
+EVIDENCE_TESTS = {"test_LO10_control_body_and_stderr", "test_LO10_natural_exit",
+                  "test_LO10_shutdown_positive", "test_LO10_failed_control_keeps_wire", "test_LO10_inventory",
+                  "test_LO10_independent_stream_after_error"}
+REQUIRED_CASES = {"owned.wire." + mode + "." + scenario for mode in ("stdio", "http")
+                  for scenario in ("single", "overlap", "filters", "identities", "server-end",
+                                   "completion-first", "interrupt", "reconnect")}
+REQUIRED_CASES |= {"owned.shutdown." + mode for mode in ("stdio", "http")}
+REQUIRED_CASES |= {"owned.http-opaque-end", "owned.shutdown.session", "owned.shutdown.run",
+                   "owned.shutdown.expired", "owned.shutdown.observers", "owned.shutdown.uncooperative-handler",
+                   "owned.shutdown.blocked-sdk-write", "owned.shutdown.ordinary-drain", "owned.shutdown.cleanup-fault",
+                   "owned.shutdown.eof-before-dispatch", "owned.shutdown.readiness-race", "owned.shutdown.id-reuse"}
 
 
-def exercise_shutdown(command: list[str], mode: str, trace: list) -> list[str]:
-    oracle = LifecycleOracle(mode)
-    oracle.trace = trace
-    with PeerProcess(command, mode) as peer:
-        peer.open(oracle, "one", {"resourceSubscriptions": [URI]}, "one")
-        peer.open(oracle, "two", {"resourceSubscriptions": [OTHER_URI]}, "two")
-        oracle.server_end("one")
-        oracle.server_end("two")
-        peer.control("shutdown")
-        for token in ("one", "two"):
-            peer.witness_cleanup(oracle, token, token)
-        peer.until(oracle, lambda *_: all(state.completed for state in oracle.listens.values()))
-        if mode == "http":
-            peer.until(oracle, lambda *_: all(state.closed for state in oracle.listens.values()))
-    return oracle.finish({"one": "graceful", "two": "graceful"})
+def missing_cases(observed: set[str]) -> list[str]:
+    missing = ["unexecuted required case " + case for case in sorted(REQUIRED_CASES - observed)]
+    return missing + ["unexpected case " + case for case in sorted(observed - REQUIRED_CASES)]
+
+
+def qualify_evidence() -> int:
+    from test_subscription_evidence import EvidenceTests
+    names = set(unittest.defaultTestLoader.getTestCaseNames(EvidenceTests))
+    failures = report("owned.evidence.inventory", [] if names == EVIDENCE_TESTS else ["missing/extra LO10 test"])
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(EvidenceTests)
+    result = unittest.TextTestRunner(verbosity=2, stream=sys.stdout).run(suite)
+    errors = [test.id() + ": " + detail for test, detail in result.failures + result.errors]
+    errors += [test.id() + ": unexpected skip: " + reason for test, reason in result.skipped]
+    if result.testsRun != len(EVIDENCE_TESTS) or result.expectedFailures or result.unexpectedSuccesses:
+        errors.append("incomplete or expected-failure LO10 execution")
+    return failures + report("owned.evidence", errors, f"{result.testsRun} independently required evidence groups")
+
+
+def qualify_evidence_plants(root: Path) -> int:
+    mutations = {
+        "drop-control-body": ("subscription_peers.py", '"body": body[:LIMIT].decode("utf-8", errors="replace")', '"body": ""', "FAIL LO10.control-body-lost"),
+        "drop-stderr": ("subscription_peers.py", "self.stderr_tail.extend(body)", "self.stderr_tail.extend(b'')", "FAIL LO10.stderr-lost"),
+        "drop-exit": ("subscription_peers.py", '"returncode": self.process.poll()', '"returncode": 0', "FAIL LO10.natural-exit-lost"),
+        "drop-terminal-events": ("subscription_peers.py", "errors += peer.collect_terminal(oracle)", "errors += []", "FAIL LO10.failure-masked-wire"),
+        "stop-at-first-stream-error": ("subscription_peers.py", "oracle.closed(stream, cause=str(value))\n                continue", "oracle.closed(stream, cause=str(value))\n                return errors", ("FAIL LO10.independent-wire-hidden", "FAIL LO10.independent-closure-hidden")),
+        "missing-case": ("qualify_owned_subscriptions.py", '\n    return missing + ["unexpected case " + case for case in sorted(observed - REQUIRED_CASES)]', "\n    return []", "FAIL LO10.omitted-shutdown-not-detected"),
+    }
+    failures = 0
+    for name, (file, before, after, expected) in mutations.items():
+        with tempfile.TemporaryDirectory(prefix="mcp-evidence-plant-") as temporary:
+            scratch = Path(temporary) / "scripts"
+            shutil.copytree(root / "scripts", scratch, ignore=shutil.ignore_patterns("__pycache__"))
+            target = scratch / file
+            body = target.read_text()
+            if body.count(before) != 1:
+                failures += report("owned.evidence.plant." + name, ["missing or duplicated mutation anchor"])
+                continue
+            modified = body.replace(before, after, 1)
+            target.write_text(modified)
+            if target.read_text() != modified:
+                failures += report("owned.evidence.plant." + name, ["mutation failed to land"])
+                continue
+            result = run([sys.executable, "-B", "-u", "qualify_owned_subscriptions.py", "--evidence-only"], scratch)
+            assertions = (expected,) if isinstance(expected, str) else expected
+            caught = [assertion for assertion in assertions if assertion in result.stdout + result.stderr]
+            errors = [] if result.returncode == 1 and caught else [
+                f"plant not caught by its assertion: exit={result.returncode}; {result.stdout}{result.stderr}"]
+            failures += report("owned.evidence.plant." + name, errors, "child exit 1; " + ", ".join(caught))
+    return failures
 
 
 def plant(root: Path, name: str) -> None:
@@ -67,8 +114,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-network", action="store_true", help="official candidate acquisition only")
     parser.add_argument("--plant", choices=("inactive-end", "wrong-cancellation-id", "drop-cancellation"))
+    parser.add_argument("--evidence-only", action="store_true", help="qualify the LO10 observer without building Go")
+    parser.add_argument("--evidence-plants", action="store_true", help="reject deliberate scratch defects in LO10")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
+    if args.evidence_only:
+        return int(bool(qualify_evidence()))
+    if args.evidence_plants:
+        return int(bool(qualify_evidence_plants(root)))
     original = {name: (root / name).read_bytes() for name in ("go.mod", "go.sum", "tools/versions.json")}
     pins = json.loads(original["tools/versions.json"])
     compiler = run(["go", "version"], root)
@@ -78,6 +131,11 @@ def main() -> int:
     sources = [*root.glob("mcp/*.go"), *root.glob("internal/transporthandle/*.go"),
                *root.glob("transport/*.go"), Path(__file__).resolve(),
                root / "scripts/testdata/owned_lifecycle.go.txt", root / "tools/test-inventory.json",
+               root / "scripts/subscription_peers.py", root / "scripts/subscription_oracle.py",
+               root / "scripts/test_subscription_evidence.py", root / "scripts/test_subscription_oracle.py",
+               root / "scripts/testdata/subscription_peer.py", root / "scripts/gate_common.py",
+               root / "scripts/qualify_http_abort.py",
+               root / "scripts/qualify_subscription_lifecycle.py", root / "scripts/probe_sdk_subscriptions.py",
                *(root / name for name in original)]
     digest = hashlib.sha256()
     for source in sorted(sources):
@@ -85,6 +143,7 @@ def main() -> int:
     print("owned subscription source sha256=" + digest.hexdigest(), flush=True)
     print("raw SDK control sha256=" + hashlib.sha256((root / "scripts/testdata/sdk_lifecycle.go.txt").read_bytes()).hexdigest(), flush=True)
     failures += qualify_oracle()
+    failures += qualify_evidence()
     if failures:
         return 1
     with tempfile.TemporaryDirectory(prefix="mcp-owned-subscriptions-") as temporary:
@@ -94,6 +153,7 @@ def main() -> int:
         acquired, _ = prepare_candidate(scratch, allow_network=args.allow_network)
         failures += acquired
         if acquired:
+            report("owned.case.inventory", missing_cases(set()))
             return 1
         if args.plant:
             plant(scratch, args.plant)
@@ -115,11 +175,11 @@ def main() -> int:
         binary = Path(temporary) / ("fixture.exe" if os.name == "nt" else "fixture")
         built = run(["go", "build", "-o", str(binary), "./internal/contracttest/ownedfixture"], scratch)
         failures += report("owned.fixture-build", [] if not built.returncode else [built.stdout + built.stderr])
+        observed = set()
         if not built.returncode:
-            observed = set()
             for mode in ("stdio", "http"):
                 for scenario in SCENARIOS:
-                    observed.add((mode, scenario))
+                    observed.add("owned.wire." + mode + "." + scenario)
                     trace = []
                     name = "owned.wire." + mode + "." + scenario
                     try:
@@ -129,9 +189,8 @@ def main() -> int:
                     failures += report(name, errors)
                     if errors:
                         print("owned trace " + name + " " + json.dumps(trace, sort_keys=True), flush=True)
-            expected = {(mode, scenario) for mode in ("stdio", "http") for scenario in SCENARIOS}
-            failures += report("owned.wire.inventory", [] if observed == expected else ["missing/extra wire case"])
             for mode in ("stdio", "http"):
+                observed.add("owned.shutdown." + mode)
                 trace = []
                 try:
                     errors = exercise_shutdown([str(binary)], mode, trace)
@@ -140,8 +199,16 @@ def main() -> int:
                 failures += report("owned.shutdown." + mode, errors)
                 if errors:
                     print("owned shutdown trace " + mode + " " + json.dumps(trace, sort_keys=True), flush=True)
-        else:
-            failures += report("owned.wire.inventory", ["fixture build failed; all 16 wire cases unexecuted"])
+            observed.add("owned.http-opaque-end")
+            trace = []
+            try:
+                errors = exercise_peer([str(binary), "--opaque-response-writer"], "http", "server-end", trace=trace)
+            except (ObservationError, OSError, ValueError, KeyError, TypeError) as error:
+                errors = [str(error)]
+            failures += report("owned.http-opaque-end", errors)
+            if errors:
+                print("owned opaque-writer trace " + json.dumps(trace, sort_keys=True), flush=True)
+        failures += report("owned.case.inventory", missing_cases(observed))
     failures += report("owned.root-pin-preservation", [name + " changed" for name, body in original.items()
                                                       if (root / name).read_bytes() != body])
     print("Owned subscription qualification failures", failures, flush=True)

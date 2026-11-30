@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -123,15 +122,44 @@ func HTTPHandler(server *sdk.Server, options *HTTPServerOptions) (http.Handler, 
 			return
 		}
 		ctx, cancel := context.WithCancel(request.Context())
-		defer cancel()
 		failure := NewFailure()
 		guard := &responseGuard{target: writer, header: make(http.Header), limits: bounds, failure: failure, cancel: cancel}
+		scope, bound := request.Context().Value(responseScopeKey{}).(*responseScope)
+		if !bound {
+			scope = newResponseScope(writer)
+		}
+		if err := scope.claim(guard, message.Method == "subscriptions/listen"); err != nil {
+			cancel()
+			if !bound {
+				scope.finish()
+			}
+			http.Error(writer, "HTTP response abort configuration rejected", http.StatusInternalServerError)
+			return
+		}
+		guard.scope = scope
 		failure.BindEmitter(guard.emit)
-		failure.Attach(httpAbort{writer: writer, cancel: cancel})
+		failure.Attach(httpAbort{guard: guard, cancel: cancel})
+		joined := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() { failure.record(ctx.Err()); close(joined) })
+		returned := false
+		defer func() {
+			if !returned {
+				failure.record(errors.New("transport: HTTP handler did not complete"))
+			}
+			if !stop() {
+				<-joined
+			}
+			cancel()
+			scope.retire()
+			if !bound {
+				scope.finish()
+			}
+		}()
 		copy := request.Clone(WithFailure(ctx, failure))
 		copy.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(guard, copy)
 		guard.finish()
+		returned = true
 	})
 	return protection.Handler(checked), nil
 }
@@ -147,16 +175,17 @@ type responseGuard struct {
 	pending  []byte
 	mu       Gate
 	finished bool
+	scope    *responseScope
 }
 
 type httpAbort struct {
-	writer http.ResponseWriter
+	guard  *responseGuard
 	cancel context.CancelFunc
 }
 
 func (a httpAbort) Close() error {
 	a.cancel()
-	return http.NewResponseController(a.writer).SetWriteDeadline(time.Now())
+	return a.guard.scope.interrupt(a.guard)
 }
 
 func (w *responseGuard) Header() http.Header { return w.header }
@@ -205,6 +234,10 @@ func (w *responseGuard) Write(body []byte) (int, error) {
 		return 0, err
 	}
 	defer w.mu.Unlock()
+	if err := w.scope.acquire(w); err != nil {
+		return 0, err
+	}
+	defer w.scope.users.Done()
 	return w.write(body)
 }
 
@@ -254,6 +287,10 @@ func (w *responseGuard) FlushError() error {
 		return err
 	}
 	defer w.mu.Unlock()
+	if err := w.scope.acquire(w); err != nil {
+		return err
+	}
+	defer w.scope.users.Done()
 	return w.flush()
 }
 
@@ -285,10 +322,10 @@ func (w *responseGuard) emit(ctx context.Context, body []byte) error {
 	if w.finished || !w.sent || mediaType(w.header.Get("Content-Type")) != "text/event-stream" || len(w.pending) != 0 {
 		return rejection("subscription carrier is not ready")
 	}
-	controller := http.NewResponseController(w.target)
-	if err := controller.SetWriteDeadline(time.Time{}); err != nil {
+	if err := w.scope.acquire(w); err != nil {
 		return err
 	}
+	defer w.scope.users.Done()
 	frame := append(append([]byte("event: message\ndata: "), body...), '\n', '\n')
 	err := commitEmission(ctx, func() error {
 		if _, err := w.write(frame); err != nil {
@@ -312,6 +349,11 @@ func (w *responseGuard) finish() {
 	}
 	defer w.mu.Unlock()
 	defer func() { w.finished = true; w.failure.Finish(w.failure.Err()) }()
+	if err := w.scope.acquire(w); err != nil {
+		w.failure.record(err)
+		return
+	}
+	defer w.scope.users.Done()
 	if w.failure.Err() != nil {
 		return
 	}

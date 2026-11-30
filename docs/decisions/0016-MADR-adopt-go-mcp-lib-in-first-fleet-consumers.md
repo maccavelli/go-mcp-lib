@@ -1,0 +1,360 @@
+---
+status: accepted
+date: 2026-11-29
+decision-makers: repository owner
+consulted: read-only inspection of mcplib, mcp-server-duckduckgo, mcp-server-recall and mcp-server-magictools
+---
+
+# Adopt go-mcp-lib in the first fleet consumers through a consumer-gated v0.x release
+
+## Context and Problem Statement
+
+[0002-MADR-build-schema-driven-mcp-framework.md](0002-MADR-build-schema-driven-mcp-framework.md)
+chose a generated, schema-governed framework composed with the upstream MCP Go
+SDK. The aim is to replace the MCP-facing part of `mcplib` across the fleet.
+That architecture still holds. The release path does not. Since 2026-11-22 the
+pair has grown to 36 dated amendments and 130 execution entries. Stage 7's L1
+lifecycle feasibility sub-phase has reached pass 17 of a 24-pass ceiling.
+Stages 8–10 are unstarted: FIFO quotas, numerical performance budgets, an
+eight-cell platform matrix, and evidence receipts no older than one hour. All of
+them must pass before any tag
+([0002-REPORT-v010-critical-path.md](../reports/0002-REPORT-v010-critical-path.md)).
+No consumer can depend on an untagged tree. So the fleet keeps running
+`mcplib` on go-sdk v1.6.1, and every consumer with it.
+
+The owner has named three servers for initial adoption: `mcp-server-duckduckgo`,
+`mcp-server-recall` and `mcp-server-magictools`. The question is which release
+gate, protocol policy and API additions let those three consumers move to
+go-mcp-lib soonest. Any of them must stay spec-compliant and leave
+the library extensible toward a stable v1.0.
+
+### Grounding facts (2026-11-29, working tree on `be8bbcf`)
+
+| Subject | Observation | Evidence |
+| :--- | :--- | :--- |
+| Current MCP revision | `2026-07-28`; stateless core, `server/discover`, MRTR, `subscriptions/listen`; Roots, Sampling and Logging deprecated; `ping`, `logging/setLevel` and SSE resumability removed | [2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) |
+| Spec interoperability | Defines *modern*, *legacy* (`2025-11-25` and earlier) and *dual-era* implementations; a dual-era client probes and falls back per transport binding; a server **MAY** serve both eras on one endpoint | [Versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/lifecycle) |
+| Library protocol pin | `protocol/constants.go` `ProtocolRevision = "2026-07-28"`; schema input `schema/inputs/2026-07-28/` | repository |
+| Library era policy today | Modern-only, enforced in four places. (1) `mcp/server.go:131` sets `SupportedProtocolVersions: []string{"2026-07-28"}`. (2) `internal/transporthandle/io.go:29` makes `SupportsProtocolVersion` true only for `2026-07-28`. (3) The wire policy, `internal/transporthandle/policy.go:80-104`, runs on every frame: it rejects `initialize`, a request without modern `_meta`, a result without `resultType`, and a discovery result listing more than one version. (4) The HTTP gate, `internal/transporthandle/http_server.go:43,121`, requires modern headers and answers rejections with a plain-text 400 | repository |
+| SDK era behavior | go-sdk v1.8.0 `Client.Connect` tries `server/discover` and falls back to `initialize` at `2025-11-25`; supported list runs from `2026-07-28` down to `2024-11-05` | go-sdk v1.8.0 `mcp/client.go` `Connect`, `mcp/shared.go` `supportedProtocolVersions` |
+| SDK releases | v1.7.0 (2026-07-28) first full `2026-07-28` support; v1.8.0 latest stable; v1.9.0-pre.1 pre-release | [go-sdk releases](https://github.com/modelcontextprotocol/go-sdk/releases) |
+| duckduckgo | Server only, stdio only; three typed `mcplib.HardenedAddTool` registrations with `jsonschema.For[In]` schemas; go-sdk v1.8.0, mcplib v1.6.0, `go 1.26.11` | `internal/handler/search/tools.go:57,194`, `internal/handler/media/tools.go:49`, `cmd/mcp-server-duckduckgo/serve.go:121` |
+| recall | Server only; 15 typed tools via `HardenedAddTool` + `WithSchemaDerival`, plus the diagnostic tool (16 in total); reloads with `RemoveTools`; stdio plus two Streamable HTTP endpoints (read-only `/mcp`, admin `/mcp/internal`); go-sdk v1.6.1, mcplib v1.4.1 | `internal/server/registration.go:47,100`, `cmd/mcp-server-recall/serve.go:236-263` |
+| recall's callers | Every fleet server reaches recall through `mcplib.RecallClient` (go-sdk v1.6.1 Streamable HTTP client, legacy era), calling `get`, `list`, `search`, `save_to_recall`; magictools also calls `get_metrics` | mcplib `recall_client.go:48,385,459,495,653` |
+| magictools server | Raw `Server.AddTool(*mcp.Tool, mcp.ToolHandler)`; three receiving middlewares (tools/list, tools/call, prompts); one resource template, one prompt; `ServerSession.Log` used for logs and for HFSC bulk payloads; list_changed forced by add/remove of a dummy tool; Streamable HTTP with `MemoryEventStore` | `internal/handler/handlers.go:232-258`, `internal/handler/list_tools_handler.go:19`, `internal/util/hfsc/dispatch.go:116-151`, `cmd/mcp-server-magictools/main.go:1563-1566,662-690` |
+| magictools client | Spawns downstream servers with `os/exec` pipes and a custom `DecoderTransport` (a `json.Decoder` that accepts frames not separated by newlines); `Ping`-based health monitor; consumes downstream `notifications/message` to reassemble HFSC; downstreams are legacy (go-sdk v1.6.1 through mcplib) | `internal/client/lifecycle.go:266-319,457,484-530`, `internal/client/transport.go:33,97,154`, `internal/client/health_monitor.go:91-151` |
+| mcplib residue used by the three | `HardenedAddTool` (panic recovery, nil-content safety, orchestrator signal), `NewMCPServer`/`Serve`, `RegisterDiagnosticTool`+`LogBuffer`, `NewStdioPipeline`, `SetupStandardLogging`, `IsExpectedShutdownErr`, `IsOrchestratorOwned`, `UniversalBaseInput`, `StringValue`, `schema.Derive`, `RecallClient`, `WaitForRecallServer`, `IsOptionalTelemetryField` (magictools). Usage varies by consumer: `NewMCPServer` and `IsOrchestratorOwned` are duckduckgo only; `SetupStandardLogging` and `UniversalBaseInput` are duckduckgo and recall | consumer imports; mcplib `hardened.go:95`, `diagnostic.go:66`, `stdio.go:62,185`, `recall_client.go:48,1077` |
+| gobble-cli (not a consumer) | The owner added gobble-cli on 2026-11-29, then removed it the same day after this assessment: "gobble is not going to adopt go-mcp-lib." It is an MCP client for arbitrary third-party servers, on go-sdk v1.8.0 with no mcplib. Its SDK use is confined to its `mcpclient` package by its architecture test. go-sdk already gives it protocol fallback, raw tool schemas, roots, content types and OAuth packages (`auth`, `oauthex`), so go-mcp-lib v0.x offered parity at best | gobble-cli `internal/archtest/check.go:289-300`, `mcpclient/doc.go:1-25`; go-sdk v1.8.0 `auth/`, `oauthex/` |
+| Already split out | `llmprovider`/`wizard` → go-llmprovider-sdk; `selfupdate` → go-selfupdate-lib. recall still imports `mcplib/selfupdate` | consumer go.mod files |
+| Library panic recovery | No `recover()` in non-test `mcp/` sources | repository |
+| Library Ping | `ServerSession.Ping` and `ClientSession.Ping` still exported, although 0002's Stage 7 amendment chose their removal | `mcp/session.go:31`, `mcp/client.go:172` |
+
+## Decision Drivers
+
+* Unblock real consumers soonest without lowering protocol correctness: follow
+  the MCP specification, including the backward-compatibility behavior it defines.
+* Keep the 0002 architecture: owned API, generated contracts, SDK-owned
+  protocol execution. Do not build a second protocol runtime.
+* Let consumer evidence decide gate scope. Every v0.x gate must trace to
+  something a first consumer actually does.
+* Keep application and fleet policy out of the core `mcp` dependency closure
+  (0002 driver), while still giving the fleet a single replacement for `mcplib`.
+* Interoperate with the legacy fleet during migration: recall serves every
+  fleet server, and magictools proxies to all of them.
+* Retain a credible route to v1.0 stability without re-litigating accepted
+  v1.0 criteria now.
+
+## Considered Options
+
+* A — Consumer-gated v0.x adoption release on the 0002 architecture, dual-era per
+  spec; heavy Stage 8–10 gates and library-owned lifecycle move to the v1.0 track.
+* B — Keep the current 0002 critical path (L1 → L4 → Stages 8–10) before any tag
+  or consumer migration.
+* C — Stop the wrapper; consumers adopt go-sdk directly, with a small fleet helper
+  library replacing `mcplib`.
+
+## Decision Outcome
+
+Chosen option: "A — Consumer-gated v0.x adoption release", because it reuses
+the qualified R1–R5 foundation and puts the three consumers on a tagged,
+spec-compliant library. It does so without waiting for gates that none of them
+exercises. B blocks every consumer behind release engineering whose duration
+the critical-path report could not estimate. C throws away the generated
+contracts and owned API that 0002 chose and the R1–R5 work qualified.
+
+Status is `accepted`. On 2026-11-29 the owner ruled on the era rows (EI) and on
+FA14, FA15, FA16 and FA20. No row is open. The owner accepted the record and
+approved its PLAN the same day: "accept the madr/approve the plan, proceed".
+
+### Release tracks
+
+| Track | Gate | Includes |
+| :--- | :--- | :--- |
+| v0.x (adoption) | Every decided row below tested; consumer acceptance suite green in-memory, stdio and Streamable HTTP; era-interop matrix green; official conformance for in-scope server and client features; `-race` suite on the three native hosts at Go 1.27.4 plus a Go 1.27.0 floor compile; existing generate/lint/records gates | Pre-1.0 semver: minor versions may break API, documented in a changelog |
+| v1.0 (stable) | 0002's accepted Stage 8–10 contract, unchanged in substance: quotas and buffer accounting, numerical performance budgets, eight-cell matrix, evidence receipts, fuzz campaigns, library-owned lifecycle (L2–L4) where still warranted by evidence | Re-baselined in a later amendment of 0002 once v0.x consumer evidence exists |
+
+The v0.x track drops no accepted v1.0 requirement. It reorders them, so a
+pre-release exists that the three consumers can test against.
+
+### Protocol era interoperability — owner ruling 2026-11-29
+
+The owner ruled: "follow the spec. if it maintains a fallback we need to."
+This supersedes 0002's modern-only policy and its "compatibility with legacy MCP
+servers is out of scope" statement, via the amendment recorded in 0002.
+
+The "Phase 0 Amendment 2026-11-29" section below refines EI04, EI06, EI08, EI11,
+EI12, EI14 and EI16 with spike evidence. Where it differs from a row here, the
+amendment governs.
+
+| ID | Input or state | Outcome | Test (PLAN Phase) |
+| :--- | :--- | :--- | :--- |
+| EI01 | Library client → modern server, stdio and HTTP | decided — modern `2026-07-28`; per-request `_meta`; `server/discover` optional | `TestEraModernModern{Stdio,HTTP}` (P1) |
+| EI02 | Library client → legacy server, stdio | decided — probe `server/discover`; on any non-modern error or probe timeout, fall back to `initialize` at the highest mutually supported legacy revision; cache era per server process | `TestEraClientLegacyStdio` against a go-sdk v1.6.1 fixture (P1) |
+| EI03 | Library client → legacy server, Streamable HTTP | decided — send a modern request; a `4xx` without a recognized modern error body falls back to `initialize`; cache era per origin | `TestEraClientLegacyHTTP` (P1) |
+| EI04 | Library client → server answering `UnsupportedProtocolVersionError` (-32022) | decided (corrected 2026-11-29 after record review) — select the highest mutually supported version from `data.supported` and retry once. If that version is modern, retry the request; if it is legacy, use `initialize` at that version (go-sdk stateful handlers answer modern requests with -32022 listing only legacy versions). Surface an error only when nothing matches | `TestEraUnsupportedVersionRetry{Modern,Legacy,NoMatch}` (P1) |
+| EI05 | Legacy client → library server, stdio | decided — dual-era server answers `initialize` and serves the negotiated legacy revision for the process | `TestEraServerLegacyStdio` with the v1.6.1 fixture client (P1) |
+| EI06 | Legacy client → library server, Streamable HTTP | decided — the same endpoint serves legacy sessions (stateful, `Mcp-Session-Id`) and modern stateless requests concurrently; selection by how the client opens | `TestEraServerDualHTTP` (P1, after spike S1) |
+| EI07 | Owner narrows support to modern only | decided — `ServerOptions.ProtocolVersions` / `ClientOptions.ProtocolVersions` narrow, never widen, the SDK list; a modern-only server's `initialize` error names its supported versions (spec SHOULD) | `TestEraModernOnlyNarrowing` (P1) |
+| EI08 | Silent legacy stdio server (no reply to the probe) | decided — the probe is bounded by `DiscoverTimeout`: default 5 s, overridable per `Connect` (EI15). Then fall back per EI02 | `TestEraSilentLegacyProbeTimeout` (P1) |
+| EI09 | Legacy server reachable only over deprecated HTTP+SSE | out of scope — the spec marks HTTP+SSE Deprecated ("new implementations should not adopt them"); no fleet server uses it | — |
+| EI10 | Era detection cached and the cached era later fails | decided — re-probe once on the next connect; do not loop | `TestEraCacheReprobe` (P1) |
+| EI11 | `server/discover` fails without a server reply: caller context cancelled or deadline hit, EOF, child exit, connection refused, HTTP 401/403 | decided (follows the spec; record review 2026-11-29) — only a JSON-RPC error reply, a non-modern 4xx body, or the EI08 probe timeout selects legacy. Local, transport and authorization failures return a typed error and write no era cache entry (go-sdk v1.8.0 `client.go` falls back on any error, so the library must classify first) | `TestEraProbeTransportErrorNoCache`, `TestEraProbeForbiddenNoFallback` (P1) |
+| EI12 | Legacy HTTP request carrying an `Mcp-Session-Id` the server does not know (recall restarted, self-updated, session expired) | decided (follows the 2025-11-25 transport MUST) — the dual-era handler answers 404 so legacy clients start a new session | `TestEraLegacySessionUnknown404` across a server restart with the v1.6.1 fixture (P1) |
+| EI13 | Legacy-shaped frames at the strict wire policy: `initialize`, requests without modern `_meta`, results without `resultType`, a discovery result listing several versions | decided (owner, 2026-11-29) — the wire policy becomes era-aware. Legacy shapes are accepted only on a connection that negotiated a legacy version; a result missing `resultType` there is treated as `complete` (schema MUST). Modern connections keep today's strictness. 0002 D02's strict raw-JSON checks stay on both eras | `TestPolicyLegacyShapesOnLegacyConn`, `TestPolicyLegacyShapesRejectedOnModernConn`, `TestPolicyMultiVersionDiscover` (P1) |
+| EI14 | Cancellation and disconnect on a legacy HTTP session (recall `save_to_recall` writes; `RecallClient` 30 s call timeout) | decided (follows the 2025-11-25 SHOULDs) — on legacy sessions a disconnect is not a cancel, and a `notifications/cancelled` POST is accepted (202). On modern requests a closed response stream cancels the request, as today | `TestEraLegacyDisconnectNotCancel`, `TestEraLegacyCancelledNotification` (P1) |
+| EI15 | Probe timeout caused by a slow-starting child, and a `DiscoverResult` that arrives after fallback | decided — `DiscoverTimeout` is overridable per `Connect` (magictools sets its startup budget). A late discovery response is discarded and the chosen era kept | `TestEraPerConnectDiscoverTimeout`, `TestEraLateDiscoverDiscarded` (P1) |
+| EI16 | HTTP header or version rejection by the library server | decided (follows the spec: dual-era clients read the 400 body to tell eras apart) — rejections carry a JSON-RPC error body: `-32020` HeaderMismatch or `-32022` UnsupportedProtocolVersion with `supported`, never plain text. A modern-only server (EI07) names its versions here | `TestHTTPRejectionJSONRPCBody` (P1) |
+
+### Consumer adoption rows
+
+| ID | Input or state | Outcome | Test (PLAN Phase) |
+| :--- | :--- | :--- | :--- |
+| FA01 | Typed tool with inferred schema (duckduckgo, recall) | decided — `AddTool[In, Out]` infers the schema from `In`; unknown argument fields reject when the inferred schema closes the object (replaces recall's `DisallowUnknownFields` re-decode) | `TestConsumerTypedToolInferred`, `TestConsumerUnknownFieldRejected` (P2) |
+| FA02 | Raw tool with an explicit schema and lossless arguments (magictools proxy and loopback) | decided — registration accepts an explicit `InputSchema` and delivers arguments as raw JSON with exact numbers. If spike S2 shows `AddTool[jsontext.Value, …]` already does this, no new function; otherwise add `AddRawTool` | `TestConsumerRawToolLossless` incl. int64/large-number plant (P2) |
+| FA03 | Tool removal and list change (recall `ReloadTools`, magictools inventory sync) | decided — `Server.RemoveTools(names...)`; the change reaches modern clients on `subscriptions/listen` and legacy sessions as `notifications/tools/list_changed`; `tools/list` order is deterministic (spec SHOULD) | `TestConsumerRemoveToolsNotifies{Modern,Legacy}` (P2) |
+| FA04 | Tool input schema missing root `type: object` | decided — registration rejects with the schema pointer; no silent patching (magictools fixes its inventory) | `TestConsumerSchemaRootRejected` (P2) |
+| FA05 | Tool output validation for proxied or raw results | decided — the `CallToolResult` protocol shape is always validated. `structuredContent` is validated against `OutputSchema` only when the registration declares one | `TestConsumerProxyResultValidation` (P2) |
+| FA06 | Result with `structuredContent` and empty `content` (recall) | decided — passes; the library injects no text | `TestConsumerStructuredOnlyResult` (P2) |
+| FA07 | Handler panic | decided — always-on recovery in the core converts a panic into a sanitized `isError` result and a private diagnostic event; the panic value never reaches the client (replaces mcplib L1) | `TestConsumerHandlerPanicRecovered` (P2) |
+| FA08 | Nil result with nil error from a handler | decided — the core returns an empty `content` array, matching mcplib L2 | `TestConsumerNilResult` (P2) |
+| FA09 | Child-process downstream server (magictools) | decided — `transport.Command(*exec.Cmd, *Limits)` spawns, wires stdio, forwards stderr to a caller hook, and reaps on `Close` with a bounded grace period; framing is newline-delimited per the stdio binding | `TestTransportCommandLifecycle`, `TestTransportCommandReap` (P3) |
+| FA10 | Non-newline-delimited or `jsonrpc`-less frames from a downstream | out of scope — violates the stdio binding; `Limits` covers large frames; magictools drops its tolerant decoder | — |
+| FA11 | Several Streamable HTTP endpoints in one process (recall read-only and admin) | decided — independent `Server` instances, each with its own `HTTPHandler`; no package-global state couples them | `TestConsumerTwoHTTPServers` (P3) |
+| FA12 | SSE resumption (`Last-Event-ID`) | out of scope — removed in `2026-07-28`; legacy clients reconnect; magictools drops `MemoryEventStore` | — |
+| FA13 | Server-emitted logging (`notifications/message`) | out of scope — Logging is Deprecated (SEP-2577): "new implementations should not add support". Consumers log to stderr or OpenTelemetry; magictools moves HFSC payloads to resource links | — |
+| FA14 | Client receipt of `notifications/message` from legacy downstreams (magictools HFSC reassembly) | decided (owner, 2026-11-29, option B) — the library exposes no log-notification handler; such notifications from legacy peers are dropped by the client. magictools moves HFSC emission to resource links (`mcp://magictools/raw/<id>`, parts for oversize payloads) and retires its receive path in its own migration PLAN | `TestClientIgnoresLegacyLogNotification`, `TestNoLogHandlerAPI` API inventory (P2) |
+| FA15 | Liveness of a downstream session (magictools health monitor) | decided (owner, 2026-11-29, option A) — era-agnostic `ClientSession.Probe`: `server/discover` on modern sessions, `ping` on legacy sessions; public `Ping` removed from both session types, as 0002 decided | `TestProbe{Modern,Legacy}`, `TestNoPublicPing` API inventory (P2) |
+| FA16 | Home of mcplib's fleet helpers (recall client, diagnostic tool and log buffer, orchestrator signal, stdio shutdown helpers, base input) | decided (owner, 2026-11-29, option A) — nested module `github.com/maccavelli/go-mcp-lib/fleet`; imports `mcp`, never imported by it; tagged `fleet/v0.x` | `TestCoreClosureExcludesFleet` dependency check (P4) |
+| FA17 | Orchestrator signal appended as extra `TextContent` | decided — carried as a prefixed `_meta` key (`io.github.maccavelli/orchestratorSignal`), never as content; wherever FA16 lands | `TestFleetOrchestratorSignalMeta` (P4) |
+| FA18 | Consumers on `go 1.26.11` | decided — consequence of 0002's JSON v2 choice: consumers raise `go` to `1.27.0` in their own dependency MADR | consumer records |
+| FA19 | Sampling and elicitation | out of scope for v0.x — no first consumer uses them; 0002's MRTR `InputHandler` stays as built. Roots: see GC03 | — |
+| FA20 | Release scope and lifecycle work | decided (owner, 2026-11-29, option A) — v0.x track as above; L1 stops at pass 16's recorded state; L2–L4 and Stages 8–10 move to v1.0; root pin stays go-sdk v1.8.0 stable; v1.9.0 adopted only once stable | Phase 5 release gate |
+| FA21 | Frame above `FrameBytes` (4 MiB default; today connection-fatal at `stream.go:212`) | decided (owner, 2026-11-29) — an outbound result over the limit becomes a per-request error (`isError` tool result or JSON-RPC error), and the connection survives. An inbound oversized frame stays connection-fatal with a classified `ErrLimit`, because its request ID cannot be read safely. Large payloads use resource links (FA14) | `TestOutboundOversizePerRequest`, `TestInboundOversizeClassified` (P2) |
+| FA22 | `transport.Command` child absent, not executable, or exiting during the probe or mid-call | decided (process supervision stays with the application, per 0002's drivers) — `Connect` returns a typed exec error before any probe. A mid-call exit becomes a classified interruption for each in-flight call, with the stderr tail passed to the hook. No automatic restart; magictools keeps its own restart policy | `TestCommandMissingBinary`, `TestCommandNotExecutable`, `TestCommandExitMidCall` (P3) |
+| FA23 | Client receipt of tools, resources and prompts `list_changed` from downstreams (magictools inventory sync) | decided — `ClientOptions.ToolsChanged`/`ResourcesChanged`/`PromptsChanged` fire on modern sessions (via `subscriptions/listen`, opened only when the server advertises `listChanged`) and on legacy sessions | `TestClientListChanged{Modern,Legacy}` (P1) |
+| FA24 | `RemoveTools` while a call to a removed tool is in flight (recall reload) | decided — the in-flight call completes with its original handler; calls admitted after removal get the protocol's unknown-tool error | `TestRemoveToolsInFlight` (P2) |
+| FA25 | Library client receives `structuredContent` with integers above 2^53 or long decimals (magictools forwarding, recall client) | decided (owner, 2026-11-29) — the client restores `structuredContent` from the raw result bytes its guarded transport already reads, so numbers stay exact. go-sdk v1.8.0 decodes the field as `any` (`protocol.go:287`); spike S2 showed `9007199254740993` received as `9007199254740992` | `TestClientStructuredContentExact`; plant: use the SDK-decoded value (P2) |
+| FA26 | Tool arguments that fail the tool's `inputSchema` (wrong type, out of range, unknown or missing field) | decided (follows the spec: "Input validation errors" are Tool Execution Errors) — an `isError: true` result with a bounded, actionable message naming the failing location and keyword. A request that fails the `CallToolRequest` schema itself stays a -32602 protocol error. Replaces today's opaque protocol error (spike S4) | `TestToolInputViolationIsError`, `TestMalformedCallToolProtocolError` (P2) |
+| FA27 | Handler returns an `isError` result with a concrete `Out` | decided — `structuredContent` is omitted unless the handler set it explicitly, and output-schema validation is skipped for `isError` results (spike S4 saw a zero-valued `structuredContent`) | `TestIsErrorOmitsZeroStructured` (P2) |
+| FA28 | Typed `Out` publishes an inferred `outputSchema` | decided — current behavior kept and documented: a concrete `Out` declares an `outputSchema` and its results are validated; `Out = any` declares none. The migration guide tells duckduckgo and recall which to choose | `TestOutputSchemaInferredFromOut`, `TestOutAnyDeclaresNone` (P2) |
+| FA29 | Building text and error results (mcplib's `JSONTextResult`/`SetError` have no equivalent) | decided — add `mcp.TextResult`, `mcp.JSONResult` and `mcp.ErrorResult` helpers that produce spec-shaped results (text plus `structuredContent` for JSON, per the spec's SHOULD) | `TestResultHelpers` (P2) |
+| FA30 | Streamable HTTP client meets a tool whose `x-mcp-header` values violate the spec's constraints | decided (spec MUST; go-sdk v1.8.0 implements it in `streamable_headers.go`) — the tool is excluded from `tools/list` with a diagnostic, a narrow exception to GC01; `Mcp-Param-*` headers pass the guarded HTTP gate | `TestHTTPClientInvalidXMCPHeaderExcluded`, `TestHTTPGateAllowsMcpParam` (P1) |
+
+### Client rows from the gobble-cli assessment
+
+gobble-cli was added and then removed as a consumer on 2026-11-29. GC01 and
+GC04 stay because magictools, as a proxy client, meets them with downstream
+servers. GC02, GC03 and GC05 had no other consumer and are out of scope.
+
+| ID | Input or state | Outcome | Test (PLAN Phase) |
+| :--- | :--- | :--- | :--- |
+| GC01 | Foreign `tools/list` whose tool schemas do not conform: missing `type: object`, root-level unions, unusual keywords (magictools proxying downstream servers) | decided (owner, 2026-11-29) — the client checks the protocol envelope strictly (well-formed JSON, exact numbers, `ListToolsResult` shape) but delivers each tool's `inputSchema` and `outputSchema` exactly as sent, with a per-tool diagnostic. Callers normalize. Strict on what library servers send (FA04), liberal on what library clients accept | `TestClientForeignSchemaDeliveredFlagged`; plant: strict per-tool validation must fail it (P2) |
+| GC02 | HTTP client needing custom headers, a User-Agent and a token transport | out of scope — only gobble-cli needed it. The existing `HTTPClientOptions.Client` stays as built; no new guarantee in v0.x | — |
+| GC03 | Client offers roots | out of scope — no remaining consumer offers roots. Roots is Deprecated in the specification; the existing `ClientOptions.Roots` MRTR handler stays as built, unqualified for legacy `roots/list` | — |
+| GC04 | Client receives every content type (text, image, audio, resource link, embedded resource) and paginated resources and templates (magictools forwards downstream content and reads downstream resources) | decided — delivered unchanged through the protocol types; pagination cursors are followed by the caller | `TestClientContentTypesRoundTrip`, `TestClientResourcePagination` (P2) |
+| GC05 | HTTP server answers 401/403 (OAuth-protected third-party server) | out of scope — only gobble-cli needed it. The fleet's HTTP peers are local recall endpoints. A library OAuth client needs its own record if a future consumer requires it | — |
+
+### Consumer order
+
+1. **duckduckgo** — pilot. Server only, stdio only, three typed tools, already on
+   go-sdk v1.8.0. It proves FA01, FA06–FA08 and the stdio server with the least risk.
+2. **recall** — the fleet hub. It proves EI05/EI06 against every legacy
+   `RecallClient`, plus FA03 and FA11. Until recall is dual-era, no fleet server
+   can adopt the library's recall client.
+3. **magictools** — the proxy. It proves EI02–EI04, EI08, FA02, FA05 and FA09
+   against legacy downstreams.
+Each consumer migrates under its own MADR/PLAN in its own repository, which
+also records the dependency change. This repository supplies consumer-shaped
+fixtures, a migration guide and a tag. It does not edit another repository.
+
+## Consequences
+
+* Good, because the three consumers get a tagged, spec-compliant library built
+  on the qualified R1–R5 foundation.
+* Good, because the dual-era behavior is the SDK's own. The library stops
+  disabling it instead of building it.
+* Good, because gate scope traces to consumer behavior, and every v0.x gate has
+  a named consumer row.
+* Bad, because v0.x ships without a library-owned lifecycle owner, quotas or
+  numerical budgets. Known SDK lifecycle defects (multi-listen shutdown,
+  server-initiated cancellation) stay documented known issues until v1.0 or an
+  upstream fix.
+* Bad, because pre-1.0 API churn is allowed, so consumers pin exact versions.
+* Neutral, because 0002's v1.0 criteria are retained but need re-baselining
+  against consumer evidence later.
+
+## Confirmation
+
+* The PLAN's tests map one-to-one to decided rows. Each new gate is first seen
+  to fail on a deliberately broken scratch input (a plant).
+* The era matrix runs the library against a go-sdk v1.6.1 fixture module (legacy
+  peer) and a go-sdk v1.8.0 modern peer, on stdio and HTTP.
+* Official conformance runs for the server and client features the v0.x API
+  advertises; an advertised but unscored feature has a local test.
+* Each consumer's own migration PLAN records its acceptance run against the tag.
+
+## Pros and Cons of the Options
+
+### A — Consumer-gated v0.x adoption release
+
+* Good, because it unblocks consumers in a bounded set of phases with
+  consumer-traceable exits.
+* Good, because it keeps 0002's architecture, generated contracts and R1–R5 evidence.
+* Good, because spec-defined dual-era support removes the legacy-fleet blocker
+  recorded in [0015-REPORT-magictools-adoption-assessment.md](../reports/0015-REPORT-magictools-adoption-assessment.md) G2.
+* Bad, because lifecycle edge cases are accepted as known SDK issues for v0.x.
+* Bad, because it amends accepted 0002 completion ordering.
+
+### B — Keep the current critical path
+
+* Good, because no accepted record changes.
+* Good, because v0.1.0 would be a stable-quality release.
+* Bad, because the L1 sub-phase alone has consumed 17 passes. L2–L4 and
+  Stages 8–10 remain unestimated, and no consumer evidence exists to tune them.
+* Bad, because the modern-only policy, unchanged, would still block all three
+  consumers at the first legacy peer.
+
+### C — go-sdk directly plus a fleet helper library
+
+* Good, because it is the cheapest route: consumers already use go-sdk.
+* Good, because the SDK already provides dual-era behavior.
+* Bad, because it abandons the owned API, generated contracts, strict codec and
+  validator that 0002 chose and R1–R5 qualified.
+* Bad, because SDK API churn (seven escape-hatch flags removed in v1.9.0-pre.1)
+  lands directly in every consumer.
+
+## Open Questions
+
+None remain. The 2026-11-29 prompt settled FA15, FA16 and FA20 with option A
+each. For FA14 the owner first asked how HFSC would move to resource links.
+After the explanation below, the owner selected B: no log handler in the
+library, and HFSC moves to resource links. The options rejected for FA14 were
+A, a consume-only `ClientOptions.LegacyLog` handler active on legacy sessions,
+and C, a generic raw-notification hook. A stays the fallback if a producer
+outside the local fleet is found.
+
+### HFSC today and the resource-link alternative
+
+HFSC streams a large payload as base64 chunks of 3,000 bytes. Each chunk
+travels in a `notifications/message` whose data string is
+`HFSC_STREAM|v2|<id>|<index>|<chunk>`. A final `HFSC_FINALIZE|v2|<id>|<count>|<sha256>`
+closes the stream (mcplib `hfsc/dispatch.go`; magictools
+`internal/util/hfsc/dispatch.go:116-151`). The receiver recognizes the prefix
+in its logging handler and reassembles the stream (magictools
+`internal/client/lifecycle.go:286-291`, `internal/hfsc/registry.go`).
+
+Under `2026-07-28` this channel stops being sound. Logging is Deprecated.
+Servers MUST NOT emit `notifications/message` for a request that lacks
+`io.modelcontextprotocol/logLevel` in `_meta`. Request-scoped notifications
+travel only on that request's response stream. No standard client understands
+the HFSC framing.
+
+The spec-native replacement already exists in magictools. The tool result
+carries a `resource_link` content block, for example
+`mcp://magictools/raw/<id>` with `mimeType`, `size` and a SHA-256 in `_meta`,
+plus a short text summary. The client fetches the payload with `resources/read`
+only when it needs it. magictools already registers that template and serves
+it from its raw store (`internal/handler/resource_handlers.go:12`). Payloads
+too large for one frame split into part resources
+(`mcp://magictools/raw/<id>/part/<n>`), each bounded by the transport `Limits`.
+0002 already names this pattern: "a resource link followed by bounded parts".
+
+* Good, because it uses only Active spec features, works on stateless modern
+  and legacy sessions alike, and any MCP client can consume it.
+* Good, because the payload stays out of model context until it is read, and
+  the server controls expiry. Server-minted handles in URIs are the spec's
+  replacement for session state (SEP-2567).
+* Bad, because the raw store needs bounded retention and expiry. The client
+  pays one `resources/read` round trip per payload or part.
+
+Local evidence on who emits HFSC (2026-11-29). Non-test Go sources of every
+`mcp-server-*` repository under the local fleet checkout were searched for
+`hfsc.`, `HFSC_STREAM`, `LLM_TRACE` and `LoggingMessageParams`. Only
+magictools matched, and mcplib defines the encoder. No downstream fleet server
+emits HFSC or `HFSC_LLM_TRACE` today, so magictools' receive path has no known
+local producer. Not covered: downstream servers outside that checkout, and
+non-Go servers configured in magictools. If one exists, option A is the bridge.
+
+## Record Review 2026-11-29
+
+One independent reviewer asked "which case is missing?" against this record,
+the library source, the three consumers, go-sdk v1.8.0 and the 2026-07-28
+specification. The coordinator re-checked the load-bearing citations before
+acting:
+
+* `policy.go:93-104`: the second modern-only gate.
+* `http_server.go:120`: plain-text 400.
+* `stream.go:212`: connection-fatal frame limit.
+* go-sdk `streamable.go`: stateful -32022 lists only legacy versions.
+
+Outcome:
+
+* Rows added: EI11–EI16 and FA21–FA24.
+* EI04 corrected: it contradicted the SDK and the spec's "select a mutually
+  supported version" SHOULD, so the planned plant would have flagged correct
+  behavior.
+* Grounding corrected: the era-policy row now names all four modern-only
+  enforcement points.
+* Owner choices: EI13 (era-aware policy) and FA21 (outbound per-request).
+* Applied as following the owner's "follow the spec" ruling or existing 0002
+  drivers: EI11, EI12, EI14, EI15, EI16, FA22, FA23 and FA24.
+
+## Phase 0 Amendment 2026-11-29
+
+The four spikes and the re-grounding ran in scratch copies (PLAN execution
+record, Phase 0 pass 1). Each amendment below rests on observed behavior. The
+coordinator re-read the decisive log lines.
+
+| Row | Phase 0 evidence | Amended outcome |
+| :--- | :--- | :--- |
+| EI04 | S3 scenario d: go-sdk v1.8.0 retries -32022 once, then falls back to `initialize` even when the server lists only modern versions (`client.go:366-381`) | Add: after one retry, a recognized modern error ends `Connect` with a typed error and never sends `initialize`. The library must stop the SDK's fallback here |
+| EI06 | S1: no single go-sdk v1.8.0 handler serves both eras. Stateful rejects modern requests with -32022; stateless gives legacy clients no session, ignores unknown IDs, answers 405 to DELETE, and does not cancel | The library owns an era dispatcher that routes to a stateful SDK handler (legacy) and a stateless one (modern), sharing one SDK server. Predicate: non-POST → legacy; a body with `initialize` → legacy; `MCP-Protocol-Version` ≥ `2026-07-28` → modern; non-empty `params._meta["io.modelcontextprotocol/protocolVersion"]` → modern; anything else → legacy. The dispatcher reads the body under `http.MaxBytesReader` and answers 413 on overflow, never truncating. S1 ran a legacy (v1.6.1) and a modern (v1.8.0) client concurrently through it with `fails=0` |
+| EI08 | S3 scenario a: a silent peer uses up the caller's whole deadline and `initialize` is never sent; the SDK has no discovery timeout (`client.go:319-323`, `ClientSessionOptions` holds only `ProtocolVersion`) | The library supplies the bound with a connection wrapper that ends the `server/discover` call after `DiscoverTimeout` (scenario g3 proved this). That timeout is the only local outcome that selects legacy |
+| EI11 | S3 scenarios e and f: context expiry or cancel ends `Connect` without `initialize`; after EOF the SDK still attempts `initialize`, which fails on the closed connection | The library classifies the cause before any fallback and returns a typed error with no era cache entry. Only a server reply (-32601, a non-modern 4xx body, or -32022 listing legacy versions) or the EI08 probe timeout selects legacy |
+| EI12 | S1 through the dispatcher: unknown `Mcp-Session-Id` → `404 text/plain 'session not found'` (`streamable.go:564`) | Confirmed and SDK-native when legacy traffic reaches the stateful handler. The 2025-11-25 transport specifies the status only, so the plain-text body is acceptable and outside EI16 |
+| EI14 | S1: on the stateful handler, a `notifications/cancelled` POST returns 202 and cancels the call; a disconnect does not cancel. On the stateless handler cancel has no effect | Confirmed and SDK-native on the stateful handler. Add a plant: route legacy traffic to the stateless handler, and EI14 must fail |
+| EI15 | S3 scenario g3: a late `DiscoverResult` for a retired ID is dropped by the SDK (`internal/jsonrpc2/conn.go:526-534`), and the session stays legacy | Confirmed; no library work beyond the EI08 wrapper |
+| EI16 | S1 through the dispatcher: -32020 for a missing `MCP-Protocol-Version` or `Mcp-Method` and -32022 for unsupported versions, both as JSON-RPC bodies (stateless handler); a modern header with no `_meta` → -32602 | Confirmed and SDK-native once routed. Add -32602 for a modern request missing `_meta`. The unknown-session 404 (EI12) is outside EI16 |
+| FA02 | S2: `AddTool[jsontext.Value, any]`, `json.RawMessage` and `map[string]any` with an explicit schema deliver argument bytes exactly (`9007199254740993`, a 30-digit decimal, an unknown member) | Confirmed. No `AddRawTool`. The guarantee covers arguments; results are FA25 |
+| FA18 | S4: `-mod=readonly` with `go 1.26.11` fails: "updates to go.mod needed"; the library requires `go 1.27.0` | Confirmed |
+| S4 friction | Schema inference drops `jsonschema` constraints (enum, min/max); an explicit `InputSchema` (duckduckgo's `jsonschema.For` plus mutation) ports unchanged; annotations and title map through | No row change; recorded for the migration guide. New rows FA26–FA29 came from S4 |
+
+Grounding corrections from the re-grounding: 62 citations checked, 58 held,
+4 had wording or line-range drift. Corrected in place: the policy range
+(80-104), the recall tool count, the magictools decoder lines, and the mcplib
+residue list.
+
+## More Information
+
+* Supersedes nothing yet. If accepted, it amends 0002's completion ordering
+  and is cited from 0002's amendment of the same date.
+* Paired plan: [0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md).
+* Related: [0015-REPORT-magictools-adoption-assessment.md](../reports/0015-REPORT-magictools-adoption-assessment.md),
+  [0002-REPORT-v010-critical-path.md](../reports/0002-REPORT-v010-critical-path.md).
+* magictools' own records already anticipate this: its 0018 pair (superseded by
+  0019) names go-mcp-lib as the target, blocked on a tag and the root-mcplib
+  helpers. See mcp-server-magictools
+  `docs/decisions/0018-MADR-replace-mcplib-with-the-focused-fleet-libraries.md` and
+  `docs/decisions/0019-MADR-adopt-go-llmprovider-sdk-for-the-provider-surface.md`.
+* Consumer line references are anchors at the inspected trees and are
+  re-grounded in PLAN Phase 0.

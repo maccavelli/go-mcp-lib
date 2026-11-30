@@ -346,6 +346,46 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestSubscriptionReadyReentrant"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA01HTTP2Isolation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA02Capability"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA03Ownership"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA04Emission"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA04Join"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA04WriteTimeout"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestHTTPAbortHA05Assembly"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPAbortBoundaryMissingCapability"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPAbortBoundarySubscription"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPAbortBoundaryOrdinaryWrite"
       }
     ],
     "generator": [

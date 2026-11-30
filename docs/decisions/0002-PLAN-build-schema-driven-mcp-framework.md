@@ -68,6 +68,14 @@ The overall PLAN remains in-progress. R1–R5 prerequisite repairs are qualified
 the later Stage 7 authorization and audit are recorded separately below. No
 release or consumer migration is authorized by prerequisite qualification.
 
+**Current status (2026-11-29).** The owner ruled for spec-defined era
+interoperability, which supersedes modern-only. The owner accepted the
+consumer-gated v0.x track in
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md)
+and approved its paired PLAN. L1 stops at pass 16's recorded state. L2–L4 and
+Stages 8–10 are the v1.0 track. Active implementation authority for v0.x is
+the 0016 PLAN.
+
 The 2026-11-25 research refinement below evaluates three implementation options
 per repair and specifies the recommended work. It is a reviewable planning
 update; the later owner approval and dated execution entries record which work
@@ -1875,6 +1883,728 @@ re-run qualification, rather than pairing old generated code with new inputs.
 
 ## Execution Record
 
+### 2026-11-29 — Era ruling recorded; v0.x re-baseline proposed (deviation)
+
+The owner requested an adoption path for `mcp-server-duckduckgo`,
+`mcp-server-recall` and `mcp-server-magictools`, and ruled "follow the spec. if
+it maintains a fallback we need to." The MADR amendment "Owner ruling
+2026-11-29 — Spec-defined era interoperability" records it. Read-only
+inspection found the library's modern-only pins at `mcp/server.go:131` and
+`internal/transporthandle/io.go:29`. go-sdk v1.8.0's `Client.Connect` already
+implements the `server/discover` → `initialize` fallback, and those pins
+disable it. recall's callers and magictools' downstreams are legacy-era
+(go-sdk v1.6.1 through mcplib), so modern-only blocks all three consumers.
+
+Proposed resolution:
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md),
+option A. It adds a consumer-gated v0.x release; Stage 8–10 and L2–L4 move to
+a v1.0 track; L1 stops at pass 16's recorded state. Status: proposed. No source,
+test or dependency changed in this entry. The owner selected FA20 A in the
+same session. L1 pass 17 therefore does not continue; its draft files stay
+preserved, untracked, for the v1.0 track. The selection takes full effect when
+0016's MADR is accepted. All of its rows are decided.
+
+### 2026-11-29 — A accepted; L1 pass 17 begins
+
+The owner selected A from the public close-observer continuation review.
+Approve L1 passes 17–18 and the overall ceiling of 24. Implement the public SDK
+Ping/ErrConnectionClosed witness with a serialized raw-peer response path.
+First prove an admitted probe completes on the original connection, then hold
+the original listen handler until closing admission is actually observed.
+Retain every existing carrier, final-write, publication and cleanup assertion.
+Add a scratch mutation that removes the actual early Close and requires the
+named held-close witness to fail; after that failure release and join the
+fixture so the plant cannot strand a worker. Qualify both independent scratch
+contexts and all required plants on the three native platforms. Normal checks
+retain CGO=0; only explicit race test lanes enable CGO=1.
+The L1 feasibility exit remains a prerequisite to L2/L3 source changes.
+
+### 2026-11-29 — L1 pass 16 fails; public close observer review required
+
+The unchanged frozen source digest
+`696ccb6ba8fbc531f11776351ed8b9482febfeb6ef3cea2485a0828019dd819d`
+returned 1 on windows/amd64, linux/amd64 and darwin/arm64 with Go 1.27.4 and
+CGO disabled. Each run reported the same sole positive fixture failure at
+scripts/testdata/lifecycle_seams_test.go.txt:345:
+`FAIL L1.held-close-state-not-observed`. The normal carrier branch, publication
+and SDK active-write abort passed; all seven native groups passed. The six SDK
+plants remain explicitly unexecuted after the failed SDK baseline. Every host
+caught false native completion; Windows additionally caught unbounded native
+error retention. Actual undefined-symbol and strict build-event controls,
+including deliberately lost compiler diagnostics, passed on all three hosts.
+
+Further source inspection supersedes pass 16's incomplete explanation:
+NotifyProgress remains allowed during Close while the held request is in
+flight. Changing its error classification cannot make it a closing-admission
+witness. This mistake is in the L1 fixture, not a new production library
+failure. The existing absent-final/closing-warning causal assertions remain
+unchanged and did not report a separate failure. No race result or complete L1
+success is claimed. Root pins and the existing staged diff remain preserved.
+The Darwin duplicate had already completed before cancellation was attempted;
+no queue entry remained and no other job was canceled. All three jobs exited.
+
+The B-approved passes 15–16 are exhausted. Per the repository's third-build
+review rule, stop source changes and amend the pair before another revision.
+The owner's intervening "proceed" retains the overall objective; it does not
+select a new observer or extend the explicit source ceiling.
+
+| Resolution | Work and cost | Required result |
+| :--- | :--- | :--- |
+| A — Public SDK request witness (recommended) | Small fixture change plus full three-platform qualification: use public Ping/ErrConnectionClosed, respond to probes admitted before closing, serialize peer writes and join the responder. | Actual closing observed while the original handler remains held; existing final-write and cleanup assertions pass; an absent-Close scratch plant fails the named witness. |
+| B — Correlated modern ingress rejection | Moderate fixture work plus the same qualification: send a valid server/discover probe and observe the SDK's rejected-response warning through a public structured logger, correlated by exact request ID. Account accepted probes separately and join the observer. | No logger-text or generic timeout inference; actual rejection observed before releasing the held handler; absent-Close plant fails. |
+| C — Focused observer audit first | Read-only review of fixture scheduling, SDK admission and available public witnesses; then present an exact repair. No additional source revision approved. | Preserve the failed L1 state and propose a qualified observer design before implementation. |
+
+A or B requests two additional L1 source revisions, passes 17–18, extending
+the overall ceiling to 24 with at most two revisions each for L2/L3/L4.
+Retain all SA20/SA21/B contracts, inventories, causal controls and immutable
+inputs. No L2/L3 source change or SDK adoption occurs before the complete L1
+exit. Without a selected continuation, L1 and v0.1.0's dependent work remain
+blocked. No source revision 17 has begun.
+
+### 2026-11-29 — L1 pass 15 results; pass 16 corrects the public close witness
+
+Native Windows HTTP qualification returned 0: all ten required groups, seventeen
+tests/subtests and all ten deliberate defects passed their expected controls.
+Source digest:
+`154ccf240a66b41311e573d0dcfc622c00ea5978b5e4eb849508fcdd10aa4db2`.
+The independent SDK/native qualifier returned 1 at source digest
+`238ce33d8ddd519ec685d54241b86646c5d89595dd18aeea3b17537929c950ce`.
+All seven native groups passed, including actual blocked native IO, bounded
+permanent cancellation error retention and the two Windows native plants.
+Both real compiler-diagnostic controls and their deliberately broken diagnostic
+retention plant passed. The SDK publication and active-write-abort groups passed.
+The carrier group failed only its early-close observation:
+`lifecycle_seams_test.go:345: FAIL L1.held-close-state-not-observed`.
+The six SDK plants were correctly reported unexecuted after that baseline failed.
+
+Source inspection identifies a fixture contract error: the SDK's public
+NotifyProgress converts its private closing error to public ErrConnectionClosed
+in shared.go. The fixture searched for the private text "closing" instead.
+Pass 16 uses errors.Is with the SDK's exported sentinel. It retains the held
+handler barrier and the separate actual absent-final/warning causal assertions;
+no production lifecycle behavior, case inventory or assertion is removed.
+This is the second B-approved L1 revision; another L1 revision requires review.
+L1 remains incomplete until this fixed source and its plants qualify.
+
+### 2026-11-29 — B accepted; L1 pass 15 begins
+
+The owner selected B from the pass-14 continuation review and approved L1 passes
+15–16, extending the overall ceiling to 22. Prepare the SDK candidate once, then
+qualify public SDK seams in a copy with unchanged native implementation and
+native fault prototypes in a separate copy. Reconcile both required inventories
+and mutation controls independently; neither context may certify the other.
+Retain the HTTP interruption assertion, use an explicitly expired abort deadline
+and an actual held abort witness, and repair bounded Go build-event diagnostic
+retention with real broken compiler inputs. Existing source owners gain the
+shared gate_common.py diagnostic/accounting functions and their test_gate.py
+controls; no new public API or production native refactor is selected.
+L2/L3/L4 retain at most two revisions each after L1, through pass 22. Root pins,
+original SDK comparisons and existing staged work are preserved. L1 must pass
+its complete feasibility exit before dependent L2/L3 source changes begin.
+
+### 2026-11-29 — Independent release preparation verified
+
+The existing offline setup owner passed on the queued session-local native host:
+Go 1.27.4, Node 26.13.0, npm 11.20.0, both pinned linters, both module dependency
+graphs, the schema and prepared conformance tree all verified. Queue wait was
+157 seconds; execution was four seconds; raw exit 0. The prepared runner's
+read-only requirement listing also returned 0 and matched all 69 scored names
+against the committed inventory, retaining 20 separately unscored entries.
+No product conformance scenario or benchmark was executed by this preparation.
+
+[0002-REPORT-release-preparation-ledger.md](../reports/0002-REPORT-release-preparation-ledger.md)
+records the verified source/runner identity, server/client fixture dependencies,
+accepted benchmark workloads/budgets, canonical gate owners and result-reuse
+boundaries. It flags the old stdio-only cancellation direction annotation for
+L4 reconciliation with the accepted HTTP extension. It does not change scope,
+pins, scanner/hook ownership, consumer repositories or release qualification.
+
+### 2026-11-29 — L1 pass 14 failed: fixture dependency build and HTTP/2 abort witness
+
+Queued native Windows/amd64 used Go 1.27.4, ordinary CGO off and the same
+checksum-verified isolated SDK candidate. Root dependencies and native adapters
+were unchanged. The new native tests inject call seams only in the scratch copy;
+its repeated permanent Windows cancellation error is deduplicated in that copy
+as an ownership feasibility prototype, not as a completed L3 production repair.
+
+The public/native qualifier returned 1. Source identity:
+`4ce98a27e5c448cd0d654d073c42c324eb3b9c858148ce349e05032e87d71e23`.
+Seven native groups passed, including the permanent-fault/incomplete-owner
+prototype, regular-file/device controls and earlier real pipe/ownership cases.
+The three public-SDK groups did not compile or execute. The new harness caused
+this failure: scripts/qualify_lifecycle_seams.py:39–58 redirects normal native
+source calls to symbols declared only in lifecycle_native_fault_test.go. That
+works for the native package's internal test binary, but not when the separate
+SDK fixture imports its normal dependency build. Exact compiler failures:
+
+```text
+internal/transporthandle/stdio_windows.go:89:9: undefined: l1ReadFile
+internal/transporthandle/stdio_windows.go:113:18: undefined: l1Cancel
+```
+
+The Go 1.27 build-output/build-fail events use ImportPath rather than Package.
+The existing result owner rejected those events but did not retain their compiler
+Output in its named failure details. The exact diagnostics above were recovered
+read-only from the retained raw log. This additional LO10 evidence gap needs a
+real compiler-error retention control; the raw failure must continue to fail.
+No native/public mutation controls ran after the positive build failed.
+
+The independent HTTP qualifier also returned 1. Source identity:
+`ee8bd086d23e2f4ef921b1e26ad2d5ffe8f52be3d408850a5215e09a16334e12`.
+Its existing HTTP/2 isolation test failed at
+internal/transporthandle/http_abort_test.go:338:
+
+```text
+FAIL HA01.response-isolation: "second response survives" <nil> <nil> interrupted=<nil> connections=1
+```
+
+The second response survived on the same connection, but the first completed
+without an observed interruption. The fixture calls interrupt and immediately
+returns its empty first handler (:297–301); it does not hold a write or wait for
+the actual abort outcome. Go 1.27.4's HTTP/2 SetWriteDeadline has distinct strictly-
+past and queued deadline paths. The current transport passes time.Now(), which
+does not explicitly guarantee a strictly past timestamp at the receiving call.
+These are source-grounded timing seams, not a completed causal reproduction of
+the exact Windows schedule. Preserve the interrupted-response assertion and
+qualify the real held IO/abort outcome before claiming the fix. HTTP mutation
+controls did not run after this failed positive test.
+
+L1 passes 13–14 are exhausted. No L2/L3 source change, SDK adoption, stage
+completion, staging, commit, push or tag follows from these results. Independent
+conformance/benchmark/gate preparation continues under the owner's latest scope.
+
+#### Proposed continuation review — additional L1 passes 15–16
+
+All options preserve SA20/SA21, every current assertion and case, original SDK
+connections and root pins. Each includes: a strictly expired HTTP abort deadline;
+a held first HTTP/2 response with an actual interruption/join witness before
+handler return; intact second-response/single-connection assertions; bounded
+Go build-event diagnostics and malformed/missing-diagnostic controls; existing
+positive and deliberately broken observer/prototype cases; and native/fleet
+qualification on the frozen result. No option removes a failing test or counts
+an unexecuted SDK group as passed.
+
+| Option | Concrete repair | Cost |
+| :--- | :--- | :--- |
+| A — Shared scratch-only call shims (recommended) | Install native call declarations in platform-specific non-test Go shim files in the isolated module, where both normal dependency builds and internal tests can resolve them. Test code only changes the scratch shim's functions. Keep the one candidate module and existing native/protocol owners. Repair the HTTP abort/witness and diagnostics as described above. | Moderate; smallest change to the current probe architecture; production native adapters remain unchanged until L3 |
+| B — Separate SDK and native scratch modules | Prepare the candidate once, then use an unmodified SDK-seam copy and a distinct native-prototype copy. Run and reconcile their required groups separately; native test-only injection cannot contaminate SDK dependency compilation. Apply the same HTTP/diagnostic repairs. | Moderate-to-high; more snapshot/orchestration and result accounting, with two genuinely different compile contexts |
+| C — Per-stream private native syscall seams | Add narrow unexported instance-owned syscall injection to the real adapters, keeping normal constructors on the original native operations. Test faults through those seams instead of rewriting package calls in scratch. Apply the same HTTP/diagnostic repairs. | Higher; earlier production-native refactoring and larger cross-platform regression surface, with reusable seams for L3 |
+
+Requested allowance: two additional L1 source revisions, passes 15–16. Remaining
+L2/L3/L4 stay at most two revisions each; the overall ceiling would extend from
+20 to 22. This extension is proposed, not approved. The next revision cannot
+begin until the owner chooses a resolution and approves the added allowance.
+Doing nothing leaves L1 incomplete and dependent lifecycle/carrier repair unable
+to start under its approved feasibility exit.
+
+### 2026-11-29 — Owner approves the recommended release-critical sequence
+
+The owner instructed: L1, then L2/L3, with conformance, benchmarks and gates
+prepared alongside. Resume the existing pass-14 draft and its remaining L1
+feasibility fixtures. The SA21 source allowance and feasibility stop conditions
+remain unchanged. Preparatory work may inventory the pinned conformance runner,
+define equivalent benchmark workloads and assemble the release/gate dependency
+ledger; final Stage 9 qualification still requires the completed product.
+No consumer or separate skill/hook repository is changed by this authorization.
+New isolated fixture and orchestration owners are the scripts/testdata lifecycle
+seam/native-fault controls and scripts/qualify_lifecycle_seams.py already included
+in the pass-14 scope. Preserve existing staged work and root dependency pins.
+
+### 2026-11-29 — Owner requests the v0.1.0 critical-path assessment
+
+Recorded the full dependency assessment in
+[0002-REPORT-v010-critical-path.md](../reports/0002-REPORT-v010-critical-path.md).
+It preserves the current scope and distinguishes Stage 7's L1–L4 continuation
+from the substantial Stage 8 runtime work, Stage 9 integrated gates/conformance/
+budgets and Stage 10 packaging. The first consumer's migration remains separate.
+Pass 14 preparation contains the added ordinary SDK-write cancellation control
+and focused HTTP mutation/race-driver changes; no pass-14 Go build or product
+qualification ran before this assessment. Those draft bytes are unverified.
+No remaining public/native seam is declared proven by the pass-13 HTTP success.
+No new product implementation, stage completion, commit, push or tag occurred
+as part of the release-path assessment.
+
+### 2026-11-29 — L1 pass 13 results; pass 14 final feasibility revision
+
+Pass 13 added the approved HTTPAbortBoundary and its private response scope,
+capability discovery without deadline mutation, one-owner claims, normal and
+extension IO leases, cancellation abort joins, and pre-ACK missing-capability
+rejection. The opaqueWriter definition and protocol expectations are unchanged.
+The public-library fixture places the boundary outside that wrapper. The LO10
+driver now recognizes the two exact evidence assertions that the same deliberate
+early-return defect can trigger; neither assertion was removed or weakened.
+
+Queued Linux/amd64 (Go 1.27.4, CGO off) passed nine HA01–HA05 groups, sixteen
+tests/subtests, and all five scratch plants: foreign owner, cleared deadline,
+missing abort join, hidden abort error and omitted required case. Source digest:
+`cdbbda09db32d28b92464590139c32a10671118adefa043e9545c1237df964b9`.
+This includes real HTTP/1 and HTTP/2 subscriptions, independent active responses,
+a real shared HTTP/2 connection whose second response survives the first one's
+abort, and a real server WriteTimeout that remains effective.
+
+Queued Windows/amd64 passed the original twenty-four oracle groups, six evidence
+groups, three Go groups/six tests and subtests, all sixteen existing wire cases,
+and now the previously failing opaque-writer End case. Source digest:
+`c0f2e32fe2c0ee95ad615f2eab9796094904a3e93af6592c884c7ec42c7b88b3`.
+The aggregate still returned 1 with twenty-three diagnostics: stdio and HTTP
+shutdown still lack final responses, and eleven later shutdown/fault cases are
+explicitly unexecuted. The Windows native aborted-IO cause and HTTP SDK closing
+causes remain retained. Those observations do not qualify L2/L3 repairs.
+
+Pass 14 is the final approved L1 source revision. Complete narrow public-SDK
+publication/carrier and native permanent-fault feasibility fixtures; strengthen
+the ordinary SDK-write cancellation control and focus each HTTP mutation on its
+own assertion instead of running unrelated cases against that defect. Source
+owners include scripts/qualify_http_abort.py, the existing HTTP tests and gate
+inventories, scripts/qualify_lifecycle_seams.py and its isolated testdata fixtures.
+Original SDK fixtures and root pins stay unchanged. Any remaining feasibility
+failure stops dependent L2–L4 work; no pass 15 within L1 is pre-approved.
+
+### 2026-11-29 — SA21 A accepted; L1 pass 13 begins
+
+The owner selected A and approved the paired continuation, including L1 passes
+13–14 and the overall ceiling of pass 20. Execute the six concrete SA21 steps
+recorded below and the pass-12 evidence-driver correction. Added source owners
+are internal/transporthandle/http_abort.go and its tests, the existing HTTP
+response guard, transport/transport.go, the public-library fixture, and the
+existing qualification/inventory owners. Preserve root pins, original SDK
+fixtures, middleware definition and protocol assertions. Qualify HA01–HA05 with
+deliberate scratch defects before proceeding to the remaining L1 exits. L1 has
+not passed, and dependent L2–L4 changes are not started. The earlier proposal's
+unapproved wording is historical and superseded by this owner ruling.
+
+### 2026-11-29 — L1 pass 12: independent stream evidence; feasibility still fails
+
+The second L1 source revision preserves independent HTTP terminal observations
+after one stream reports an error. All six required evidence groups passed on
+queued Linux/amd64 with Go 1.27.4 and ordinary CGO off. The twenty-four oracle
+groups, three Go groups/six tests and subtests, fixture formatting/build and all
+sixteen existing wire scenarios passed. Frozen source digest:
+`4866ec033eefc31e41f4258ec97ffbc617dc36012b0222eb5aae85882f448ddb`.
+The original SDK control digest and root dependency/tool pins were unchanged.
+
+The aggregate qualifier returned 1, with twenty-four failure diagnostics rather
+than twenty-four distinct defects. Stdio shutdown emitted both cancellation
+notifications, then closed without final responses; the process exited naturally
+with status 1 and retained an SDK `connection is closing` cause. Its control
+connection closed without a response and both subsequent cleanup queries were
+refused. Unlike HTTP's positive cleanup witnesses, those failed queries do not
+prove whether stdio handler cleanup occurred. The earlier Windows native aborted
+IO cause remains a separately observed case, not replaced by this Linux result.
+
+HTTP shutdown returned 500 with two SDK `connection is closing` causes. Both
+cleanup witnesses and correctly routed cancellations were retained. Both POST
+streams then reported IncompleteRead; the revised observer retained both errors
+and both closures, with no final completion response. The opaque-writer End again
+failed after acknowledgment with `feature not supported`, without cancellation.
+The independent inventory explicitly reported eleven required but unexecuted
+shutdown/fault cases. Public publication/carrier and permanent native-fault
+feasibility proofs remain incomplete. L1 has not passed its exit.
+
+Queued Windows/amd64 scratch mutation checks caught five defects with their exact
+expected FAIL assertions: lost control body, lost stderr, lost natural exit,
+omitted terminal events and omitted required case. The sixth child also returned
+1 and caught its planted early return, but the parent driver remained failed:
+it required `FAIL LO10.independent-wire-hidden` while the observed assertion was
+`FAIL LO10.independent-closure-hidden`. A second-stream completion can arrive
+before the first stream error, leaving its closure as the missing evidence.
+This is an unqualified negative-control driver, not a passing six-plant result.
+Both completion and closure assertions remain intact.
+
+SA21's requested continuation must first make that negative control deterministic
+or classify the precise equivalent evidence failures while preserving both
+assertions, then observe the deliberate defect fail and the unmodified observer
+pass. This requires another L1 source revision and is included in the requested
+passes 13–14; it is not currently authorized. All 162 frozen production Go,
+dependency/tool and original SDK-control inputs still match the pre-L1 audit.
+Existing staged user work is preserved. No production repair, SDK adoption,
+consumer change, staging or commit occurred during L1.
+
+### 2026-11-29 — SA21 proposed: HTTP response abort binding
+
+L1 pass 11 reproduced the accepted opaque-writer feasibility gap without changing
+production code. A valid real HTTP response was acknowledged, but End failed
+because an intervening flushing wrapper hid the optional deadline/Unwrap
+capability. See scripts/testdata/owned_lifecycle.go.txt:27 and
+internal/transporthandle/http_server.go:289. The error chain is
+`subscription cancellation emission failed` / `feature not supported`; no
+cancellation was observed. This is the accepted L1 stop condition, not a waiver
+or an expected-green library case. Dependent L2–L4 implementation is stopped.
+
+The MADR proposes SA21 A: an explicit outer HTTPAbortBoundary handler that keeps
+the original response's abort authority available across opaque middleware.
+Options B/C offer an application abort factory or response-writer adapter with
+the same ownership/error/cleanup requirements. These are new API/assembly
+choices and need owner review; SA20 A remains accepted.
+
+If A is selected and execution approved, amend L1 with these concrete steps:
+
+1. Add transport.HTTPAbortBoundary(next http.Handler) (http.Handler, error), with
+   one private response-local abort lease under existing transport internals.
+   Keep original SDK connections and request-context values. Validate required
+   construction inputs, make nesting idempotent and prevent a stale/foreign
+   binding from acquiring ownership of another response.
+2. Resolve an existing request binding or directly available standard controller
+   capability in HTTPHandler. Do not clear a caller deadline to probe it. Reject
+   missing necessary capability before acknowledgment, with a classified
+   configuration error. Preserve normal direct net/http construction.
+3. At the serving boundary, own abort lease activation, interruption and actual
+   joins. Stop new leases before handler return and join existing users while the
+   borrowed ResponseWriter is still valid. Never close an entire shared HTTP/2
+   connection to abort one POST response or treat context cancellation as proof
+   that an arbitrary blocked Write/Flush has stopped.
+4. Demonstrate the new assembly in the isolated public-library fixture by placing
+   the boundary outside its application wrapper. Keep opaqueWriter's definition
+   and its existing protocol assertions unchanged. Retain the unbound failure
+   as an explicit configuration control, not a skipped or silently unsupported
+   transport. No actual consumer repository is changed.
+5. Qualify HA01–HA05 with real HTTP/1 and HTTP/2, independent POSTs, original
+   WriteTimeout, blocked/short/flush faults, expired/foreign/nested binding and
+   handler-return/abort races. Prove wrong-binding, deadline-clear, missing-join,
+   hidden-error and omitted-case plants fail. Observe the actual completion and
+   cleanup outcome; an incomplete owner is not a successful shutdown.
+6. Resume the remaining L1 public-SDK carrier/publication and native permanent-
+   fault proofs only after the selected binding is qualified. Those exits are
+   still required. No opaque-writer fix is proof of native or publication safety.
+
+Requested added allowance: L1 passes 13–14 for the selected binding and remaining
+feasibility proof, followed by the originally approved L2–L4 work at at most two
+revisions each. This would extend the total ceiling from pass 18 to pass 20.
+Neither the new API nor that extension is currently approved. A third L1 revision
+and the new assembly choice require the owner ruling before further source work.
+Doing nothing leaves the acknowledged opaque-writer subscription unable to emit
+server cancellation and keeps Stage 7 and consumer adoption unqualified.
+
+### 2026-11-29 — L1 pass 11: diagnostic proof and HTTP capability failure
+
+Implemented bounded continuous fixture stderr drainage (64 KiB retained tail,
+total byte count/truncation marker), failed control body retention, natural versus
+harness-induced process status, and terminal-event collection after a failed
+shutdown control. Added independently required LO10 evidence groups and scratch
+mutations. Added a separately named real HTTP opaque-writer case to the public
+library fixture; the wrapper implements ordinary ResponseWriter plus flushing,
+and hides SetWriteDeadline/Unwrap. Its protocol assertions were not weakened.
+Diagnostic error-chain traversal is bounded at 32 entries. The library runtime,
+native adapters and original raw SDK fixtures were unchanged.
+
+Queued native Windows/amd64 qualification used Go 1.27.4, ordinary CGO off and an
+official checksum-verified isolated v1.9.0-pre.1 candidate. Frozen source digest:
+`ee8e1a30e7bb135775f902623c703494dbcbddedc1cb06061543db7c5ff07143`.
+The original raw SDK fixture remains
+`de73df9285f341b78897bbdde2f70e845c921d4041b1b0c248a370bdda76b09b`.
+
+```text
+pass sa14.oracle: 24 required test groups; both real transports and plants passed
+pass owned.evidence: 5 independently required evidence groups
+pass owned.unit: 6 tests/subtests passed; three required groups accounted
+pass owned.fixture-format
+pass owned.fixture-build
+```
+
+All sixteen existing real-library wire scenarios passed individually. The
+aggregate qualifier returned 1, with these newly retained failure details:
+
+* Stdio shutdown emitted both cancellation notifications, then closed without
+  either final response. The fixture exited naturally with status 1; its retained
+  error chain ends in the native Windows aborted-IO error. The current local-close
+  normalization handles EOF/closed-pipe/os.ErrClosed, not this native code. This
+  is a real L3 error-classification case, not an external carrier-cut assumption.
+* HTTP shutdown's control returned status 500 with two SDK error chains ending
+  in `connection is closing`. Both handler cleanup witnesses were observed and
+  both cancellation messages reached the proper POST streams; no final responses
+  were observed. This supplies dynamic evidence consistent with LO01's premature
+  SDK Close ordering. Deterministically held interleavings are still required.
+* The separately required opaque-writer End returned status 500, with the chain
+  `subscription cancellation emission failed` / `feature not supported`.
+  Acknowledgment had already been observed; no cancellation was emitted. The
+  failing seam is internal/transporthandle/http_server.go:289, attempting
+  SetWriteDeadline through a writer that does not expose that optional method.
+  This is the L1 feasibility blocker specified by the accepted plan, not a reason
+  to remove the opaque-writer test or claim the transport qualified.
+* The independent thirty-case inventory reported eleven unexecuted future
+  shutdown/fault cases explicitly. Those remain incomplete; counting the sixteen
+  earlier wire cases is not full lifecycle coverage.
+
+Four deliberate evidence defects were caught with child exit 1 and the expected
+FAIL assertion: lost control body, lost stderr, lost exit status and omitted
+terminal events. The fifth mutation did not execute: its anchor also appeared
+in its own mutation declaration, so the plant owner correctly failed instead of
+claiming detection. Pass 12 corrects that anchor and adds independent-stream
+evidence: pass 11's terminal collector still returned at the first broken HTTP
+stream, hiding later queued evidence for another stream. No production repair
+depends on passing that observer gap.
+
+Pass 12 is the second approved L1 source revision. It is restricted to observer
+and mutation-control corrections plus unchanged-runtime feasibility reproduction.
+The opaque-writer finding stops dependent production work under L1's exit rule.
+
+### 2026-11-29 — SA20 A accepted; L1 pass 11 begins
+
+The owner selected A after the full lifecycle audit and approved L1–L4, including
+up to eight further source/build passes starting at 11 and at most two revisions
+per subphase. The MADR's LO01–LO12 outcomes are accepted. Begin L1 with diagnostic
+retention, independent inventory/controls, unchanged-source shutdown reproduction
+and public-seam/native/HTTP feasibility. A feasibility failure stops dependent
+implementation; no weaker contract is authorized. Root dependency inputs and
+the original SDK fixtures stay unchanged before controlled adoption. Existing
+staged user work is preserved; no partial Stage 7 commit is made.
+
+### 2026-11-29 — Lifecycle audit complete; restructuring and source allowance proposed
+
+Associated evidence:
+[0002-REPORT-subscription-lifecycle-ownership-audit.md](../reports/0002-REPORT-subscription-lifecycle-ownership-audit.md).
+The owner-selected C audit found the twelve LO groups recorded there and in the
+MADR's proposed SA20 amendment. The existing two failed shutdown observations
+remain failed. No dynamic causal reproduction, Go build/test, production source
+change, SDK adoption or consumer mutation occurred during the audit. A frozen
+snapshot of all 372 non-Markdown files listed by Git, including untracked files,
+is used to verify that documentation work leaves the implementation unchanged.
+
+The report distinguishes the source-proven SDK-close/final-write race from the
+unproven exact cause of the recorded shutdown failures. It also records the
+readiness/retirement ordering gaps, early failure signal, lost uncertainty and
+fallback causes, HTTP deadline/abort lifetime, unbounded native permanent-fault
+paths, resource broadcast context/error loss, unowned ordinary blocked writes,
+observer evidence loss, and previously accepted public API/budget integration.
+The MADR is proposed for SA20 strategy/case review; prior owner rulings remain
+historical. Option C approved this audit, not the proposed repairs below.
+
+#### Proposed execution scope and allowance
+
+Recommended strategy: SA20 A, explicit private lifecycle states with short locks
+and context-aware operation gates. Preserve SubscriptionReady/EndSubscription,
+the pinned MCP schema, original SDK connections/dispatch/filters and all existing
+SA/SE outcomes. The implementation must expose truthful incomplete cleanup and
+retain uncertainty instead of turning transport errors into graceful success.
+
+Requested allowance: up to eight additional source/build passes starting at 11,
+across repair subphases L1–L4 below, at most two revisions per subphase. Record
+actual passes sequentially; unused allowance is not a fabricated execution
+entry. Unchanged-source platform/floor/race/plant verification shares the same
+frozen source identity and is not a new source revision. A third source/build
+revision within one subphase stops for deviation review. Feasibility failure
+also stops before dependent production work; no relaxation is pre-approved.
+
+The owner accepted SA20 A and its cases, approved this plan and authorized
+execution on 2026-11-29. The preceding proposal remains historical rationale.
+No staging/commit occurs for a partial unqualified Stage 7 draft. The existing
+approval to commit coherent qualified phases on main remains subject to pre-add,
+hook and branch gates; push/tag still requires a same-turn explicit ask.
+
+#### L1 — Evidence, state traces and public-seam feasibility
+
+1. Re-ground the report/MADR's cited lines at current HEAD plus the dirty tree.
+   Preserve unrelated/uncommitted work. Freeze root dependency/tool inputs,
+   original SDK fixtures, production/native sources, test inventory and the
+   actual candidate provenance. Do not change root pins or generated outputs.
+2. Extend the existing qualifier/peer observer to retain bounded failed control
+   response bodies, fixture stderr after startup, process return status, and
+   already queued terminal wire evidence after a control failure. Join its
+   readers/workers and include their failures. Keep exactly one observer owner;
+   do not create a second lifecycle protocol or duplicate parser/assertion set.
+3. Define an independent required inventory covering all sixteen existing wire
+   scenarios, both multi-listen shutdown cases, session Close, Run cancellation,
+   expired initiation, concurrent observers, blocked handler/writer, ordinary
+   in-flight response, cleanup fault, EOF, readiness races and ID reuse. An
+   unavailable build reports every unexecuted group; skip/expected-failure/missing
+   execution fails qualification. Controls continue to report independent FAIL
+   lines instead of losing later evidence behind the first control exception.
+4. Prove the shutdown observer with controlled correct and broken peers, then
+   rerun the unchanged real-library failure with full diagnostics. Use held
+   handler-return/final-write barriers to test the source-proven premature SDK
+   Close interleaving. Preserve the actual error chain and full terminal trace;
+   do not infer the dynamic cause from the generic status alone.
+5. In isolated fixtures using public SDK APIs and the existing owned transport
+   guards, prove exact wire-admission/ack/final-write/HTTP-flush/cleanup fact
+   transfer without replacing SDK connections or accessing private keys. Prove
+   both normal SDK output and explicit extension output can have one owned
+   carrier-operation/abort path; merely timing out a waiting caller is not proof
+   that its blocked IO is interrupted or joined.
+6. Prove per-publication context/error attribution through the public SDK
+   ResourceUpdated parameter-copy and normal sending-middleware seams. If using
+   a private operation marker in metadata, snapshot caller data first, isolate
+   it per publication, handle key collisions, remove it from every outbound
+   snapshot before encoding, and prove it cannot leak on success or error. Keep
+   SDK recipient/filter selection, normal next invocation and actual outcomes.
+   No captured handler, alternate dispatch registry or global last-error state.
+7. Prove native permanent-abort/wake-failure and HTTP wrapper/deadline/lifetime
+   capabilities before assuming a safe universal adapter. Include regular-file
+   and device standard streams in feasibility; cooperative pipes alone are
+   insufficient. An infeasible bound is a review blocker, not permission to
+   close borrowed stdout, detach IO, disable supported behavior or weaken a gate.
+
+Affected owners: scripts/subscription_peers.py,
+scripts/qualify_owned_subscriptions.py, scripts/subscription_oracle.py and its
+existing tests; scripts/testdata/owned_lifecycle.go.txt; narrowly scoped
+transport/native test seams and required inventories. The original
+scripts/testdata/sdk_lifecycle.go.txt and raw SDK comparisons remain unchanged.
+
+Exit: no blocker in the feasibility cases; the diagnostic/observer additions
+are independently required and caught by deliberate dropped-body, lost-stderr,
+false-exit, missing-event and omitted-case plants. Retain the unmodified library's
+actual failed causal reproduction as evidence for L2. A source-level race is
+not relabeled as the observed runtime cause without that evidence.
+
+#### L2 — One owned state machine and truthful completion
+
+1. Implement SA20 A using private concrete connection and operation state, with
+   explicit monotonic transitions and immutable per-operation identity/budget.
+   Register admitted wire work before the receiving-middleware gap; bind the
+   actual SDK session/request context later. Account queued, rejected and
+   short-circuited requests as well as successfully dispatched handlers.
+2. Separate admitted, acknowledgment pending/committed, active, end-reserved,
+   cancel committed, handler returned, response written/flushed/suppressed or
+   failed, SDK drained, and cleanup joined. Not every request visits every state;
+   notifications require no response, and SDK peer cancellation may suppress it.
+   No shared mutable global routing authority or unbounded retired-ID tombstones.
+3. Serialize ack/readiness, update admission, terminal reservation and retirement.
+   A client cancel observed before the server's terminal reservation wins;
+   a server reservation before client cancel owns at most one cancellation,
+   while the SDK still controls any peer-requested response suppression. Check
+   caller cancellation before commit, roll back an uncommitted reservation, and
+   preserve uncertainty after commit. Reject a queued stale operation generation
+   after ID reuse. Session-plus-ID calls continue to select the current active
+   invocation; document the absence of a public generation token.
+4. Keep readiness callbacks outside all ownership locks, including the operation
+   gate. Pre-ack End returns not-ready. Preserve synchronous End from readiness,
+   nil callbacks, exact string/integer IDs and empty/subset accepted filters.
+   Define and test one dispatch of a subscriptions/listen per admitted operation;
+   a duplicate/concurrent next call must not create two SDK listens under one
+   lifecycle owner or repeat registration/cleanup. Any broader middleware
+   dispatch-semantics change requires review rather than an implicit retry rule.
+5. Transfer typed carrier facts through the proven L1 seam. Release carrier
+   locks before publishing facts; fact sinks use only short state operations and
+   never acquire the operation gate or run application callbacks. Retain SDK
+   resource cleanup/result dispatch; do not synthesize a successful completion.
+6. Implement one shutdown attempt per scope: valid initiation quiesces ingress,
+   ends live listens, drains required handler/wire outcomes, then closes the
+   original SDK session and joins actual SDK/carrier/abort cleanup. Cover normal
+   requests queued alongside listens, late/rejected ingress, and independent bad
+   carriers. Start abort ownership before any potentially blocking work. Avoid
+   holding registry locks across Connect/Close, IO, callbacks or waits.
+7. Implement the proposed initiator/observer context policy in the MADR. An
+   already-canceled first call makes no teardown mutation. The first valid
+   initiator owns the earlier caller/five-second bound; later caller deadlines
+   end their waits without restarting/canceling that attempt. Uncooperative work
+   returns explicit incomplete shutdown and stays owned until it truly ends.
+   Session Close, server Shutdown and Run use this same owner.
+8. Separate early failure signaling from completed cleanup. Err retains primary,
+   distinct SDK/secondary/cleanup causes and outcome uncertainty. Wait uses the
+   actual completion witness or its caller deadline, retaining known causes.
+   Join started AfterFunc callbacks that own lifecycle resources. Connect and
+   callback-created client/server views share the same scope and local identity.
+   Route the accepted progress entry points through that operation owner.
+
+Affected owners: mcp/subscriptions.go, dispatch.go, middleware_bridge.go,
+server.go, session.go, client.go, request.go, transport_lifecycle.go and existing
+handler bridges; internal/transporthandle/failure.go, emission.go, IO/stdio/HTTP
+guards and their narrow shared internal contracts. Choose functional files
+within mcp and existing internal packages; no new top-level Go package sprawl.
+
+Exit: no blocker; LO01–LO05 and LO11 owner/view cases pass with deterministic
+held-event interleavings, not sleeps. Catch early Close, early retirement,
+unserialized readiness, duplicate listen dispatch, wrong generation, false
+completion, missing cleanup cause/uncertainty and detached-callback plants.
+Keep independent observation and SDK response suppression authoritative.
+
+#### L3 — Complete carrier, native and publication fault handling
+
+1. Implement only the public seams whose L1 feasibility passed. Ordinary SDK
+   acknowledgment/update/final writes and extension emission use the same
+   tracked carrier-operation/abort ownership, preserving SDK-private hooks.
+   No expired queued End may execute later or abort another carrier's write.
+2. Preserve caller HTTP deadlines; do not clear an unknown deadline or claim to
+   restore it using an API with no getter. Bind the HTTP abort lease to the
+   actual handler lifetime and join every already-acquired abort before returning
+   ServeHTTP. Verify real HTTP/1 and HTTP/2, wrapper Unwrap capabilities, exact
+   POST/SSE stream routing, partial/short writes, flush errors and existing
+   application WriteTimeout policy. Unsupported capabilities retain their
+   explicit feasibility blocker; they are not a hidden feature-disable path.
+3. Complete native fault behavior without relaxing borrowed stdout or exclusive
+   stream ownership. Bound cancellation/retry state and deduplicate repeated
+   native errors. Qualify cancel-before-kernel-entry, permanent cancel failure,
+   failed Unix wake, descriptor/handle lifecycle and all admitted stream kinds.
+   Return a truthful bounded incomplete/uncertain outcome when appropriate;
+   retain and eventually join actual work, never claim an unjoined worker ended.
+4. Implement per-publication caller-context and delivery-error attribution using
+   the proven public SDK path, retaining SDK recipients/filters. Snapshot params
+   before dispatch. Aggregate independent recipient failures, continue required
+   independent cleanup, and prevent cross-publication errors or markers escaping
+   onto the wire. A stopped/inactive recipient is distinct from a failed write.
+5. Propagate the immutable carrier/operation budget to snapshots, canonical DTO
+   encoding and bridge conversions through their proper existing owners. Assign
+   identical raw checks once per unchanged value; keep canonical-schema and
+   carrier-framing checks that establish different invariants. Prove mandatory
+   detection remains with exact boundary and removed-check plants. Generated
+   budget changes must go through the existing generator/publication workflow.
+
+Exit: no blocker; LO06–LO09 and the runtime portion of LO12 pass required native,
+HTTP, fault and per-publication controls. Every new gate is caught failing on a
+deliberate scratch defect. No permanent-fault, unsupported-carrier, unjoined
+cleanup or caller-policy exception is advertised as qualified.
+
+#### L4 — Existing Stage 7 integration and qualification exit
+
+1. Complete the already accepted D1 modern API/local ConnectionID migration,
+   D2 shared progress ownership and D3 InputPolicy/canonical capabilities paths.
+   Apply the same cancellation/retirement/budget owner; do not introduce a second
+   registry or normalization path. Retain all other SA01–SA11 requirements,
+   including HTTP metadata/validation and complete framing tests.
+2. After the candidate-plus-extension cases pass, execute the existing SA13
+   controlled dependency/mapping/profile audit and generator publication owner.
+   Keep the root v1.8.0 pin until that exit authorizes actual adoption. Do not
+   edit generated outputs or bypass frozen SDK/mapping guards. Requalify SA07's
+   complete generated-codec budget path and all affected API/provenance snapshots.
+3. Run the independent oracle and full real-library inventory against one frozen
+   candidate identity. Account LO01–LO12, SA/SE and existing runtime/generator
+   requirements through current Make/gate owners without duplicate scans. Normal
+   builds/tests/operations use CGO off; only the supported native race lane
+   enables it. Select/queue hosts using available-dev-hosts for native
+   Windows/amd64, Linux/amd64, macOS/arm64 and additional WSL, preferred and floor
+   compilers, and required resource/budget checks. Positive matrix runs must be
+   unmodified source; plants are separately failing controls.
+4. Qualify an isolated downstream module receiving the actual published module
+   graph, without consumer replace/vendor patches. Demonstrate the selected
+   readiness/End API and graceful shutdown intended for mcp-server-magictools.
+   Its real repository remains unchanged. Retain raw unmodified SDK failures as
+   comparisons; no required library failure becomes expected-green.
+5. Update evidence, API/migration docs, manifests, paired record status and the
+   first-consumer readiness assessment to the actual qualified state. Run the
+   required pre-add, records/links, Markdown, identifier and branch/hook checks.
+   Commit only a coherent qualified phase under the existing main approval.
+
+Exit: no blocker; every decided case tested, every new gate's planted defect
+caught, no omitted/unscored/expected-failure case or unfinished cleanup hidden by
+a successful command. Only this complete exit supports Stage 7 qualification;
+consumer migration, push, tag or release still requires its own authorization.
+
+#### One acceptance owner per audit finding
+
+These names identify proposed required acceptance groups; actual Go/Python/native
+tests and independently maintained case inventories must match the established
+repository harness conventions. They are not installed or passing gates yet.
+
+| Audit group | Proposed test owner and cases | Repair subphase |
+| :--- | :--- | :--- |
+| LO01 | TestLO01ShutdownDrain: held final response, ordinary request plus two listens; session/server/Run; early-Close plant | L1 evidence, L2 repair |
+| LO02 | TestLO02OperationRetirement: admitted/queued/rejected/short-circuit, both client/end races, EOF with work before middleware, reused IDs; early-retirement/wrong-generation plants | L2 |
+| LO03 | TestLO03ReadinessOrdering: held ack, update immediately after observed ACK, synchronous End, nil callback, empty/subset filter, duplicate next; unsynchronized-readiness plant | L2 |
+| LO04 | TestLO04FailureAndCompletion: delayed failing closer, concurrent Wait/Err, SDK plus carrier causes, canceled/short/flush write uncertainty; dropped-cause/early-done/uncertainty plants | L2 |
+| LO05 | TestLO05ShutdownOwnership: expired first context, two observers with different deadlines, late ingress, uncooperative callback/handler and eventual cleanup; restarted/late-abort/false-complete plants | L2 |
+| LO06 | TestLO06HTTPWriterLifetime: actual HTTP/1/2 WriteTimeout, deadline-incapable wrapper, blocked/short/flush writes, abort held across handler finish, independent POST; cleared-deadline/wrong-stream/late-abort plants | L1 feasibility, L3 |
+| LO07 | TestLO07NativeAbortFaults: each admitted native stream kind, permanent Windows cancel fault, failed Unix wake, repeated-error memory, original ownership/state and actual joins; missing-abort/unbounded-retention/false-join plants | L1 feasibility, L3 |
+| LO08 | TestLO08PublicationOwnership: concurrent publications, separate deadlines/errors, one stalled/bad recipient and one healthy recipient, caller snapshot and metadata collision; lost-context/error/marker-leak plants | L1 feasibility, L3 |
+| LO09 | TestLO09CarrierWriteOwnership: blocked ordinary ack/update/final response followed by End/shutdown, expired queued End and independent carrier; missing-active-abort/late-queued-write plants | L1 feasibility, L3 |
+| LO10 | TestLO10QualificationEvidence: bounded stderr pressure/body/exit preservation, failed control plus observed terminal events, complete inventory; deliberately missing each evidence/case type | L1, L4 |
+| LO11 | TestLO11SharedViews plus accepted SA01/SA02: Connect/callback Wait/Err/ConnectionID, exact active progress context/token, no post-terminal progress; detached-view/wrong-token plants | L2 foundation, L4 |
+| LO12 | TestLO12BudgetAndCheckOwnership plus SA07: actual default/explicit/large/depth payloads and concurrent policies through codec/carrier/generator, once-owned checks; missing-check/default-budget leakage plants | L3 runtime, L4 generated integration |
+
+Rollback/recovery: preserve the unqualified draft and evidence; do not destroy
+user work or rewrite published history. Failed feasibility/qualification leaves
+the stage explicitly incomplete and returns to the owner with evidence and
+three compliant resolutions. No fallback transport, retry, filter serialization,
+assertion relaxation or mutation in another repository is an approved rollback.
+
 ### 2026-11-29 — Owner selected C: full lifecycle ownership audit
 
 The owner selected C from the pass-10 continuation options. The investigation
@@ -1975,7 +2705,7 @@ diagnostics, not compilation failures. They are not successful native-positive
 matrix runs. The native floor, full positive matrix, WSL, supported race and
 remaining SE fault/budget/adoption cases have not been requalified for pass 10.
 
-#### Deviation awaiting owner review — shutdown diagnosis and source allowance
+#### Historical continuation review — C selected on 2026-11-29
 
 The first unmodified shutdown qualification fails at
 scripts/qualify_owned_subscriptions.py:33, the public control call. Its two exact
@@ -2001,7 +2731,9 @@ resolutions, recommended first:
 
 Doing nothing leaves SE10 and Stage 7 unqualified. No phase commit, dependency
 adoption, release or first-consumer readiness follows from the sixteen passing
-wire cases. Product source remains frozen pending the owner's selection.
+wire cases. On 2026-11-29 the owner selected C. The completed audit and proposed
+L1–L4 repairs are recorded above; product source remains frozen pending review
+of that new implementation proposal.
 
 ### 2026-11-28 — SA19 A accepted; pass 9 correction and subscription extension
 

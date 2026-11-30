@@ -1,0 +1,59 @@
+//go:build darwin || linux
+
+package transporthandle
+
+import (
+	"errors"
+	"os"
+	"sync"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
+
+// The qualifier redirects only the isolated copy's Poll call to this seam.
+var l1Poll = unix.Poll
+
+func l1NativeFault(t *testing.T) (*nativeStream, *os.File, <-chan struct{}, <-chan struct{}, func(), error, func(*testing.T, *nativeStream)) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeNativeTestFile(t, reader); closeNativeTestFile(t, writer) })
+	stream, err := newNativeStream(reader, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A real EBADF on wake write while a retained original writer prevents HUP.
+	// This isolates failed wake from the separate, successful close/HUP path.
+	originalWake := stream.wake[1]
+	badWake, err := unix.Dup(stream.wake[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.wake[1] = badWake
+	entered, readDone := make(chan struct{}), make(chan struct{})
+	oldPoll := l1Poll
+	var enterOnce sync.Once
+	l1Poll = func(fds []unix.PollFd, timeout int) (int, error) {
+		enterOnce.Do(func() { close(entered) })
+		return unix.Poll(fds, timeout)
+	}
+	t.Cleanup(func() { l1Poll = oldPoll })
+	go func() {
+		defer close(readDone)
+		if _, err := stream.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("FAIL L1.native-wake-read-cause: %v", err)
+		}
+	}()
+	release := func() {
+		if _, err := unix.Write(originalWake, []byte{1}); err != nil {
+			t.Errorf("FAIL L1.native-wake-release: %v", err)
+		}
+		if err := unix.Close(originalWake); err != nil {
+			t.Errorf("FAIL L1.native-wake-release-close: %v", err)
+		}
+	}
+	return stream, reader, entered, readDone, release, unix.EBADF, func(*testing.T, *nativeStream) {}
+}

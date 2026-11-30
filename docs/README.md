@@ -17,11 +17,14 @@ This tree holds three kinds of document:
 | :--- | :--- | :--- | :--- |
 | 0001 | MADR | [Adopt the fleet workspace scaffold](decisions/0001-MADR-workspace-scaffold.md) | accepted |
 | 0001 | PLAN | [Implement the fleet workspace scaffold](decisions/0001-PLAN-workspace-scaffold.md) | in-progress |
-| 0002 | MADR | [Build a schema-driven MCP framework](decisions/0002-MADR-build-schema-driven-mcp-framework.md) | accepted — SA17/SA18/SA19 A approved |
-| 0002 | PLAN | [Implement the schema-driven MCP framework](decisions/0002-PLAN-build-schema-driven-mcp-framework.md) | in-progress — pass 9 prerequisites qualified; pass 10 wire cases pass, shutdown fails; continuation review pending |
+| 0002 | MADR | [Build a schema-driven MCP framework](decisions/0002-MADR-build-schema-driven-mcp-framework.md) | accepted — A public SDK close witness; spec-defined era ruling and v0.x re-baseline accepted 2026-11-29 |
+| 0002 | PLAN | [Implement the schema-driven MCP framework](decisions/0002-PLAN-build-schema-driven-mcp-framework.md) | in-progress — L1 pass 17, public request closing witness |
 | 0002 | REPORT | [Qualify MCP framework boundaries](reports/0002-REPORT-qualify-mcp-framework-boundaries.md) | complete |
 | 0002 | REPORT | [Stage 0 grounding and framework inventory](reports/0002-REPORT-stage-0-framework-inventory.md) | historical; prerequisite repairs qualified in paired PLAN |
 | 0002 | REPORT | [Public runtime SDK-forwarding audit](reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md) | complete — contract decisions and Stage 7 repairs proposed |
+| 0002 | REPORT | [Subscription lifecycle ownership audit](reports/0002-REPORT-subscription-lifecycle-ownership-audit.md) | complete — SA20 A and SA21 A accepted; L1 in progress |
+| 0002 | REPORT | [Critical path to v0.1.0](reports/0002-REPORT-v010-critical-path.md) | complete — remaining implementation and release gates assessed |
+| 0002 | REPORT | [Release preparation ledger](reports/0002-REPORT-release-preparation-ledger.md) | prepared inputs verified; conformance/benchmark/gate execution remains |
 | 0003 | MADR | [Name the Bash and heredocs deny hook](decisions/0003-MADR-name-bash-heredoc-hook.md) | accepted |
 | 0003 | PLAN | [Name the Bash and heredocs deny hook](decisions/0003-PLAN-name-bash-heredoc-hook.md) | implemented |
 | 0004 | REPORT | [Stage 1 execution: modules, tool pins, and honest gates](reports/0004-REPORT-stage-1-modules-tool-pins-gates.md) | historical; prerequisite repairs qualified in paired PLAN |
@@ -37,6 +40,9 @@ This tree holds three kinds of document:
 | 0014 | MADR | [Organize MCP packages by capability and dependency ownership](decisions/0014-MADR-organize-mcp-runtime-package.md) | accepted |
 | 0014 | PLAN | [Implement functional MCP packages and scoped internals](decisions/0014-PLAN-organize-mcp-runtime-package.md) | complete — qualified migration committed as c28f603 |
 | 0015 | REPORT | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) | complete — critical path identified; no adoption work authorized |
+| 0016 | MADR | [Adopt go-mcp-lib in the first fleet consumers](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) | accepted |
+| 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phase 0 |
+| 0017 | REPORT | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) | complete — owner ruled: not adopted (0002 OA01) |
 
 ## I want to…
 
@@ -48,11 +54,16 @@ This tree holds three kinds of document:
 | review the selected CI/CD policy | [CI/CD standardization assessment](reports/0009-REPORT-cicd-standardization-assessment.md) |
 | understand the audit that required repairs before Stage 7 | [Pre-Stage 7 completion audit](reports/0011-REPORT-pre-stage-7-completion-audit.md) |
 | review the Stage 7 API decisions and forwarding gaps | [Public runtime SDK-forwarding audit](reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md) |
+| review shutdown, cancellation, writer and cleanup ownership | [Subscription lifecycle ownership audit](reports/0002-REPORT-subscription-lifecycle-ownership-audit.md) |
 | review the qualified prerequisite repairs and next stage | [R1–R5 execution record](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#execution-record) |
 | compare repair implementation options | [R1–R5 research, recommendations and required work](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#research-refinement--2026-11-25) |
 | streamline local checks without losing coverage | [Local gate duplication assessment](reports/0012-REPORT-local-gate-duplication-assessment.md) |
 | organize library source below the repository root | [Library package layout assessment](reports/0013-REPORT-library-package-layout-assessment.md) |
 | see what blocks MagicTools adopting this library | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) |
+| decide whether the API should use OpenAPI | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) |
+| follow the adoption path for duckduckgo, recall and magictools | [0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) |
+| review the path to a fully implemented v0.1.0 | [Release critical path](reports/0002-REPORT-v010-critical-path.md) |
+| resume conformance, benchmark and gate preparation | [Release preparation ledger](reports/0002-REPORT-release-preparation-ledger.md) |
 | migrate an application's runtime import | [Runtime import migration guide](guides/runtime-import-migration.md) |
 | generate, check or recover the protocol contract | [Generation and recovery guide](guides/generate-protocol.md) |
 | review the Make targets this repository needs | [Makefile reassessment](reports/0012-REPORT-local-gate-duplication-assessment.md#makefile-reassessment--2026-11-27) |
