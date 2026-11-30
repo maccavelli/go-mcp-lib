@@ -582,6 +582,170 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
         "test": "TestDefaultLegacySessionTimeout"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolOwnedTypes"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolUnions"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolUnionVariants"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolSchemaBindings"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolNumberExactness"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolIdentifierBranches"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/protocoltest",
+        "test": "TestProtocolFieldSemantics"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/codec",
+        "test": "TestMarshalLegacyOmitEmpty"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestToolOutputOmitEmptyKeepsV1Meaning"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestPromptListAndGetLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestPromptGetRejections"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestPromptPagination"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestPromptOperationsOnUnavailableSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestResourceTemplateLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestCompletionLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestCompletionUnavailable"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestDiscoverLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInputRequiredFulfillmentLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInputRequiredCallbackFailures"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInputRequiredCancelledDuringFulfillment"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInputRequiredRoundBounds"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRequireInputValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestProgressBothDirectionsLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOptionsAreDetachedSnapshots"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerRunLifecycle"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerShutdownLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSessionWaitBounds"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestToolHandlerErrorClassesLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacyHTTPSessionIdentity"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSchemaDefaultsLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSchemaDeclarationRejections"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestPointerOutputZeroValueLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMiddlewareOwnedViewPerMethodLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMiddlewareShortCircuitPerMethodLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMiddlewareWrongResultTypeLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientConstructionAndConnectRefusals"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerConnectRefusals"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSubscriptionCapabilityLive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestElicitOnModernSessionRefused"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestProbeAfterEndKeepsCleanOutcome"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClosedClientSessionOperations"
       }
     ],
     "generator": [
@@ -980,6 +1144,58 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
         "test": "TestRepairA12OpenRace"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestPublishFaultSweep"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestRecoverFaultSweep"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestJournalValidationRejectsEveryMalformation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestJournalStageBytesAreVerified"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestInspectAndRecoverEdges"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestPublishRefusals"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestPublishRequiresRecoveryOfUnfinishedJournal"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestLockOwnershipIsVerifiedOnRelease"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestPriorStageCleanupIsVerifiedBeforeDeletion"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestStagingDirectorySwapIsDetected"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/publish",
+        "test": "TestFailedWriteCleanupSparesAReplacedFile"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/testenv",
+        "test": "TestSDKDirResolvesThePinnedSource"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/testenv",
+        "test": "TestSDKDirRefusesUnpreparedInputs"
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/qualify",

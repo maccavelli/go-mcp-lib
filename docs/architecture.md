@@ -121,8 +121,10 @@ runtime's package-inventory query rather than run a second Go source scan.
 candidate check. `make docs-check` combines record/link and Markdown checks.
 `make gate-selftest` exercises the checkers against broken scratch inputs.
 `make setup-network` explicitly prepares pinned tools/dependencies; ordinary
-checks run offline. Heavy Make targets use the operator's fleet selection and
-shared host queues. Native Windows/amd64, Darwin/arm64 and physical Linux/amd64
+checks run offline. `make coverage-check` measures both modules cross-package
+(`-coverpkg=./...`) and fails when any package or module total is below 80%.
+Heavy Make targets, including `coverage-check`, run on the session host through
+the shared `run-heavy` queue rather than a fleet-host selection. Native Windows/amd64, Darwin/arm64 and physical Linux/amd64
 qualification is supplemented by WSL. Ordinary builds and tests force CGO off;
 CGO is enabled only for separately queued race tests on an eligible host.
 
@@ -159,7 +161,9 @@ instance validation. The 36 original URI/template cases exercise the production
 semantic checkers; other vendored formats exercise annotation behavior.
 
 Owned codecs preserve exact raw numbers, field presence, unknown members and
-native JSON v2 semantics. Differential tests exercise actual SDK legacy hooks.
+native JSON v2 semantics, except that `Marshal` applies legacy `omitempty`
+semantics so SDK-aliased structs omit zero optional fields (for example progress
+`total`). Differential tests exercise actual SDK legacy hooks.
 The pinned SDK's dynamic `any` decoding can round large numbers; a passing owned
 codec differential does not establish lossless SDK transport behavior. R5 and
 the guarded transport stages have separate live-boundary obligations; runtime

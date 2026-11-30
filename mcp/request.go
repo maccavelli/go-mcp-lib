@@ -101,7 +101,9 @@ type PromptRequest = RequestContext[mcplib.GetPromptRequestParams]
 type ResourceRequest = RequestContext[mcplib.ReadResourceRequestParams]
 
 // ToolHandler preserves SDK input inference and typed output fulfillment while
-// keeping the request, session and explicit result on the owned API.
+// keeping the request, session and explicit result on the owned API. Out is
+// encoded with JSON v2 except that the omitempty tag keeps its encoding/json v1
+// meaning (zero numbers and false are omitted); use omitzero for the v2 meaning.
 type ToolHandler[In, Out any] func(context.Context, *ToolRequest, In) (*mcplib.CallToolResult, Out, error)
 
 // PromptHandler returns the owned response to a prompts/get request.

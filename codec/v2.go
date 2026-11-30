@@ -7,12 +7,17 @@ import (
 	json "encoding/json/v2"
 )
 
-// Marshal encodes native JSON v2 semantics and checks the explicit raw bounds.
+// Marshal encodes with JSON v2 and checks the explicit raw bounds. The one
+// exception is the omitempty tag, which keeps its encoding/json v1 meaning:
+// zero numbers, false, empty strings, nil pointers and nil or empty maps and
+// slices are omitted. Callers who want the v2 behaviour should use omitzero.
 func Marshal(value any, bounds Bounds) ([]byte, error) {
 	if err := validBounds(bounds); err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(value)
+	// SDK-aliased structs carry v1 `omitempty` tags on numbers and bools; the
+	// v2 definition would emit their zero values (for example "total":0).
+	body, err := json.Marshal(value, jsonv1.OmitEmptyWithLegacySemantics(true))
 	if err != nil {
 		return nil, err
 	}

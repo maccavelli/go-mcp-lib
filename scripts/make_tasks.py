@@ -8,9 +8,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 import gate
-from gate_common import precheck, report, run
+from gate_common import linter_executable, precheck, report, revive_executable, run, selected_modules
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
@@ -20,7 +21,9 @@ LEAF_GOALS = {"setup": {"setup"}, "setup-network": {"setup"},
               "docs-check": {"records", "markdown"}, "inventory-check": {"inventory"},
               "generate-check": {"generated"}, "build-check": {"generated"},
               "gate-selftest": {"selftest", "lint-controls"}, "lint-selftest": {"lint-controls"},
-              "help": set(), "all": set()}
+              "coverage-check": {"coverage"}, "help": set(), "all": set()}
+COVERAGE_FLOOR = 80
+HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage"}
 GOALS = {**MODULE_GOALS, **LEAF_GOALS}
 
 
@@ -54,6 +57,23 @@ def command(case: str, args: list[str], cwd: Path = ROOT, *, network: bool = Fal
     return report(case, [] if result.returncode == 0 else [f"exit {result.returncode}"])
 
 
+def coverage(module: str) -> int:
+    """Measure each module cross-package and hold every package and the total to the floor."""
+    tools = {"GO_MCP_LINTER": linter_executable(ROOT), "GO_MCP_REVIVE": revive_executable(ROOT)}
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="mcp-coverage-") as directory:
+        for name, relative in selected_modules(module):
+            profile = Path(directory) / f"{name}.out"
+            result = run(["go", "test", "-vet=off", "-count=1", "-coverpkg=./...", f"-coverprofile={profile}", "./..."],
+                         ROOT / relative, timeout=3600, env_updates=tools)
+            if result.returncode:
+                failures += report(f"coverage.{name}.test", [f"go test exit {result.returncode}: {(result.stdout + result.stderr)[-2000:]}"])
+                continue
+            failures += command(f"coverage.{name}", [sys.executable, "-B", "scripts/coverage_report.py",
+                                                     "--min", str(COVERAGE_FLOOR), str(profile)])
+    return failures
+
+
 def execute(goals: list[str], module: str, checks: frozenset[str], leaves: frozenset[str]) -> int:
     pins = json.loads((ROOT / "tools/versions.json").read_text())
     failures = 0
@@ -77,10 +97,13 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
         version = pins["lint"]["markdownlint-cli2"]["version"]
         failures += command("markdown", ["npx", "--offline", "--yes", f"markdownlint-cli2@{version}"])
     if "selftest" in leaves:
-        for name in ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py"):
+        for name in ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py",
+                     "test_coverage_report.py"):
             failures += command(name, [sys.executable, "-B", "scripts/" + name])
     if "lint-controls" in leaves:
         failures += command("lint-controls", [sys.executable, "-B", "scripts/verify_make_lint.py"])
+    if "coverage" in leaves:
+        failures += coverage(module)
     return int(bool(failures))
 
 
@@ -96,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         if not checks and not leaves:
             print_help()
             return 0
-        heavy = bool("test" in checks or leaves & {"generated", "selftest", "setup", "lint-controls"})
+        heavy = bool("test" in checks or leaves & HEAVY_LEAVES)
         ticket = os.environ.get("DEV_HOST_QUEUE_TICKET")
         if args.worker and heavy and not ticket:
             raise ValueError("heavy worker requires an admitted host queue ticket")

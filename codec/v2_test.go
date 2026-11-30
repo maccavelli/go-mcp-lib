@@ -48,3 +48,31 @@ func TestRepairA15V2EntryPoints(t *testing.T) {
 		}
 	}
 }
+
+// sdkStyle mirrors SDK structs that rely on the v1 omitempty definition.
+type sdkStyle struct {
+	Total   float64 `json:"total,omitempty"`
+	Count   int     `json:"count,omitempty"`
+	Flag    bool    `json:"flag,omitempty"`
+	Name    string  `json:"name,omitempty"`
+	Keep    float64 `json:"keep"`
+	Pointer *int    `json:"pointer,omitempty"`
+}
+
+func TestMarshalLegacyOmitEmpty(t *testing.T) {
+	body, err := Marshal(sdkStyle{}, DefaultBounds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"keep":0}` {
+		t.Fatalf("zero omitempty fields were emitted: %s", body)
+	}
+	one := 0
+	body, err = Marshal(sdkStyle{Total: 1.5, Count: 2, Flag: true, Name: "n", Pointer: &one}, DefaultBounds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"total":1.5,"count":2,"flag":true,"name":"n","keep":0,"pointer":0}` {
+		t.Fatalf("non-zero omitempty fields lost: %s", body)
+	}
+}

@@ -283,6 +283,22 @@ func (s *ClientSession) legacy() bool {
 		!transporthandle.IsModernRevision(s.sdk.InitializeResult().ProtocolVersion)
 }
 
+// ended reports a session closed locally or already terminated.
+func (s *ClientSession) ended() bool {
+	if s.failure == nil {
+		return false
+	}
+	if s.failure.LocalClosing() {
+		return true
+	}
+	select {
+	case <-s.failure.Done():
+		return true
+	default:
+		return false
+	}
+}
+
 // ID returns the connection's stable session identifier.
 func (s *ClientSession) ID() string {
 	if s == nil || s.sdk == nil {
@@ -298,6 +314,11 @@ func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
 	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
+	}
+	if s.ended() {
+		// The library's own probe bypasses the SDK's closed-connection check; a
+		// write on the ended carrier would record a spurious interruption.
+		return typed(ErrTransport, "session is closed", nil)
 	}
 	if s.legacy() {
 		if err := s.sdk.Ping(ctx, nil); err != nil {

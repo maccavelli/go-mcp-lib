@@ -28,6 +28,7 @@ func (e *engine) writeFile(ctx context.Context, name string, body []byte, mode o
 	if err != nil {
 		return err
 	}
+	created, createdErr := f.Stat()
 	n, writeErr := f.Write(body)
 	if writeErr == nil && n != len(body) {
 		writeErr = fmt.Errorf("publish: short write: %s", name)
@@ -42,7 +43,30 @@ func (e *engine) writeFile(ctx context.Context, name string, body []byte, mode o
 	if writeErr == nil && closeErr == nil {
 		closeErr = e.check(ctx, "close", name)
 	}
-	return errors.Join(writeErr, closeErr)
+	if writeErr != nil || closeErr != nil {
+		// O_EXCL made this file ours. A failed write must not leave an unowned
+		// filePending or journalPending, which makes every later publication refuse.
+		return errors.Join(writeErr, closeErr, removeCreated(root, relative, created, createdErr))
+	}
+	return nil
+}
+
+// removeCreated removes name only while it is still the file this call created.
+func removeCreated(root *os.Root, name string, created os.FileInfo, createdErr error) error {
+	if createdErr != nil {
+		return fmt.Errorf("publish: cannot verify created file identity: %w", createdErr)
+	}
+	current, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(created, current) {
+		return fmt.Errorf("publish: pending file identity changed: %s", name)
+	}
+	return root.Remove(name)
 }
 
 func (e *engine) directory(name string) (*os.Root, error) {

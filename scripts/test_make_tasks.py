@@ -70,6 +70,63 @@ class TestMakeFoundation(unittest.TestCase):
             self.assertNotIn("run-on-host", " ".join(run.call_args.args[0]))
             self.assertNotIn("--need", run.call_args.args[0])
 
+    def test_coverage_check_is_a_heavy_leaf_outside_pre_add_check(self):
+        self.assertEqual(make_tasks.selections(["coverage-check"]), (frozenset(), frozenset({"coverage"})))
+        self.assertNotIn("coverage", make_tasks.selections(["pre-add-check"])[1])
+        self.assertEqual(make_tasks.selections(["pre-add-check", "coverage-check"])[1], {"coverage"})
+        runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
+        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+                patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 3)) as run, \
+                patch.object(make_tasks, "execute") as execute:
+            self.assertEqual(make_tasks.main(["--module", "runtime", "coverage-check"]), 3)
+        execute.assert_not_called()
+        self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
+                                                 "python3", "-B", "scripts/make_tasks.py", "--worker",
+                                                 "--module", "runtime", "coverage-check"])
+        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(make_tasks.main(["--worker", "coverage-check"]), 1)
+        self.assertIn("queue ticket", output.getvalue())
+        print("CONTROL unadmitted-coverage-worker: FAIL heavy worker requires queue ticket")
+
+    def test_coverage_check_measures_each_module_cross_package_and_applies_the_floor(self):
+        goals = ["coverage-check"]
+        checks, leaves = make_tasks.selections(goals)
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(make_tasks, "run", return_value=completed) as go, patch.object(make_tasks, "command", return_value=0) as report_command, \
+                patch.object(make_tasks, "precheck") as precheck:
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 0)
+        precheck.assert_not_called()
+        self.assertEqual([call.args[1] for call in go.call_args_list], [make_tasks.ROOT, make_tasks.ROOT / "cmd/mcpgen"])
+        for call in go.call_args_list:
+            args = call.args[0]
+            self.assertEqual(args[:2], ["go", "test"])
+            self.assertIn("-coverpkg=./...", args)
+            self.assertIn("-count=1", args)
+            self.assertEqual(args[-1], "./...")
+            self.assertTrue(any(arg.startswith("-coverprofile=") for arg in args))
+            self.assertEqual(set(call.kwargs["env_updates"]), {"GO_MCP_LINTER", "GO_MCP_REVIVE"})
+        self.assertEqual([call.args[0] for call in report_command.call_args_list], ["coverage.runtime", "coverage.generator"])
+        for call in report_command.call_args_list:
+            args = call.args[1]
+            self.assertEqual(args[:5], [make_tasks.sys.executable, "-B", "scripts/coverage_report.py", "--min", "80"])
+            self.assertEqual(Path(args[5]).suffix, ".out")
+
+    def test_coverage_check_fails_when_a_module_is_below_the_floor_or_its_tests_fail(self):
+        goals = ["coverage-check"]
+        checks, leaves = make_tasks.selections(goals)
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(make_tasks, "run", return_value=completed), \
+                patch.object(make_tasks, "command", side_effect=[1, 0]) as report_command:
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 1)
+        self.assertEqual(report_command.call_count, 2, "a failing module must not hide the other module's floor")
+        broken = subprocess.CompletedProcess([], 2, "", "build failed")
+        with patch.object(make_tasks, "run", return_value=broken), patch.object(make_tasks, "command", return_value=0) as report_command, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(make_tasks.execute(goals, "generator", checks, leaves), 1)
+        report_command.assert_not_called()
+        self.assertIn("go test exit 2", output.getvalue())
+        print("CONTROL coverage-test-failure: FAIL go test exit 2")
+
     def test_heavy_goal_without_runner_fails_and_ticket_runs_locally(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=False), \
                 patch.object(make_tasks.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as output:
@@ -108,7 +165,7 @@ class TestMakeFoundation(unittest.TestCase):
                 "p=Path('probe.json')\ns=json.loads(p.read_text())\n"
                 "s['calls'].append(sys.argv[1:])\np.write_text(json.dumps(s))\n"
                 "raise SystemExit(s['exit'])\n")
-            for goals in (("lint", "test"), ("pre-add-check",), ("pre-add-check", "lint", "test")):
+            for goals in (("lint", "test"), ("pre-add-check",), ("pre-add-check", "lint", "test"), ("coverage-check",)):
                 for broken in (False, True):
                     with self.subTest(goals=goals, broken=broken):
                         (root / "probe.json").write_text(json.dumps({"exit": int(broken), "calls": []}))
