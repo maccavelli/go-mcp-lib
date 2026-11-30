@@ -12,7 +12,7 @@ The repository holds three modules, each tagged on its own:
 - `github.com/maccavelli/go-mcp-lib/cmd/mcpgen`, the maintainer generator. It
   is not tagged.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-30
 
 First release, for the first fleet consumers: `mcp-server-duckduckgo`,
 `mcp-server-recall` and `mcp-server-magictools`. The decision record is
@@ -63,6 +63,14 @@ Moving from `mcplib`: see the
 - `ConnectWithOptions` closes the transport on failure.
 - An HTTP 5xx is a transport error unless its body is the call's JSON-RPC
   error.
+- A request that needs a client capability the client did not declare is
+  rejected with -32021 and HTTP 400. `RequireInput` enforces this for the
+  input requests it would send.
+- Typed errors map to JSON-RPC codes: invalid params and rejected request
+  state are -32602, server faults are -32603.
+- On a modern connection the HTTP client ignores `Mcp-Session-Id`. A modern
+  `initialize` (one with a modern protocol header or `_meta`) is answered with
+  HTTP 404 and -32601.
 
 ### Transports (`transport`)
 
@@ -92,7 +100,16 @@ Moving from `mcplib`: see the
 
 - Every package in all three modules is at or above 80% statement coverage
   (`make coverage-check`). The `-race` suite passes on darwin/arm64,
-  linux/amd64 and windows/amd64.
+  linux/amd64 and windows/amd64. All three modules and their tests compile at
+  the Go 1.27.0 floor.
+- Official MCP conformance (runner 0.2.0-alpha.12, 2026-07-28 requirements,
+  `make conformance`):
+  - all 37 scored server requirements pass;
+  - all 7 applicable scored client requirements pass;
+  - the 25 scored client authorization scenarios are not applicable, because
+    no OAuth client is shipped;
+  - none of the 20 unscored or extension scenarios is counted as a pass, and
+    the four the library advertises have local tests.
 - A consumer acceptance suite exercises duckduckgo-, recall- and
   magictools-shaped fixtures in memory, over stdio and over HTTP, including
   legacy go-sdk v1.6.1 peers.
@@ -107,6 +124,10 @@ Moving from `mcplib`: see the
   error, because the legacy protocol has no equivalent.
 - `StateSealer` does not make state single use. One-time redemptions need
   server-side tracking.
+- On legacy sessions, the -32021 capability check covers sampling and
+  elicitation, not roots. go-sdk exposes legacy roots declarations only through
+  deprecated fields.
+- The tasks extension is not implemented.
 - The 2026-07-28 lifecycle edge cases recorded in the 0002 Stage 7 work, such
   as multi-listen shutdown ordering, are SDK-owned in this release. A
   library-owned lifecycle is on the v1.0 track.

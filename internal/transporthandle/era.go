@@ -146,6 +146,9 @@ func (e *Era) Legacy() bool {
 // handshaking reports a legacy handshake in flight or complete, which may
 // carry an HTTP session identifier.
 func (e *Era) handshaking() bool {
+	if e == nil {
+		return false
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.state == eraLegacy || e.initPending

@@ -173,7 +173,7 @@ class TestMakeFoundation(unittest.TestCase):
                 "p=Path('probe.json')\ns=json.loads(p.read_text())\n"
                 "s['calls'].append(sys.argv[1:])\np.write_text(json.dumps(s))\n"
                 "raise SystemExit(s['exit'])\n")
-            for goals in (("lint", "test"), ("pre-add-check",), ("pre-add-check", "lint", "test"), ("coverage-check",)):
+            for goals in (("lint", "test"), ("pre-add-check",), ("pre-add-check", "lint", "test"), ("coverage-check",), ("conformance",)):
                 for broken in (False, True):
                     with self.subTest(goals=goals, broken=broken):
                         (root / "probe.json").write_text(json.dumps({"exit": int(broken), "calls": []}))
@@ -201,6 +201,50 @@ class TestMakeFoundation(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "FAIL pre-add hook cannot discover literal target"):
                 assert_discoverable(path)
             print("CONTROL shared-only-target: FAIL pre-add hook cannot discover literal target")
+
+
+class TestConformanceLeaf(unittest.TestCase):
+    """PLAN 0016 Phase 5: the official conformance run is a heavy make leaf."""
+
+    def test_conformance_is_a_heavy_leaf_outside_pre_add_check(self):
+        self.assertEqual(make_tasks.selections(["conformance"]), (frozenset(), frozenset({"conformance"})))
+        self.assertIn("conformance", make_tasks.HEAVY_LEAVES)
+        for goal in ("pre-add-check", "gate-selftest", "coverage-check", "test"):
+            self.assertNotIn("conformance", make_tasks.selections([goal])[1], f"FAIL {goal} runs conformance")
+        runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
+        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+                patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 5)) as run, \
+                patch.object(make_tasks, "execute") as execute:
+            self.assertEqual(make_tasks.main(["conformance"]), 5)
+        execute.assert_not_called()
+        self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
+                                                 "python3", "-B", "scripts/make_tasks.py", "--worker",
+                                                 "--module", "all", "conformance"])
+        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(make_tasks.main(["--worker", "conformance"]), 1)
+        self.assertIn("queue ticket", output.getvalue())
+        print("CONTROL unadmitted-conformance-worker: FAIL heavy worker requires queue ticket")
+
+    def test_conformance_runs_the_harness_and_propagates_failure(self):
+        goals = ["conformance"]
+        checks, leaves = make_tasks.selections(goals)
+        with patch.object(make_tasks, "command", return_value=0) as harness, patch.object(make_tasks, "precheck") as precheck:
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 0)
+        precheck.assert_not_called()
+        harness.assert_called_once_with("conformance", [make_tasks.sys.executable, "-B", "scripts/conformance.py"])
+        with patch.object(make_tasks, "command", return_value=1):
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 1, "FAIL failed conformance passed")
+        print("CONTROL conformance-failure: FAIL conformance harness exit propagates")
+
+    def test_selftest_runs_the_conformance_python_tests_not_the_harness(self):
+        goals = ["gate-selftest"]
+        with patch.object(make_tasks, "command", return_value=0) as commands:
+            self.assertEqual(make_tasks.execute(goals, "all", *make_tasks.selections(goals)), 0)
+        names = [call.args[0] for call in commands.call_args_list]
+        self.assertIn("test_conformance.py", names, "FAIL conformance self-tests not in the Python self-test list")
+        self.assertNotIn("conformance", names, "FAIL gate-selftest runs the conformance harness")
+        call = commands.call_args_list[names.index("test_conformance.py")]
+        self.assertEqual(call.args[1], [make_tasks.sys.executable, "-B", "scripts/test_conformance.py"])
 
 
 class TestFleetModuleSelection(unittest.TestCase):

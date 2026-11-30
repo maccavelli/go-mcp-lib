@@ -169,6 +169,16 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		if legacy && request.Method == http.MethodGet {
 			return t.legacyStream(request)
 		}
+		if !legacy && request.Method == http.MethodDelete {
+			// FA36: a modern connection has no session to end. The SDK sends
+			// DELETE from inside its own Close, so the answer is a local empty
+			// 2xx: recording a failure here would re-enter that Close.
+			if request.Body != nil {
+				_ = request.Body.Close()
+			}
+			return &http.Response{StatusCode: http.StatusNoContent, Status: "204 No Content", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+				Header: http.Header{}, Body: http.NoBody, Request: request}, nil
+		}
 		if !legacy || request.Method != http.MethodDelete {
 			if request.Body != nil {
 				_ = request.Body.Close()
@@ -261,9 +271,11 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 	if response == nil || response.Body == nil {
 		return nil, t.failure.Fail(rejection("HTTP response body missing"))
 	}
-	if response.Header.Get("Mcp-Session-Id") != "" && !t.era.handshaking() {
-		_ = response.Body.Close()
-		return nil, t.failure.Fail(rejection("legacy HTTP session rejected"))
+	if !t.era.handshaking() {
+		// FA36: a modern exchange ignores Mcp-Session-Id. Removing it before
+		// the SDK reads the response means it is never stored, so no later
+		// request carries it and Close sends no DELETE.
+		response.Header.Del("Mcp-Session-Id")
 	}
 	if response.StatusCode >= 500 && !probe {
 		// A 5xx whose body is a JSON-RPC error response to this request is the

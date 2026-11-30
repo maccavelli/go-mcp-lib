@@ -86,7 +86,8 @@ func AddPrompt(s *Server, reg *PromptRegistration, handler PromptHandler) error 
 		if err != nil {
 			return nil, typed(ErrProtocol, "prompt request", err)
 		}
-		owned := &PromptRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
+		owned := &PromptRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request),
+			declared: requestCapabilities(request)}
 		result, err := handler(ctx, owned)
 		if err != nil {
 			return nil, typed(ErrToolCall, "prompt handler failed", err)
@@ -217,7 +218,8 @@ func resourceHandlerBridge(handler ResourceHandler) sdk.ResourceHandler {
 		if err != nil {
 			return nil, typed(ErrProtocol, "resource request", err)
 		}
-		owned := &ResourceRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
+		owned := &ResourceRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request),
+			declared: requestCapabilities(request)}
 		result, err := handler(ctx, owned)
 		if err != nil {
 			return nil, typed(ErrToolCall, "resource handler failed", err)

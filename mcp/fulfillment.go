@@ -149,6 +149,10 @@ func requestFailure(ctx context.Context, kind error, message string, err error) 
 		return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
 	case errors.Is(err, transporthandle.ErrInterrupted):
 		return typed(ErrTransport, "request interrupted; execution outcome may be unknown", err)
+	case missingCapabilityReply(err):
+		// FA35: the server refused a request that needs a capability this
+		// client did not declare; client and server disagree on protocol terms.
+		return typed(ErrProtocol, "server requires a client capability this client does not declare", err)
 	}
 	return typed(kind, message, err)
 }

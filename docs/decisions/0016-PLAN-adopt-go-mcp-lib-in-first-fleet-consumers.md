@@ -1185,3 +1185,46 @@ Library defects found, all handed to a conformance fix pass:
 
 Also: local tests for the four advertised unscored cases, and a `conformance`
 make leaf. Phase 5 holds until conformance has no failing advertised case.
+
+Checkpoint `ae7898d` (fix pass, 5A, 5B, changelog draft) was committed and
+pushed.
+
+**Conformance fix pass result (one implementation agent, Opus).** All five
+items were done test first, and 18 plants were caught.
+
+* **FA36.** The client strips `Mcp-Session-Id` on modern exchanges. A modern
+  DELETE is a local 204 that never fails the connection, which fixes the
+  deadlock.
+* **EI06 amendment.** A modern marker routes `initialize` to the modern
+  handler, which answers HTTP 404 and -32601. EI05 and EI06 legacy tests stay
+  green.
+* **FA35.** `mcp/capabilities.go` rejects undeclared elicitation, sampling and
+  roots input with -32021, HTTP 400 and `data.requiredCapabilities`. Typed
+  errors map to -32602 or -32603, never 0.
+* **Unscored-case tests.** Local tests cover the four advertised unscored
+  cases.
+* **Make wiring.** `make conformance` is a heavy leaf outside pre-add-check.
+
+Conformance run 2: 37 of 37 scored server and 7 of 7 applicable scored client
+requirements pass. The 25 auth scenarios are not applicable, and no unscored
+case is counted as a pass. The coordinator re-counted the reconciliation.
+
+Recorded choices:
+
+* On legacy sessions, roots is not enforced, because go-sdk exposes legacy
+  roots declarations only through deprecated fields.
+* A modern request with no capability information is not checked.
+
+Recorded lapse: `TestHTTPModernSessionHeaderIgnored` was written after its
+fix; plants show it catches a broken change.
+
+**Release candidate.**
+
+* `fleet/go.mod` requires the root at `v0.1.0`, with the replace kept.
+  `TestFleetModuleRequiresRoot` requires a `v0.` version and the `../`
+  replace.
+* Go 1.27.0 floor: `go test -run '^$' ./...` (packages and tests compile)
+  exited 0 for the root, `cmd/mcpgen` and `fleet` modules under `go1.27.0
+  darwin/arm64`.
+* `CHANGELOG.md` is dated 2026-11-30, with conformance results and known
+  issues.

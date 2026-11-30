@@ -256,8 +256,9 @@ func TestFixturePromptsResourcesLive(t *testing.T) {
 // are exercised.
 func post(t *testing.T, url, method string, params map[string]any) map[string]any {
 	t.Helper()
+	// The runner's default client declares every input capability.
 	meta := map[string]any{"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-		"io.modelcontextprotocol/clientCapabilities": map[string]any{"sampling": map[string]any{}}}
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{"sampling": map[string]any{}, "elicitation": map[string]any{}, "roots": map[string]any{}}}
 	if extra, ok := params["_meta"].(map[string]any); ok {
 		for key, value := range extra {
 			meta[key] = value
@@ -315,7 +316,8 @@ func TestFixtureRawRequestStateLive(t *testing.T) {
 	if _, ok := tampered["error"]; !ok {
 		t.Errorf("FAIL tampered state accepted: %v", tampered)
 	}
-	limited := post(t, url, "tools/call", map[string]any{"name": "test_input_required_result_capabilities", "arguments": map[string]any{}})
+	limited := post(t, url, "tools/call", map[string]any{"name": "test_input_required_result_capabilities", "arguments": map[string]any{},
+		"_meta": map[string]any{"io.modelcontextprotocol/clientCapabilities": map[string]any{"sampling": map[string]any{}}}})
 	raw, _ := json.Marshal(limited)
 	if !strings.Contains(string(raw), "sample_input") || strings.Contains(string(raw), "elicit_input") {
 		t.Errorf("FAIL capability-restricted requests: %s", raw)
@@ -377,6 +379,16 @@ func TestFixtureDiagnosticToolsLive(t *testing.T) {
 		"_meta": map[string]any{"io.modelcontextprotocol/clientCapabilities": map[string]any{}}})
 	if _, ok := undeclared["error"]; !ok {
 		t.Errorf("FAIL undeclared sampling capability executed: %v", undeclared)
+	}
+	// sep-2575-server-rejects-undeclared-capability: -32021 naming sampling.
+	refusal, _ := undeclared["error"].(map[string]any)
+	data, _ := refusal["data"].(map[string]any)
+	required, _ := data["requiredCapabilities"].(map[string]any)
+	if code, _ := refusal["code"].(float64); code != -32021 {
+		t.Errorf("FAIL undeclared sampling answered code %v, want -32021", refusal["code"])
+	}
+	if _, ok := required["sampling"].(map[string]any); !ok {
+		t.Errorf("FAIL requiredCapabilities does not name sampling: %v", refusal["data"])
 	}
 }
 

@@ -5,11 +5,11 @@ MODULE ?= all
 
 .PHONY: all help setup setup-network fmt-check lint vet test pre-add-check \
 	check-records markdownlint docs-check inventory-check gate-selftest lint-selftest \
-	generate-check build-check coverage-check _local-checks
+	generate-check build-check coverage-check conformance _local-checks
 
 all help setup setup-network fmt-check lint vet test \
 check-records markdownlint docs-check inventory-check gate-selftest lint-selftest \
-generate-check build-check coverage-check: _local-checks
+generate-check build-check coverage-check conformance: _local-checks
 
 # Literal entry is required by the installed pre-add hook's discovery contract.
 pre-add-check: _local-checks

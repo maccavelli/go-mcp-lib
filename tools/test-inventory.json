@@ -1090,6 +1090,54 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/client",
         "test": "TestAnswerRejectsUnknownMethod"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClientModernIgnoresSessionHeader"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClientModernDeleteIsLocalNoOp"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClientModernDeleteNoReentrantClose"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPModernSessionHeaderIgnored"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestEraInitializeModernMarkerRoutesModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRequireInputUndeclaredCapability"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRequireInputUndeclaredCapabilityLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestTypedErrorWireCodes"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestUnscoredJSONSchema2020Preserved"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestUnscoredHTTPHeaderValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestUnscoredCustomHeaderValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
+        "test": "TestUnscoredClientSchemaPreservation"
       }
     ],
     "generator": [

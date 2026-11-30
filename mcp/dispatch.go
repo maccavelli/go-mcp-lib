@@ -128,10 +128,10 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				identity := operationIdentity(request)
 				checkedDispatch := func(ctx context.Context, method string, forwarded sdk.Request) (sdk.Result, error) {
 					if operationIdentity(forwarded) != identity {
-						return nil, typed(ErrProtocol, "middleware changed authorized operation identity", nil)
+						return nil, serverFault("middleware changed authorized operation identity", nil)
 					}
 					if ctx.Value(operationKey{}) != operation {
-						return nil, typed(ErrProtocol, "middleware changed active request context", nil)
+						return nil, serverFault("middleware changed active request context", nil)
 					}
 					// WithoutCancel retains values but must not detach the actual
 					// handler from connection/client cancellation.
@@ -152,7 +152,7 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				}
 				if result != nil {
 					if err := finalResultCheck(method, request, result); err != nil {
-						return nil, typed(ErrProtocol, "final result rejected", err)
+						return nil, serverFault("final result rejected", err)
 					}
 				}
 				return result, nil
@@ -168,11 +168,15 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				return nil, wire
 			}
 			if err != nil {
+				// FA35: every failure reaches the wire with a meaningful code.
 				var classified *TypedError
 				if errors.As(err, &classified) {
-					return nil, typed(classified.Kind, classified.Msg, err)
+					return nil, wireError(typed(classified.Kind, classified.Msg, err))
 				}
-				return nil, operationError(ctx, ErrInternal, "operation rejected", err)
+				if ctx.Err() != nil {
+					return nil, wireError(typed(ErrCancelled, "operation cancelled", errors.Join(ctx.Err(), err)))
+				}
+				return nil, wireError(typed(ErrInternal, "operation rejected", err))
 			}
 			return result, nil
 		}

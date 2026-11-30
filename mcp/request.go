@@ -19,6 +19,7 @@ type RequestContext[P any] struct {
 	headers         http.Header
 	inputRequired   *mcplib.InputRequiredResult
 	clientSession   *ClientSession
+	declared        declaredCapabilities
 }
 
 // Request is the owned middleware view. Parameters returns a canonical protocol
@@ -89,12 +90,23 @@ func (r *RequestContext[P]) ProtocolVersion() string {
 // request with an ErrProtocol error instead of reaching the client.
 //
 // The returned requestState comes back attacker-controlled; see StateSealer.
+//
+// A server must not rely on a client capability the request did not declare
+// (2026-07-28 MRTR, server requirement 7). An input request that needs one
+// (elicitation/create, sampling/createMessage, roots/list) makes RequireInput
+// return an ErrProtocol error: returned from the handler, it answers the
+// request with MissingRequiredClientCapabilityError (-32021, HTTP 400) naming
+// the missing capabilities. The declared set is the request's _meta
+// clientCapabilities, or the initialize capabilities on a legacy session.
 func (r *RequestContext[P]) RequireInput(result *mcplib.InputRequiredResult) error {
 	if r == nil || result == nil {
 		return typed(ErrProtocol, "input-required result is required", nil)
 	}
 	if !hasInputRequests(result) && !hasRequestState(result) {
 		return typed(ErrProtocol, "input-required result needs inputRequests or requestState", nil)
+	}
+	if err := r.declared.require(result); err != nil {
+		return err
 	}
 	owned, err := cloneValue(result)
 	if err != nil {
@@ -144,6 +156,11 @@ func hasRequestState(result *mcplib.InputRequiredResult) bool {
 func inputRequiredResult[SDK any](request sdk.Request, result *mcplib.InputRequiredResult) (*SDK, error) {
 	if !hasInputRequests(result) && legacySession(request) {
 		return nil, typed(ErrProtocol, "state-only input-required result needs a 2026-07-28 session", nil)
+	}
+	// A middleware may produce the result without RequireInput: the
+	// capability rule holds on every path.
+	if err := requestCapabilities(request).require(result); err != nil {
+		return nil, err
 	}
 	return sdkbridge.InputRequired[SDK](result)
 }

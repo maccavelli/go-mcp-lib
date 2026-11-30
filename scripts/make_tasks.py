@@ -21,9 +21,11 @@ LEAF_GOALS = {"setup": {"setup"}, "setup-network": {"setup"},
               "docs-check": {"records", "markdown"}, "inventory-check": {"inventory"},
               "generate-check": {"generated"}, "build-check": {"generated"},
               "gate-selftest": {"selftest", "lint-controls"}, "lint-selftest": {"lint-controls"},
-              "coverage-check": {"coverage"}, "help": set(), "all": set()}
+              "coverage-check": {"coverage"}, "conformance": {"conformance"}, "help": set(), "all": set()}
 COVERAGE_FLOOR = 80
-HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage"}
+# conformance builds the fixtures and runs the prepared official runner under node; it is
+# never part of pre-add-check.
+HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage", "conformance"}
 GOALS = {**MODULE_GOALS, **LEAF_GOALS}
 
 
@@ -98,12 +100,14 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
         failures += command("markdown", ["npx", "--offline", "--yes", f"markdownlint-cli2@{version}"])
     if "selftest" in leaves:
         for name in ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py",
-                     "test_coverage_report.py"):
+                     "test_coverage_report.py", "test_conformance.py"):
             failures += command(name, [sys.executable, "-B", "scripts/" + name])
     if "lint-controls" in leaves:
         failures += command("lint-controls", [sys.executable, "-B", "scripts/verify_make_lint.py"])
     if "coverage" in leaves:
         failures += coverage(module)
+    if "conformance" in leaves:
+        failures += command("conformance", [sys.executable, "-B", "scripts/conformance.py"])
     return int(bool(failures))
 
 

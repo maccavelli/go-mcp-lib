@@ -515,14 +515,14 @@ func (f *fixture) capabilities(_ context.Context, r *mcp.ToolRequest) (*p.CallTo
 	return nil, requireInput(r, requests, next)
 }
 
-// diagnosticTools are the server-stateless scenario's probes. The public API
-// has no way for a handler to answer MissingRequiredClientCapabilityError
-// (-32021, HTTP 400), so the capability probe refuses with the closest
-// public error, a protocol error; the runner reports the code it saw.
+// diagnosticTools are the server-stateless scenario's probes. The capability
+// probe needs sampling: without it, it asks for a sampling input through
+// RequireInput, which the library answers with
+// MissingRequiredClientCapabilityError (-32021, HTTP 400).
 func (f *fixture) diagnosticTools() error {
 	missing := func(_ context.Context, r *mcp.ToolRequest) (*p.CallToolResult, error) {
 		if !r.Params.Meta.IoModelcontextprotocolClientCapabilities.Sampling.IsPresent() {
-			return nil, &mcp.TypedError{Kind: mcp.ErrProtocol, Msg: "client capability sampling is required"}
+			return nil, requireInput(r, map[string]string{"sample_request": askSample}, "")
 		}
 		return mcp.TextResult("Success"), nil
 	}

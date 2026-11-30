@@ -131,6 +131,9 @@ func operationError(ctx context.Context, kind error, message string, cause error
 	return typed(kind, message, cause)
 }
 
+// errorsAsProtocol reports a typed failure that ends the request with a
+// JSON-RPC error rather than a tool error: a protocol failure, or any
+// request-state failure from OpenState (an oversized state is ErrResourceLimit).
 func errorsAsProtocol(err error, result **TypedError) bool {
-	return errors.As(err, result) && errors.Is(err, ErrProtocol)
+	return errors.As(err, result) && (errors.Is(err, ErrProtocol) || errors.Is(err, ErrStateOversized))
 }

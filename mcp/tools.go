@@ -123,7 +123,8 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		if err != nil {
 			return nil, typed(ErrProtocol, "tool request rejected", err)
 		}
-		owned := &ToolRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request)}
+		owned := &ToolRequest{Params: params, session: ownedServerSession(ctx, request.Session), protocolVersion: request.ProtocolVersion(), headers: copiedRequestHeaders(request),
+			declared: requestCapabilities(request)}
 		result, out, err := handler(ctx, owned, in)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -145,7 +146,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		} else {
 			response, err = ownedToolResult(result)
 			if err != nil {
-				return nil, typed(ErrProtocol, "tool result rejected", err)
+				return nil, serverFault("tool result rejected", err)
 			}
 		}
 		var value any = out

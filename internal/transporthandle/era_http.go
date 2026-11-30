@@ -17,11 +17,13 @@ type routeFrame struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// legacyRoute is the era dispatcher's predicate (MADR 0016 Phase 0 amendment,
-// EI06): non-POST is legacy; a body containing initialize is legacy; an
+// legacyRoute is the era dispatcher's predicate (MADR 0016 Phase 0 amendment
+// and Conformance Amendment 2026-11-30, EI06): non-POST is legacy; an
 // MCP-Protocol-Version header at or above 2026-07-28 is modern; a request
-// whose params carry a non-empty _meta protocolVersion is modern; anything
-// else is legacy.
+// whose params carry a non-empty _meta protocolVersion is modern; a body
+// containing initialize with neither marker is legacy; anything else is
+// legacy. A modern marker takes precedence over an initialize body, so the
+// modern handler answers that removed method with 404 and -32601.
 func legacyRoute(request *http.Request, body []byte) bool {
 	if request.Method != http.MethodPost {
 		return true
@@ -34,11 +36,6 @@ func legacyRoute(request *http.Request, body []byte) bool {
 		var frame routeFrame
 		if json.Unmarshal(trimmed, &frame) == nil {
 			frames = []routeFrame{frame}
-		}
-	}
-	for _, frame := range frames {
-		if frame.Method == "initialize" {
-			return true
 		}
 	}
 	if IsModernRevision(request.Header.Get("MCP-Protocol-Version")) {
@@ -141,6 +138,11 @@ func modernRejection(request *http.Request, body []byte, bounds limits, served [
 		if version != header {
 			return &message, headerMismatch("MCP-Protocol-Version header does not match the request _meta")
 		}
+	}
+	if message.Method == "initialize" {
+		// EI06 amendment: initialize is removed in 2026-07-28; a modern
+		// request for it is answered like any unimplemented method.
+		return &message, &rpcRejection{status: http.StatusNotFound, code: jsonrpc.CodeMethodNotFound, text: "Method not found"}
 	}
 	if _, err := bounds.message(body); err != nil {
 		var limit *Error
