@@ -27,18 +27,6 @@ func (s *ServerSession) ID() string {
 	return s.sdk.ID()
 }
 
-// Ping checks liveness with the caller's deadline.
-func (s *ServerSession) Ping(ctx context.Context) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
-	if s == nil || s.sdk == nil {
-		return errors.New("mcp: session is closed")
-	}
-	if err := s.sdk.Ping(ctx, nil); err != nil {
-		return operationError(ctx, ErrTransport, "ping failed", err)
-	}
-	return nil
-}
-
 // NotifyProgress reports progress on a long-running request to
 // the connected client, scoped to this session's connection.
 func (s *ServerSession) NotifyProgress(ctx context.Context, progressToken string, progress float64, message string) (returnedErr error) {

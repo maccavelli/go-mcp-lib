@@ -10,13 +10,17 @@ package mcp
 
 import (
 	"context"
+	legacyjson "encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
@@ -52,6 +56,20 @@ type ServerOptions struct {
 	// KeepAliveFailureThreshold: consecutive ping failures tolerated
 	// before close (values < 2 behave as 1).
 	KeepAliveFailureThreshold int
+
+	// ProtocolVersions narrows, and never widens, the SDK's supported
+	// revisions and must include the pinned modern revision. Nil serves both
+	// eras (EI05, EI06). A modern-only server answers initialize with
+	// UnsupportedProtocolVersion naming its versions (EI07).
+	ProtocolVersions []string
+
+	// DeclareTools, DeclarePrompts and DeclareResources declare that
+	// capability (with listChanged) before anything of that kind is
+	// registered, for servers whose sets change at runtime (FA31). A kind
+	// with at least one registration is declared regardless. A declared
+	// capability's list method answers the current set, possibly empty; an
+	// undeclared one answers -32601 Method not found.
+	DeclareTools, DeclarePrompts, DeclareResources bool
 }
 
 // validate rejects impossible configurations at construction, before
@@ -74,7 +92,42 @@ func (o *ServerOptions) validate() error {
 			"mcp: ServerOptions.KeepAliveFailureThreshold has no effect without KeepAlive",
 		)
 	}
+	if err := transporthandle.ValidateVersions(o.ProtocolVersions); err != nil {
+		return fmt.Errorf("mcp: ServerOptions.ProtocolVersions: %w", err)
+	}
 	return nil
+}
+
+// versions returns the served revisions, newest first.
+func (s *Server) versions() []string {
+	if s.opts.ProtocolVersions == nil {
+		return sdk.SupportedProtocolVersions()
+	}
+	return slices.Clone(s.opts.ProtocolVersions)
+}
+
+// modernOnlyInitialize answers a legacy initialize on a server narrowed to
+// modern revisions with an error naming its versions (EI07, spec SHOULD),
+// instead of the SDK's default legacy negotiation.
+func (s *Server) modernOnlyInitialize() sdk.Middleware {
+	versions := s.versions()
+	legacy := slices.ContainsFunc(versions, func(v string) bool { return !transporthandle.IsModernRevision(v) })
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method != "initialize" || legacy {
+				return next(ctx, method, request)
+			}
+			requested := ""
+			if params, ok := request.GetParams().(*sdk.InitializeParams); ok && params != nil {
+				requested = params.ProtocolVersion
+			}
+			data, err := legacyjson.Marshal(map[string]any{"supported": versions, "requested": requested})
+			if err != nil {
+				return nil, err
+			}
+			return nil, &jsonrpc.Error{Code: transporthandle.CodeUnsupportedVersion, Message: "Unsupported protocol version", Data: data}
+		}
+	}
 }
 
 // Server is an owned MCP server handle. The SDK server it wraps is
@@ -122,13 +175,24 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 		return nil, typed(ErrRegistration, "implementation rejected", err)
 	}
 	owned.Implementation = impl
+	owned.ProtocolVersions = slices.Clone(opts.ProtocolVersions)
+	capabilities := &sdk.ServerCapabilities{}
+	if owned.DeclareTools {
+		capabilities.Tools = &sdk.ToolCapabilities{ListChanged: true}
+	}
+	if owned.DeclarePrompts {
+		capabilities.Prompts = &sdk.PromptCapabilities{ListChanged: true}
+	}
+	if owned.DeclareResources {
+		capabilities.Resources = &sdk.ResourceCapabilities{ListChanged: true, Subscribe: owned.ResourceSubscriptions}
+	}
 	sdkOpts := &sdk.ServerOptions{
 		SetCacheable: func(_ context.Context, _ sdk.Request, value *sdk.Cacheable) {
 			value.TTLMs = 0
 			value.CacheScope = "private"
 		},
-		Capabilities:              &sdk.ServerCapabilities{},
-		SupportedProtocolVersions: []string{"2026-07-28"},
+		Capabilities:              capabilities,
+		SupportedProtocolVersions: owned.ProtocolVersions,
 		Instructions:              opts.Instructions,
 		PageSize:                  opts.PageSize,
 		KeepAlive:                 opts.KeepAlive,
@@ -168,6 +232,9 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 		output:     newOutputValidator(),
 	}
 	s.sdk.AddReceivingMiddleware(s.liveReceiving())
+	// Added last, so it is outermost: the version error reaches the wire
+	// unwrapped, with its data.
+	s.sdk.AddReceivingMiddleware(s.modernOnlyInitialize())
 	s.sdk.AddSendingMiddleware(s.subscriptionSending())
 	return s, nil
 }
@@ -176,6 +243,7 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 func (s *Server) Options() ServerOptions {
 	result := s.opts
 	result.Implementation = mustClone(s.opts.Implementation)
+	result.ProtocolVersions = slices.Clone(s.opts.ProtocolVersions)
 	return result
 }
 
@@ -197,6 +265,9 @@ func (s *Server) Connect(ctx context.Context, transport Transport) (*ServerSessi
 		return nil, typed(ErrTransport, "valid server and transport required", nil)
 	}
 	failure := transporthandle.State(transport)
+	if era := transporthandle.EraOf(transport); era != nil {
+		era.ConfigureServer(s.opts.ProtocolVersions)
+	}
 	session, err := s.sdk.Connect(transporthandle.WithFailure(ctx, failure), underlying, nil)
 	if err != nil {
 		return nil, transportFailure(failure, operationError(ctx, ErrTransport, "server connect failed", err))

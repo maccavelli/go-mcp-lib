@@ -11,13 +11,14 @@ import (
 // HTTPServerOptions configure owned HTTP assembly without exposing SDK options.
 type HTTPServerOptions = transporthandle.HTTPServerOptions
 
-// HTTPHandler serves modern POST-scoped JSON/SSE over an application listener.
+// HTTPHandler serves both protocol eras on one endpoint over an application
+// listener: modern stateless POSTs and legacy sessions (EI06).
 // The application owns listener, TLS, authentication and HTTP shutdown.
 func (s *Server) HTTPHandler(options *HTTPServerOptions) (http.Handler, error) {
 	if s == nil {
 		return nil, typed(ErrRegistration, "server is required", nil)
 	}
-	handler, err := transporthandle.HTTPHandler(s.sdk, options)
+	handler, err := transporthandle.HTTPHandler(s.sdk, s.opts.ProtocolVersions, options)
 	if err != nil {
 		return nil, typed(ErrRegistration, "HTTP configuration rejected", err)
 	}

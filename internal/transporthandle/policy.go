@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
-	"github.com/maccavelli/go-mcp-lib/protocol"
 )
 
 // Limits distinguish omitted defaults from explicitly invalid zero values.
@@ -65,47 +64,8 @@ type envelope struct {
 	Error   json.RawMessage            `json:"error"`
 }
 
-func (l limits) message(body []byte) (*envelope, error) {
-	if err := l.raw(body); err != nil {
-		return nil, err
-	}
-	var result envelope
-	if err := json.Unmarshal(body, &result); err != nil || result.JSONRPC != "2.0" {
-		return nil, rejection("invalid JSON-RPC object")
-	}
-	if result.Method != "" {
-		if result.Result != nil || result.Error != nil {
-			return nil, rejection("mixed request and response")
-		}
-		if result.Method == "initialize" || result.Method == "notifications/initialized" {
-			return nil, rejection("legacy initialization is unavailable")
-		}
-		if result.ID != nil {
-			var meta map[string]json.RawMessage
-			var revision string
-			if json.Unmarshal(result.Params["_meta"], &meta) != nil || json.Unmarshal(meta["io.modelcontextprotocol/protocolVersion"], &revision) != nil || revision != protocol.ProtocolRevision {
-				return nil, rejection("missing or unsupported request revision")
-			}
-		}
-		return &result, nil
-	}
-	if result.ID == nil || (result.Result == nil) == (result.Error == nil) {
-		return nil, rejection("response requires an ID and exactly one result or error")
-	}
-	if result.Result != nil {
-		var resultType string
-		if json.Unmarshal(result.Result["resultType"], &resultType) != nil || resultType != "complete" && resultType != "input_required" {
-			return nil, rejection("missing or unsupported modern result type")
-		}
-		if raw := result.Result["supportedVersions"]; raw != nil {
-			var versions []string
-			if json.Unmarshal(raw, &versions) != nil || len(versions) != 1 || versions[0] != protocol.ProtocolRevision {
-				return nil, rejection("discovery attempted revision downgrade")
-			}
-		}
-	}
-	return &result, nil
-}
+// message applies the strict modern policy: no negotiated era (EI13).
+func (l limits) message(body []byte) (*envelope, error) { return l.check(body, nil, false) }
 
 func rejection(message string) error { return &Error{Kind: ErrWire, Message: message} }
 

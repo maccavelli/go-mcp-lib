@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -26,7 +27,11 @@ func (t *guardedTransport) Connect(ctx context.Context) (sdk.Connection, error) 
 	return connection, nil // Preserve SDK-private session/cancellation hooks.
 }
 
-func (*guardedTransport) SupportsProtocolVersion(version string) bool { return version == "2026-07-28" }
+// SupportsProtocolVersion admits every SDK revision: the owned server's
+// ProtocolVersions narrowing is the single place versions are restricted.
+func (*guardedTransport) SupportsProtocolVersion(version string) bool {
+	return slices.Contains(sdk.SupportedProtocolVersions(), version)
+}
 
 // IO constructs a guarded transport and transfers closure of the supplied pair.
 func IO(reader io.ReadCloser, writer io.WriteCloser, options Limits) (Handle, error) {
@@ -38,15 +43,18 @@ func IO(reader io.ReadCloser, writer io.WriteCloser, options Limits) (Handle, er
 		return Handle{}, err
 	}
 	failure := NewFailure()
-	writerGuard := &frameWriter{source: writer, limits: bounds, failure: failure}
+	era := NewEra(nil)
+	writerGuard := &frameWriter{source: writer, limits: bounds, failure: failure, era: era}
 	failure.BindEmitter(writerGuard.emit)
+	frames := newFrameReader(context.Background(), reader, bounds, failure, false, false)
+	frames.era = era
 	source := &sdk.IOTransport{
-		Reader:        newFrameReader(context.Background(), reader, bounds, failure, false, false),
+		Reader:        frames,
 		Writer:        writerGuard,
 		MaxLineLength: bounds.frame + 2,
 	}
 	handle := New(&guardedTransport{source: source, failure: failure})
-	handle.state.failure = failure
+	handle.state.failure, handle.state.era, handle.state.stream = failure, era, true
 	return handle, nil
 }
 

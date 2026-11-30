@@ -6,13 +6,95 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+const (
+	metaProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
+	metaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
+)
+
+// legacyRequestView projects a request received on a legacy session onto the
+// owned 2026-07-28 request shape. Legacy requests carry no per-request _meta;
+// the owned view reads the session's negotiated revision and no declared
+// client capabilities. The wire input itself was admitted by the era-aware
+// transport policy (EI13); notifications need no projection.
+func legacyRequestView(method string, request sdk.Request) (sdk.Request, error) {
+	if strings.HasPrefix(method, "notifications/") || method == "initialize" || method == "ping" || request == nil {
+		return request, nil
+	}
+	session, ok := request.GetSession().(*sdk.ServerSession)
+	if !ok || session == nil || session.InitializeParams() == nil {
+		return request, nil
+	}
+	version := session.InitializeParams().ProtocolVersion
+	if transporthandle.IsModernRevision(version) {
+		return request, nil
+	}
+	params := map[string]any{}
+	if source := request.GetParams(); source != nil {
+		body, err := legacyjson.Marshal(source)
+		if err != nil {
+			return nil, err
+		}
+		if string(body) != "null" {
+			if err := legacyjson.Unmarshal(body, &params); err != nil {
+				return nil, err
+			}
+		}
+	}
+	meta, _ := params["_meta"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	if _, present := meta[metaProtocolVersion]; present {
+		return request, nil
+	}
+	meta[metaProtocolVersion] = version
+	if _, present := meta[metaClientCapabilities]; !present {
+		meta[metaClientCapabilities] = map[string]any{}
+	}
+	params["_meta"] = meta
+	return cloneMiddlewareRequest(request, params)
+}
+
+func legacySession(request sdk.Request) bool {
+	session, ok := request.GetSession().(*sdk.ServerSession)
+	return ok && session != nil && session.InitializeParams() != nil &&
+		!transporthandle.IsModernRevision(session.InitializeParams().ProtocolVersion)
+}
+
+// finalResultCheck validates the emitted result in the owned shape, era-aware
+// for the request's session (EI13).
+func finalResultCheck(method string, request sdk.Request, result sdk.Result) error {
+	_, err := middlewareResultFor(method, request, result)
+	return err
+}
+
+// listCapability answers whether a list method's capability is declared
+// (FA31): through ServerOptions or by a registration of that kind.
+func (s *Server) listCapability(method string) (bool, bool) {
+	switch method {
+	case "tools/list":
+		return s.opts.DeclareTools || s.hasKind("tool"), true
+	case "prompts/list":
+		return s.opts.DeclarePrompts || s.hasKind("prompt"), true
+	case "resources/list", "resources/templates/list":
+		return s.opts.DeclareResources || s.hasKind("resource") || s.hasKind("resource-template"), true
+	}
+	return false, false
+}
 
 func (s *Server) liveReceiving() sdk.Middleware {
 	return func(dispatch sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
 			ctx = context.WithValue(ctx, serverOwnerKey{}, s)
+			request, err := legacyRequestView(method, request)
+			if err != nil {
+				return nil, typed(ErrProtocol, "legacy request rejected", err)
+			}
 			snapshot := s.chainSnapshot()
 			observe := snapshot.observe
 			snapshot.observe = nil
@@ -46,7 +128,7 @@ func (s *Server) liveReceiving() sdk.Middleware {
 					return nil, err
 				}
 				if result != nil {
-					if _, err := middlewareResult(method, result); err != nil {
+					if err := finalResultCheck(method, request, result); err != nil {
 						return nil, typed(ErrProtocol, "final result rejected", err)
 					}
 				}
@@ -100,6 +182,18 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 	}
 	if _, err := middlewareRequest(ctx, method, request); err != nil {
 		return ctx, request, typed(ErrProtocol, "canonical request rejected", err)
+	}
+	s.mu.Lock()
+	declared, listing := s.listCapability(method)
+	s.mu.Unlock()
+	if listing {
+		// FA31: a list method follows the declared capability. With it, the
+		// SDK answers the current set, possibly empty; without it, the method
+		// does not exist on this server.
+		if !declared {
+			return ctx, request, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "Method not found"}
+		}
+		return ctx, request, nil
 	}
 	s.mu.Lock()
 	var registration registration

@@ -12,7 +12,7 @@ the prepared toolchain and dependency versions are pinned in
 go.mod                         runtime module; no Go files at the repository root
 mcp/                           owned server/client runtime, sessions and registrations
   internal/sdkbridge/          private SDK value conversions for the runtime
-transport/                     opaque connection constructors; wire guards remain Stage 7
+transport/                     opaque connection constructors for both protocol eras
 internal/transporthandle/      private shared transport ownership and single-use claim
 internal/contracttest/         independent SDK-free consumer modules and contract fixtures
 codec/                         independent strict raw-JSON API
@@ -50,9 +50,33 @@ packages do not import command tooling.
 `transport` and `mcp` share an opaque handle through
 `internal/transporthandle`; neither public package imports the other. A handle
 retains the original SDK transport/connection and permits one connection claim,
-including across value copies. Public constructors supply in-memory and stdio
-handles. They do not yet implement Stage 7's raw-frame, HTTP/SSE or lifecycle
-policy, and the public handle has no SDK extraction method.
+including across value copies. Public constructors supply in-memory, stdio,
+reader/writer and Streamable HTTP client handles; the server side assembles an
+HTTP handler from the runtime. The public handle has no SDK extraction method.
+
+The library is dual-era. MCP 2026-07-28 (modern, stateless) and
+2025-11-25-and-earlier (legacy, session-based) peers are supported on both
+client and server, over stdio and Streamable HTTP. `ProtocolVersions` on
+`ServerOptions` and `ClientOptions` narrows the served set and never widens
+it; it must include the modern revision. A client probes with `server/discover`
+and falls back to the legacy `initialize` handshake as the specification
+defines. On stream transports the probe is bounded by `DiscoverTimeout`
+(`ClientOptions`, overridable per connection through `ConnectOptions` and
+`ConnectWithOptions`), and a silent peer is treated as legacy; HTTP probes are
+bounded by the caller's context and HTTP client. The wire policy is era-aware:
+each connection negotiates an era and frames are checked against it, with the
+strict modern policy applied where no era is negotiated. On HTTP, a server-side
+dispatcher routes each request by its `MCP-Protocol-Version` header or
+`_meta` protocol version to the stateless modern handler or the legacy
+session handler; `HTTPServerOptions.LegacySessionTimeout` bounds idle legacy
+sessions (default 30 minutes). A server narrowed to modern revisions answers a
+legacy `initialize` with an error naming its versions. `ClientSession.Probe`
+checks liveness in the session's era: `server/discover` on a modern session,
+ping on a legacy one. There is no public `Ping` on either session type.
+`ServerOptions.DeclareTools`, `DeclarePrompts` and `DeclareResources` declare
+a capability before registration so its list method answers an empty set. The
+go-sdk v1.6.1 legacy peer is retained as `.txt` fixtures under
+`internal/contracttest/legacypeer/` for cross-era tests.
 
 One receiving bridge takes a fresh operation snapshot. Trusted observation
 wraps mandatory validation/capability checks, authorization, admission, user
@@ -145,15 +169,15 @@ dispatch evidence does not qualify outer raw-frame handling.
 
 The [framework PLAN](decisions/0002-PLAN-build-schema-driven-mcp-framework.md)
 records qualification by phase. R1–R5 prerequisite repairs are qualified,
-including runtime integration and the independent public consumer. Stage 7
-transport guards are the next implementation stage, pending owner review and
-execution approval.
+including runtime integration and the independent public consumer. Guarded
+transports and dual-era interoperability are implemented; the
+[adoption PLAN](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md)
+records their qualification by phase.
 Complete conformance, preflight receipts and security integration remain later
 work; passing the local foundation does not establish those unfinished exits.
 The first consumer is `mcp-server-magictools`. Its stdio, Streamable HTTP
 JSON/SSE, downstream clients and application helpers require a compatibility
-assessment and migration after guarded transport qualification. R5 permits
-useful API/in-memory exploration; it does not establish that application as
-ready for actual transport adoption or provide a tagged release.
+assessment and migration. This documentation does not establish that
+application as ready for transport adoption or provide a tagged release.
 Operator host configuration, skills and global Git hooks are maintained outside
 the repository. Upstream-forge configuration is outside this local Make scope.

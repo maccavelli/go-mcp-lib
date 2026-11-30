@@ -153,6 +153,38 @@ func middlewareResult(method string, source sdk.Result) (any, error) {
 	}
 }
 
+// middlewareResultFor is middlewareResult for the session that received
+// request. The SDK sets resultType only on modern requests, after receiving
+// middleware returns; a result on a legacy-negotiated session reads as
+// complete (schema MUST, EI13). This one projection serves both the final
+// result check and application middleware.
+func middlewareResultFor(method string, request sdk.Request, source sdk.Result) (any, error) {
+	if source == nil || request == nil || !legacySession(request) {
+		return middlewareResult(method, source)
+	}
+	if value := reflect.ValueOf(source); value.Kind() == reflect.Pointer && value.IsNil() {
+		return middlewareResult(method, source)
+	}
+	switch method {
+	case "tools/call":
+		return ownedLegacyResult[p.CallToolResult](source)
+	case "prompts/get":
+		return ownedLegacyResult[p.GetPromptResult](source)
+	case "resources/read":
+		return ownedLegacyResult[p.ReadResourceResult](source)
+	default:
+		return middlewareResult(method, source)
+	}
+}
+
+func ownedLegacyResult[Owned any](result sdk.Result) (*Owned, error) {
+	projected, err := legacyResult[Owned](&result)
+	if err != nil {
+		return nil, err
+	}
+	return sdkbridge.FromSDK[Owned](projected)
+}
+
 func projectSDKCompleteResult(source sdk.Result) sdk.Result {
 	switch value := source.(type) {
 	case *sdk.DiscoverResult:
@@ -314,7 +346,7 @@ func receivingMiddleware(link Middleware) sdk.Middleware {
 				mu.Lock()
 				prototype = reflect.TypeOf(result)
 				mu.Unlock()
-				return middlewareResult(method, result)
+				return middlewareResultFor(method, source, result)
 			}
 			wrapped := link(ownedNext)
 			if wrapped == nil {

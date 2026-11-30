@@ -101,10 +101,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.worker and heavy and not ticket:
             raise ValueError("heavy worker requires an admitted host queue ticket")
         if heavy and not ticket:
-            runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-on-host"
+            # Every heavy leaf needs session-host state (pinned tools from setup-network, git-ignored
+            # .cache/), which a remote fleet host lacks, so queue locally rather than run-on-host.
+            runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
             if not runner.is_file():
                 raise ValueError("fleet runner unavailable; install the operator's available-dev-hosts tooling")
-            result = subprocess.run([sys.executable, str(runner), "--need", "any", "--label", "mcp-make",
+            result = subprocess.run([sys.executable, str(runner), "--label", "mcp-make",
                                      "--", "python3", "-B", "scripts/make_tasks.py", "--worker",
                                      "--module", args.module, *goals], cwd=ROOT, check=False)
             return result.returncode

@@ -49,8 +49,10 @@ Out of scope:
   `do phase N`.
 * The existing staged and unstaged Stage 7 work in the tree is committed or set
   aside by the owner. This PLAN does not stage or discard it.
-* go-sdk v1.6.1 is added to the pinned tool/dependency metadata and fetched by
-  `make setup-network` for the legacy-peer fixture.
+* ~~go-sdk v1.6.1 is added to the pinned tool/dependency metadata and fetched by
+  `make setup-network` for the legacy-peer fixture.~~ Superseded on 2026-11-29:
+  the pin lives in the fixture, and qualification hosts must already have it
+  cached (execution record, "where the v1.6.1 pin lives").
 
 ## Implementation Steps
 
@@ -93,7 +95,11 @@ Files: `mcp/server.go`, `mcp/client.go`, `internal/transporthandle/io.go`,
 `internal/transporthandle/policy.go`, `internal/transporthandle/http_server.go`,
 `internal/transporthandle/http_client.go`, `internal/transporthandle/stream.go`,
 a new `internal/contracttest/legacypeer/` module (own `go.mod`, pinning go-sdk
-v1.6.1 as the legacy peer), and `tools/versions.json`.
+v1.6.1 as the legacy peer), and ~~`tools/versions.json`~~. Amended
+2026-11-29 (see execution record): the peer is `.txt` fixtures, not a module;
+`tools/versions.json` is untouched. Files added: `mcp/dispatch.go`,
+`mcp/session.go`, `mcp/middleware_bridge.go`, `mcp/transport_lifecycle.go` and
+the API inventory. FA15 and FA31 joined this phase.
 
 1. Replace the modern-only pins (`mcp/server.go:131`,
    `internal/transporthandle/io.go:29`) with the SDK's supported list, narrowed
@@ -154,12 +160,15 @@ Files: `mcp/tools.go`, `mcp/schema.go`, `mcp/server.go`, `mcp/output.go`,
 1. FA02: `AddRawTool`, only if S2 requires it. Otherwise document the
    `jsontext.Value` pattern.
 2. FA03: `Server.RemoveTools`, deterministic `tools/list` order, and list-change
-   delivery on modern (`subscriptions/listen`) and legacy sessions.
+   delivery on modern (`subscriptions/listen`) and legacy sessions. Includes
+   FA31's `TestRemoveAllToolsListsEmpty`: removing every tool on a server with
+   the declared capability lists empty.
 3. FA07/FA08: always-on panic recovery and nil-result normalization inside the
    trusted bridge, with sanitized public errors.
 4. FA01, FA04–FA06: tests only, unless they expose a defect.
-5. FA15 (option A): add `ClientSession.Probe`, era-dispatched; remove public
-   `Ping` from `ClientSession` and `ServerSession`; update the API inventory.
+5. ~~FA15 (option A): add `ClientSession.Probe`, era-dispatched; remove public
+   `Ping` from `ClientSession` and `ServerSession`; update the API inventory.~~
+   Moved to Phase 1 (owner ruling 2026-11-29, D06 deviation).
 6. FA14 (option B): confirm the public API has no log-notification handler.
    Add a test showing that a legacy peer's `notifications/message` is dropped
    and does not disturb the session.
@@ -380,5 +389,334 @@ working-tree disposition by the owner).
 ### 2026-11-29 — Phase 1 prerequisite: owner commits the Stage 7 work
 
 Offered the choice, the owner said: "I'll commit it myself". Phase 1 starts
-when the owner says "do phase 1" after that commit. It will run on a feature
-branch, never on `main`.
+when the owner says "do phase 1" after that commit.
+
+The owner committed the staged Stage 7 work as `783359d` on `main`. The L1
+source drafts and the record changes stayed uncommitted, and Phase 1 edits
+`http_server.go`, so it was not started on top of them. The owner then
+committed everything as `c2495eb` on `main` ("the tree was a mess, so i just
+committed it all"). That includes the L1 HTTP-abort drafts, which remain
+unqualified and belong to the v1.0 track (FA20 A). Phase 1 builds on
+`c2495eb`.
+
+Owner ruling, the same day: "i do not want to use a feature branch". Phases
+commit on `main`, one commit per phase after its exit criterion and pre-add
+checks pass. The earlier note that Phase 1 would run on a feature branch came
+from the agent's default git guidance, not from the PLAN or the owner, and is
+withdrawn.
+
+### 2026-11-29 — Phase 1 begins
+
+The owner said "proceed". The work is delegated to one implementation agent
+(general-purpose, Opus) under the scope box in the session's Phase 1 brief:
+
+* the Phase 1 file list;
+* no commits, staging or branches by the implementer;
+* two qualification passes: the `-race` suite at Go 1.27.4 on darwin through
+  `run-heavy`, and on linux and windows through `run-on-host --race`, one
+  heavy run per host;
+* plants run on scratch copies.
+
+The coordinator reviews and re-runs the gates before the phase commit on `main`.
+
+Owner authorization for this session: "you are approved to stage, commit, and
+push to main for this session." Each phase commit is followed by a push to
+`origin/main`. The global disclosure guard runs over the outgoing commits first.
+Tags are not covered by this authorization.
+
+### 2026-11-29 — Owner directive: test-driven development
+
+The owner said: "it needs to be test-driven development." This binds every
+phase from Phase 1 on. For each row:
+
+* **Red:** write its test first and run it against unchanged production code.
+  Record the failing output, the command and the exit status. A row already met
+  natively still gets its test first, recorded as "passes at red: native", and
+  is then shown to fail on a scratch plant.
+* **Green:** make the smallest production change that passes.
+* **Refactor:** tidy with the test green.
+
+Each phase's return table gains Row → red evidence → green evidence. The
+existing plants are still required. Relayed to the Phase 1 implementer before
+it changed any production file.
+
+### 2026-11-29 — Phase 1 deviations (owner rulings)
+
+1. **Legacy peer location.** The implementer found that
+   `scripts/library_layout.py` (`validate()`) requires the module set to be
+   exactly `go.mod` and `cmd/mcpgen/go.mod`. A real
+   `internal/contracttest/legacypeer/go.mod` therefore fails pre-add-check.
+   This predates Phase 1. Owner ruling: store the go-sdk v1.6.1 peer as `.txt`
+   fixtures under `internal/contracttest/legacypeer/` and build them into a
+   temporary module at test time, as `TestPublicConsumer` does. No third module
+   and no layout-gate change. ~~"a new `internal/contracttest/legacypeer/`
+   module (own `go.mod`, pinning go-sdk v1.6.1 as the legacy peer)"~~ in the
+   Phase 1 file list is superseded by this ruling.
+2. **Pre-existing failing test pulled into Phase 1.**
+   `TestD06TransportQualification` (`mcp/transport_external_test.go:60-66`)
+   was introduced in `783359d`. It fails 3 of 3 runs there and at `c2495eb`, in
+   a clean clone with `GOFLAGS=-mod=readonly`. Both its SSE and JSON subtests
+   fail with "modern HTTP tools: mcp: tool call error: list tools" and
+   "connection terminated". Owner ruling: Phase 1 diagnoses and fixes it test
+   first, as part of the HTTP dispatcher and gate work, recording the root
+   cause. If the cause lies outside the Phase 1 file list, the implementer
+   stops and reports first.
+
+Coordinator measurement notes, scratch clone at `c2495eb`:
+
+* `GOFLAGS=-mod=mod` rewrites `go.mod`, promoting `golang.org/x/sys` and
+  `github.com/yosida95/uritemplate/v3` from indirect to direct. HEAD's `go.mod`
+  is therefore not tidy, a follow-up. The generator then correctly rejects the
+  changed `go.mod` as unreviewed input.
+* `cmd/mcpgen` `TestRepairA11ActualProduct` and `TestRepairA13Recovery` fail in
+  a fresh clone ("ownership: prior output missing or changed: coverage.json")
+  back to `d1276de`. The suspected cause is the clone lacking the git-ignored
+  `.cache/` that `make setup-network` prepares; unverified.
+
+### 2026-11-29 — Phase 1 deviation: D06 root causes (owner rulings)
+
+The implementer confirmed D06 red in the real tree. The client-side
+round-tripper trace lives in the session scratchpad: `phase1/logs/d06-red.log`
+and `phase1/logs/d06-diag.log`. It found two causes, neither an HTTP defect.
+The coordinator re-read both cited locations.
+
+1. `mcp/dispatch.go:115-127` rejects list methods on a server with no
+   registration of that kind, and D06's fixture (`transport_external_test.go:19-26`)
+   registers none. Owner ruling: new MADR row **FA31**, list methods follow the
+   declared capability, possibly with an empty set. Without the capability, the
+   answer is -32601. D06's fixture declares the capabilities. `mcp/dispatch.go`
+   and `mcp/server.go` (for the capability declaration option) join the
+   Phase 1 file list.
+2. `ClientSession.Ping` (`mcp/client.go:172`) sends `ping` without modern
+   `_meta`. The client wire policy (`policy.go:84-88`) rejects it before send
+   and fails the connection. Owner ruling: **FA15** (era-aware `Probe`, public
+   `Ping` removed) moves from Phase 2 into Phase 1. `mcp/session.go` and the
+   API inventory join the file list. D06's ping assertion becomes a `Probe`
+   assertion, written test first. Phase 2 step 5 is superseded.
+
+Correction, same day: the coordinator first placed FA31's
+`TestRemoveAllToolsListsEmpty` in Phase 1. Removal does not exist until FA03's
+`Server.RemoveTools` in Phase 2, as the implementer reported, so the test moves
+to Phase 2 with FA03. In Phase 1, `TestListEmptyWithCapability` covers the
+empty-set case with a declared capability and zero registrations. No decision
+changes; only the test's phase.
+
+### 2026-11-29 — Phase 1 file-list additions and standing rule
+
+1. `mcp/middleware_bridge.go`, owner-approved. go-sdk v1.8.0 sets
+   `resultType` only for new-protocol requests (`server.go:2042-2044`). The
+   owned result validation therefore rejected every legacy result ("final
+   result rejected"). The legacy projection required by EI13 goes into
+   `middlewareResult`, covering both the final-result path (`mcp/dispatch.go`)
+   and the application-middleware path. Its test is
+   `TestEraServerLegacyWithMiddleware`, plus a plant.
+2. `mcp/transport_lifecycle.go:16`, a one-line call change. The HTTP dispatcher
+   receives the server's validated protocol-version narrowing (EI07/EI16),
+   because go-sdk exposes no accessor. A package-global registry was rejected
+   under FA11.
+3. **Standing rule (owner, 2026-11-29).** For this PLAN, the coordinator may
+   approve a file-list addition that only implements an already decided row,
+   with no new public API, no behavior beyond the rows, and no gate, CI or
+   dependency change. Each one is recorded here as a dated entry and listed in
+   the phase report. Every other addition goes to the owner.
+
+### 2026-11-29 — Phase 1 deviation: where the v1.6.1 pin lives (owner ruling)
+
+`tools/versions.json` is a byte-pinned, reviewed generator input:
+`schema/generation-profile.json:33-36` records its size and sha256, and
+`cmd/mcpgen/internal/profile/profile.go:34-36` requires it. Editing it would
+fail the generator profile check.
+
+Owner ruling: the go-sdk v1.6.1 pin lives only in the legacy-peer fixture
+(`internal/contracttest/legacypeer/go.mod.txt` and `go.sum.txt` with `h1:`
+hashes), which is built with `-mod=readonly` on every run. `tools/versions.json`
+is untouched, and its Phase 1 file-list entry is dropped. The Prerequisites
+line "go-sdk v1.6.1 is added to the pinned tool/dependency metadata and fetched
+by `make setup-network`" is superseded.
+Before the first linux or windows qualification run, the implementer checks
+that those hosts already have v1.6.1 in their module cache, and stops if not.
+
+### 2026-11-29 — Phase 1 qualification pass 1, and the close-race deviation
+
+Pass 1 ran the full runtime module with `-race` at Go 1.27.4. Results:
+
+* linux: exit 0.
+* darwin: exit 1.
+* windows: exit 1.
+
+Every Phase 1 row test passed on all three hosts. Both failures are one
+pre-existing test, `mcp/roundtrip_test.go:139` `TestCallToolAfterClose`:
+"FAIL close: mcp: transport error: connection terminated". At `c2495eb`, in a
+clean `git archive` copy under `-race`, it failed 25 of 30 runs on darwin and
+76 of 100 on windows. The coordinator re-counted both logs in the session
+scratchpad.
+
+The cause: `ClientSession.Close` (`mcp/client.go:311-320`) never calls
+`BeginShutdown`. The transport reader's closed-pipe read is therefore recorded
+as "stream interrupted; caller recovery required", and `Close` returns it when
+that read wins the race.
+
+Owner ruling: pull the fix into Phase 1 as new MADR row **FA32**. Red is the
+existing test at HEAD. Green is `-race -count=100` with zero failures on darwin
+and windows. The plant removes the call. Pass 2 follows.
+
+### 2026-11-29 — Phase 1 qualification pass 2, review, and pass 3 (deviation)
+
+**Implementer's return, pass 2.** All three hosts exited 0, using the full
+runtime module command `go test -race -vet=off -count=1 ./...` at go1.27.4:
+darwin on the session host through `run-heavy`, and linux and windows on fleet
+hosts through `run-on-host --race`. The coordinator re-read each log's
+`run-heavy: finished … status=0`. The windows run needed a second attempt:
+the first copy to the host failed, so nothing ran and the exit was 75. Red
+evidence was recorded per row in the scratchpad's `phase1/logs/red.md`. Of 34
+plants, 33 were caught. The miss, "eof-falls-back", was a badly designed
+plant: the SDK cannot write `initialize` after EOF. It was replaced by
+"reset-falls-back" on HTTP, which was caught.
+
+**Coordinator gate.** `make pre-add-check` through `run-heavy` exited 0:
+
+* runtime: 2266 tests passed, 8 packages accounted, lint 0, documentation lint 0;
+* generator: 347 tests passed, 12 packages accounted, lint 0.
+
+**Code review (code-reviewer, one full review).** No blockers, five
+should-fix, four nits, three questions. The coordinator verified the
+should-fix items in source. They are recorded as the MADR's "Phase 1 Review
+Amendment 2026-11-29" and new rows FA33 and FA34. The owner approved a third
+build pass: "Approve pass 3". The owner also chose:
+
+* EI03 keeps the 4xx rule, with 3xx, 407, 408 and 429 as failures;
+* FA33 sets a 30-minute idle default, configurable.
+
+Pass 3 scope:
+
+* EI03, EI04/EI11, EI13/D02 legacy HTTP guard, EI15 race, FA33, FA34;
+* test gaps for FA15 and EI16;
+* nits: `DiscoverTimeout` on HTTP documented at its field, and the legacy-peer
+  build run with `GOPROXY=off`.
+
+Each fix is test first with a plant. Then a delta-only re-review on a fixed
+question list, the gate, and the commit.
+
+Follow-ups, outside the record:
+
+* `go.mod` tidiness, as noted earlier.
+* Bound the dispatcher's pre-auth body buffer per endpoint.
+* Legacy requests from the library client still carry modern `_meta` keys.
+  This is harmless to v1.6.1, but noted.
+* FA30's exclusion diagnostic is discarded because `ClientOptions` has no
+  logger. It belongs with GC01 diagnostics in Phase 2.
+* Connection-fatal outbound paths at `stream.go:180,217` and
+  `http_client.go:179-181` belong to FA21 in Phase 2.
+
+### 2026-11-29 — Phase 1 pass 3 results, delta re-review, pass 4 (record failure)
+
+**Pass 3.** Every review item was fixed test first, and 13 of 13 plants were
+caught. All three hosts exited 0; the coordinator re-read each log's
+`run-heavy: finished … status=0`. `make pre-add-check` exited 0: runtime 2289
+tests, generator 347 tests, lint 0.
+
+**Docs audit (docs-auditor).** Seven rows fixed:
+
+* `docs/architecture.md` in three places: the transport line, the
+  constructors paragraph plus a new dual-era paragraph, and completion status;
+* `transport/transport.go` package doc and `HTTPClient` doc;
+* `internal/transporthandle/handle.go` package doc;
+* `mcp/client.go` `ClientOptions` doc.
+
+The auditor reported two items open. The coordinator checked both as
+non-issues: the 0016 records are indexed at `docs/README.md:43-44`, and
+`Pins()` v1.8.0 matches `go.mod`.
+
+**Delta re-review (code-reviewer, fixed questions Q1–Q8).** Q3–Q6 confirmed.
+One code blocker on Q1, verified by the coordinator: at `era.go:310-311` and
+`era.go:421/425`, a -32020, -32021 or -32022 with an unexpected `data` shape
+fails to decode and selects legacy. One doc and record blocker on Q2: the
+Connect doc omits EI04's legacy-list case, and the coordinator's amendment
+wording contradicted EI04. Since corrected in the MADR.
+
+**Record failure.** A fourth build pass is a failure of the record under the
+pass rule. The era classification rows (EI03, EI04, EI11) were worded loosely
+enough that each review found another gap. Lesson for the next phases:
+classification rows get one explicit reply-to-outcome table before code.
+
+The owner approved pass 4: "Approve pass 4". Scope:
+
+* decode the code separately; malformed or absent `supported` → typed failure;
+* tests for each modern code with malformed `data`, plus a plant;
+* the Connect doc states the -32022 legacy-list case;
+* the stale comment at `http_client.go:~255`;
+* a test pinning the 30-minute `DefaultLegacySessionTimeout`.
+
+Then the qualification run on three hosts, the gate, a one-question re-check,
+the commit and the push.
+
+### 2026-11-29 — Phase 1 pass 4 results: exit met
+
+* **Blocker fixed.** One decoder, `Era.classifyRawErrorLocked`, now serves the
+  stream path (`era.go:304`) and the HTTP path (`era.go:438`). It reads `code`
+  whatever shape `data` has. -32020 and -32021 are typed failures. -32022 reads
+  only `data.supported`; when that is absent or malformed, the result is a
+  typed failure.
+* **Tests and plants.** `TestEraModernErrorMalformedDataNeverFallsBack` covers
+  5 shapes on both stdio and HTTP. At red, 8 of 10 subtests failed; the
+  absent-`supported` case already failed correctly. The plants restored the
+  fallback on each path, and both were caught.
+  `TestDefaultLegacySessionTimeout` pins the 30-minute default; its plant,
+  deleting the default, was caught.
+* **Doc and comment.** The Connect doc and the `http_client.go` comment were
+  corrected.
+* **Qualification.** Pass 4, the full runtime module with `-race` at go1.27.4:
+  darwin, linux and windows each exit 0. The coordinator re-read each log's
+  `run-heavy: finished … status=0`.
+* **Gate.** `make pre-add-check` exit 0: runtime 2301 tests, generator 347
+  tests, lint and documentation lint 0.
+* **Re-check.** The coordinator confirmed in source that both paths use the
+  single decoder. The only remaining legacy outcomes are the spec's: an error
+  reply without a code, a non-JSON 4xx body, and the EI08 timeout.
+
+**Phase 1 exit criterion met.** No blocker. Every row in the phase (EI01–EI16,
+FA15, FA23, FA30–FA34, D06) is tested, with red evidence recorded and plants
+caught.
+
+### 2026-11-29 — Phase 1 commit blocked by gate routing (deviation, owner ruling)
+
+The Phase 1 commit was refused by the owner's pre-commit hook, which runs
+`make pre-add-check`. Nothing was committed. The cause predates Phase 1:
+
+* `scripts/make_tasks.py:103-107` sends every heavy gate run without a queue
+  ticket to `run-on-host --need any`.
+* The host picker chose the windows fleet host. The remote copy carries only
+  git-tracked files (`selection=git files=1441`).
+* On that host the run failed with "required Revive v1.17.1 … cannot find the
+  file" and with `cmd/mcpgen` `TestRepairA11ActualProduct` and
+  `TestRepairA13Recovery`: "ownership: prior output missing or changed:
+  coverage.json". The generator tests need the git-ignored `.cache/` prepared
+  state.
+
+The same gate passed twice on the session host under `run-heavy`. This also
+explains the coordinator's earlier fresh-clone failures of A11 and A13.
+
+Owner ruling: route the gate goals that need the session host's prepared state
+and pinned tools to the session host under its local queue (`run-heavy`),
+instead of `--need any`. This is a gate-script change approved by the owner,
+done test first in `scripts/test_make_tasks.py` with a plant. Then the gate
+re-runs through the hook and Phase 1 is committed and pushed. Bypassing the
+hook was not considered.
+
+**Gate fix.** Done by an implementation agent (general-purpose, Sonnet).
+`scripts/make_tasks.py:103-107` now dispatches heavy goals without a ticket
+through `run-heavy --label mcp-make` on the session host. The missing-runner
+error and the worker and ticket check are unchanged. Every heavy leaf (`test`,
+`generated`, `selftest`, `setup`, `lint-controls`) is routed this way.
+
+* Red: `test_heavy_goal_without_ticket_runs_on_session_host_queue` failed, its
+  argv still showing `run-on-host --need any`.
+* Green: `python3 -B test_make_tasks.py` exits 0 with 9 tests. The coordinator
+  re-ran it.
+* Plant: reverting the dispatch on a scratch copy fails the new test.
+
+Pre-existing follow-up, outside this record: `scripts/test_gate.py` fails one
+test, `test_complete_inventory_and_missing_owner_plant` ("missing or duplicate
+decision/qualification obligation", `acceptance_inventory.py:126`). It already
+fails in a pristine clone of `c2495eb` (1 error in 25 tests), so this work
+neither causes nor fixes it.

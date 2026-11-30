@@ -13,10 +13,13 @@ import (
 )
 
 type frameReader struct {
-	source       io.ReadCloser
-	reader       *bufio.Reader
-	limits       limits
-	failure      *Failure
+	source  io.ReadCloser
+	reader  *bufio.Reader
+	limits  limits
+	failure *Failure
+	era     *Era
+	// outbound marks a reader that validates this side's own SSE output.
+	outbound     bool
 	sse          bool
 	requireFinal bool
 	complete     bool
@@ -76,7 +79,7 @@ func (r *frameReader) frame() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := r.limits.message(line); err != nil {
+		if _, err := r.limits.check(line, r.era, r.outbound); err != nil {
 			return nil, err
 		}
 		return append(line, '\n'), nil
@@ -97,7 +100,7 @@ func (r *frameReader) frame() ([]byte, error) {
 		output = append(output, '\n')
 		if len(line) == 0 {
 			if len(data) != 0 && (name == "" || name == "message") {
-				message, err := r.limits.message(data)
+				message, err := r.limits.check(data, r.era, r.outbound)
 				if err != nil {
 					return nil, err
 				}
@@ -130,6 +133,8 @@ func (r *frameReader) Read(body []byte) (int, error) {
 	if len(r.pending) == 0 {
 		frame, err := r.frame()
 		if err != nil {
+			// A probe cut short by the transport never selects legacy (EI11).
+			r.era.ProbeFailed(&Error{Kind: ErrInterrupted, Cause: err, Message: "connection ended during the protocol probe"})
 			if !r.sse && errors.Is(err, io.EOF) {
 				r.failure.PeerEOF()
 			}
@@ -160,6 +165,7 @@ type frameWriter struct {
 	source    io.WriteCloser
 	limits    limits
 	failure   *Failure
+	era       *Era
 	mu        Gate
 	pending   []byte
 	closeOnce sync.Once
@@ -216,8 +222,14 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			continue
 		}
 		frame := bytes.TrimSuffix(w.pending, []byte{'\r'})
-		if _, err := w.limits.message(frame); err != nil {
+		message, err := w.limits.check(frame, w.era, true)
+		if err != nil {
 			return offset, err
+		}
+		if message.Method == "initialize" && w.era != nil {
+			if frame, err = w.era.rewriteInitialize(frame); err != nil {
+				return offset, err
+			}
 		}
 		frame = append(bytes.Clone(frame), '\n')
 		n, err := w.source.Write(frame)

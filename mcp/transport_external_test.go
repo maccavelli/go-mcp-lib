@@ -18,7 +18,13 @@ import (
 
 func transportServer(t *testing.T) *mcp.Server {
 	t.Helper()
-	server, err := mcp.NewServer(&mcp.ServerOptions{Implementation: &p.Implementation{Name: "wire-fixture", Version: "1"}, ResourceSubscriptions: true})
+	return transportServerWith(t, nil)
+}
+
+func transportServerWith(t *testing.T, versions []string) *mcp.Server {
+	t.Helper()
+	server, err := mcp.NewServer(&mcp.ServerOptions{Implementation: &p.Implementation{Name: "wire-fixture", Version: "1"}, ResourceSubscriptions: true,
+		DeclareTools: true, DeclareResources: true, ProtocolVersions: versions})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +65,8 @@ func TestD06TransportQualification(t *testing.T) {
 			if _, err := session.ListTools(ctx); err != nil {
 				t.Errorf("FAIL modern HTTP tools: %v", err)
 			}
-			if err := session.Ping(ctx); err != nil {
-				t.Errorf("FAIL modern HTTP ping: %v", err)
+			if err := session.Probe(ctx); err != nil {
+				t.Errorf("FAIL modern HTTP probe: %v", err)
 			}
 			if err := session.Err(); err != nil {
 				t.Errorf("FAIL healthy connection reports failure: %v", err)
@@ -90,8 +96,10 @@ func TestD06TransportQualification(t *testing.T) {
 	}
 }
 
-func TestHTTPPredecodeAndModernPolicy(t *testing.T) {
-	server := transportServer(t)
+// EI07 re-expresses 0002 G12: a server narrowed to the modern revision keeps
+// rejecting legacy initialization and legacy session methods before the SDK.
+func TestHTTPPredecodeModernOnlyNarrowing(t *testing.T) {
+	server := transportServerWith(t, []string{"2026-07-28"})
 	var invoked atomic.Int32
 	handler, err := server.HTTPHandler(&mcp.HTTPServerOptions{Middleware: func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { invoked.Add(1); next.ServeHTTP(w, r) })

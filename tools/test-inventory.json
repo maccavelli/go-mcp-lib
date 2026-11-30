@@ -386,6 +386,202 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestHTTPAbortBoundaryOrdinaryWrite"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraModernModernStdio"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraModernModernHTTP"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraClientLegacyStdio"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraClientLegacyHTTP"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraUnsupportedVersionRetryModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraUnsupportedVersionRetryLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraUnsupportedVersionRetryNoMatch"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraServerLegacyStdio"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraServerLegacyWithMiddleware"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraServerDualHTTP"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraModernOnlyNarrowing"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraSilentLegacyProbeTimeout"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraCacheReprobe"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraProbeTransportErrorNoCache"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraProbeForbiddenNoFallback"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraLegacySessionUnknown404"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraLegacyDisconnectNotCancel"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraLegacyCancelledNotification"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraPerConnectDiscoverTimeout"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraLateDiscoverDiscarded"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientListChangedModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientListChangedLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestProbeModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestProbeLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestPolicyLegacyShapesOnLegacyConn"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestPolicyLegacyShapesRejectedOnModernConn"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestEraModernOnlyNarrowingPolicy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestPolicyMultiVersionDiscover"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPRejectionJSONRPCBody"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPDispatcherOversizeBody413"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPGateAllowsMcpParam"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPClientInvalidXMCPHeaderExcluded"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestListEmptyWithCapability"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestListWithoutCapabilityMethodNotFound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNoPublicPing"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestD06TransportQualification"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPPredecodeModernOnlyNarrowing"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraRetryThenTimeoutNeverInitializes"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraModernErrorNeverFallsBack"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraProbeHTTPStatusNoFallback"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraLegacyHTTPResponseGuarded"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestLegacySessionIdleExpires404"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyHTTPGetStream"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestProbeDeadPeer"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestProbeLateDiscoverRetiredAtomically"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClientModernHTTPGetRejected"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacySessionTimeoutOption"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestEraModernErrorMalformedDataNeverFallsBack"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestDefaultLegacySessionTimeout"
       }
     ],
     "generator": [

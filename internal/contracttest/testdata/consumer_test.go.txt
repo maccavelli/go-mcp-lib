@@ -190,7 +190,9 @@ func TestRepairA18LiveEnforcement(t *testing.T) {
 }
 
 func TestRepairA19CanonicalRuntime(t *testing.T) {
-	s := server(t, &m.ServerOptions{PageSize: 1, Completion: func(context.Context, *m.RequestContext[p.CompleteRequestParams]) (*p.CompleteResult, error) {
+	// EI07 re-expresses 0002 G12: narrowed to the modern revision, discovery
+	// lists exactly that revision.
+	s := server(t, &m.ServerOptions{PageSize: 1, ProtocolVersions: []string{"2026-07-28"}, Completion: func(context.Context, *m.RequestContext[p.CompleteRequestParams]) (*p.CompleteResult, error) {
 		return decoded[p.CompleteResult](t, `{"resultType":"complete","completion":{"values":["completed"],"total":1,"hasMore":false}}`), nil
 	}})
 	for _, name := range []string{"one", "two"} {

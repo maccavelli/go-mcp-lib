@@ -19,7 +19,8 @@ import (
 func TestOwnedPublicAPI(t *testing.T) {
 	registry := map[string]reflect.Type{
 		"Client": reflect.TypeFor[mcp.Client](), "ClientOptions": reflect.TypeFor[mcp.ClientOptions](),
-		"ClientSession": reflect.TypeFor[mcp.ClientSession](), "Server": reflect.TypeFor[mcp.Server](),
+		"ConnectOptions": reflect.TypeFor[mcp.ConnectOptions](),
+		"ClientSession":  reflect.TypeFor[mcp.ClientSession](), "Server": reflect.TypeFor[mcp.Server](),
 		"ServerOptions": reflect.TypeFor[mcp.ServerOptions](), "ServerSession": reflect.TypeFor[mcp.ServerSession](),
 		"Transport":         reflect.TypeFor[mcp.Transport](),
 		"HTTPServerOptions": reflect.TypeFor[mcp.HTTPServerOptions](),
@@ -78,6 +79,18 @@ func TestOwnedPublicAPI(t *testing.T) {
 				t.Errorf("FAIL public SDK reachability: %s reaches %s", name, value)
 			}
 		})
+	}
+}
+
+// FA15: liveness is the era-dispatched Probe; no session exposes Ping.
+func TestNoPublicPing(t *testing.T) {
+	for _, typ := range []reflect.Type{reflect.TypeFor[*mcp.ClientSession](), reflect.TypeFor[*mcp.ServerSession]()} {
+		if _, ok := typ.MethodByName("Ping"); ok {
+			t.Errorf("FAIL %s exposes Ping", typ)
+		}
+	}
+	if _, ok := reflect.TypeFor[*mcp.ClientSession]().MethodByName("Probe"); !ok {
+		t.Error("FAIL ClientSession lacks Probe")
 	}
 }
 

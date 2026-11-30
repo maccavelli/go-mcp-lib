@@ -41,7 +41,7 @@ This tree holds three kinds of document:
 | 0014 | PLAN | [Implement functional MCP packages and scoped internals](decisions/0014-PLAN-organize-mcp-runtime-package.md) | complete — qualified migration committed as c28f603 |
 | 0015 | REPORT | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) | complete — critical path identified; no adoption work authorized |
 | 0016 | MADR | [Adopt go-mcp-lib in the first fleet consumers](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) | accepted |
-| 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phase 0 |
+| 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phases 0–1 complete |
 | 0017 | REPORT | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) | complete — owner ruled: not adopted (0002 OA01) |
 
 ## I want to…

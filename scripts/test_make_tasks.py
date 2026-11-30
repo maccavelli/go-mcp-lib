@@ -54,6 +54,34 @@ class TestMakeFoundation(unittest.TestCase):
         self.assertIn("queue ticket", output.getvalue())
         print("CONTROL unadmitted-worker: FAIL heavy worker requires queue ticket")
 
+    def test_heavy_goal_without_ticket_runs_on_session_host_queue(self):
+        runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
+        for goals in (["test"], ["generate-check"], ["setup-network"], ["gate-selftest"], ["lint-selftest"], ["pre-add-check"]):
+            with self.subTest(goals=goals), patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+                    patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run, \
+                    patch.object(make_tasks, "execute") as execute:
+                self.assertEqual(make_tasks.main(["--module", "runtime", *goals]), 7)
+            execute.assert_not_called()
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
+                                                     "python3", "-B", "scripts/make_tasks.py", "--worker",
+                                                     "--module", "runtime", *goals])
+            self.assertEqual(run.call_args.kwargs["cwd"], make_tasks.ROOT)
+            self.assertNotIn("run-on-host", " ".join(run.call_args.args[0]))
+            self.assertNotIn("--need", run.call_args.args[0])
+
+    def test_heavy_goal_without_runner_fails_and_ticket_runs_locally(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=False), \
+                patch.object(make_tasks.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(make_tasks.main(["test"]), 1)
+        run.assert_not_called()
+        self.assertIn("fleet runner unavailable", output.getvalue())
+        with patch.dict(os.environ, {"DEV_HOST_QUEUE_TICKET": "t"}, clear=True), patch.object(make_tasks.subprocess, "run") as run, \
+                patch.object(make_tasks, "execute", return_value=0) as execute:
+            self.assertEqual(make_tasks.main(["--worker", "--module", "runtime", "test"]), 0)
+        run.assert_not_called()
+        execute.assert_called_once()
+
     def test_documentation_tool_identity_controls(self):
         pins = json.loads((make_tasks.ROOT / "tools/versions.json").read_text())
         valid = "fixture: go1.27.4\n\tpath\tgithub.com/mgechev/revive\n\tmod\tgithub.com/mgechev/revive\tv1.17.1\th1:fixture\n"

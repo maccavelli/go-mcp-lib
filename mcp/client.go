@@ -4,6 +4,10 @@ import (
 	"context"
 	legacyjson "encoding/json"
 	"errors"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 
@@ -18,9 +22,9 @@ import (
 type InputHandler func(context.Context, *mcplib.InputRequest) (*mcplib.InputResponse, error)
 
 // ClientOptions are validated once at construction and immutable
-// thereafter. Only modern (non-deprecated) protocol features are
-// configurable here; the SDK's deprecated sampling entry points are
-// deliberately absent from the owned surface.
+// thereafter. Only non-deprecated protocol features are configurable here;
+// the SDK's deprecated sampling entry points are deliberately absent from
+// the owned surface. Both protocol eras are served (see ProtocolVersions).
 type ClientOptions struct {
 	// SubscriptionsAcknowledged reports establishment of SDK subscription streams.
 	// Subscribe starts a stream; this notification confirms the accepted URIs.
@@ -39,6 +43,24 @@ type ClientOptions struct {
 	ResourcesChanged func(context.Context)
 	// Implementation identifies the client on the wire. Required.
 	Implementation *mcplib.Implementation
+	// ProtocolVersions narrows, and never widens, the SDK's supported
+	// revisions. It must include the pinned modern revision. Nil keeps every
+	// SDK revision: the client probes server/discover and falls back to the
+	// legacy initialize handshake as the specification defines (EI02, EI07).
+	ProtocolVersions []string
+	// DiscoverTimeout bounds a stream transport's server/discover probe; a
+	// silent peer is then treated as legacy (EI08). Zero selects five seconds.
+	// HTTP probes are bounded by the caller's context and HTTP client instead.
+	DiscoverTimeout time.Duration
+}
+
+// ConnectOptions override client options for one Connect (EI15).
+type ConnectOptions struct {
+	// DiscoverTimeout, when positive, replaces ClientOptions.DiscoverTimeout
+	// for this connection, for example a slow-starting child's startup budget.
+	// Like ClientOptions.DiscoverTimeout it bounds stream transports only; it
+	// does not apply on HTTP, where the context and HTTP client bound the probe.
+	DiscoverTimeout time.Duration
 }
 
 func (o *ClientOptions) validate() error {
@@ -48,6 +70,12 @@ func (o *ClientOptions) validate() error {
 	if o.Implementation.Name == "" || o.Implementation.Version == "" {
 		return typed(ErrRegistration, "implementation name and version are required", nil)
 	}
+	if err := transporthandle.ValidateVersions(o.ProtocolVersions); err != nil {
+		return typed(ErrRegistration, "client protocol versions rejected", err)
+	}
+	if o.DiscoverTimeout < 0 {
+		return typed(ErrRegistration, "client discover timeout must not be negative", nil)
+	}
 	return nil
 }
 
@@ -55,6 +83,10 @@ func (o *ClientOptions) validate() error {
 type Client struct {
 	sdk  *sdk.Client
 	opts ClientOptions
+
+	// eras caches the legacy revision negotiated per HTTP origin (EI03).
+	erasMu sync.Mutex
+	eras   map[string]string
 }
 
 // NewClient validates options and constructs the owned handle.
@@ -68,6 +100,7 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 		return nil, typed(ErrRegistration, "implementation rejected", err)
 	}
 	owned.Implementation = impl
+	owned.ProtocolVersions = slices.Clone(opts.ProtocolVersions)
 	capabilities := clientCapabilities(owned)
 	body, err := codec.Marshal(capabilities, codec.DefaultBounds())
 	if err != nil {
@@ -128,14 +161,34 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 func (c *Client) Options() ClientOptions {
 	result := c.opts
 	result.Implementation = mustClone(c.opts.Implementation)
+	result.ProtocolVersions = slices.Clone(c.opts.ProtocolVersions)
 	return result
 }
 
-// Connect attaches the client to a transport and performs the
-// initialization handshake with the caller's deadline.
+// Connect attaches the client to a transport and establishes a session with
+// the caller's deadline. It probes server/discover first. The legacy
+// initialize handshake follows only when the server answered the probe with a
+// JSON-RPC error other than the modern -32020, -32021 and -32022, with a
+// -32022 whose supported list names only legacy revisions (initialize is then
+// sent at the newest mutual one), with an HTTP 4xx other than 401, 403, 407,
+// 408 and 429 that carries no recognized modern error body, or (on stream
+// transports) stayed silent past DiscoverTimeout. A -32020 or -32021, and a
+// -32022 whose supported list is absent or malformed, end Connect with a
+// typed error. After one -32022 retry at a mutual modern revision no outcome
+// selects legacy. A transport failure, cancellation, redirect,
+// authorization or proxy-authorization refusal, timeout, rate limit or 5xx is
+// returned as a typed error and is never cached as an era.
 func (c *Client) Connect(ctx context.Context, t Transport) (*ClientSession, error) {
+	return c.ConnectWithOptions(ctx, t, nil)
+}
+
+// ConnectWithOptions is Connect with per-connection overrides (EI15).
+func (c *Client) ConnectWithOptions(ctx context.Context, t Transport, options *ConnectOptions) (*ClientSession, error) {
 	if c == nil {
 		return nil, typed(ErrTransport, "client is required", nil)
+	}
+	if options != nil && options.DiscoverTimeout < 0 {
+		return nil, typed(ErrRegistration, "connect discover timeout must not be negative", nil)
 	}
 	if ctx.Err() != nil {
 		return nil, operationError(ctx, ErrTransport, "connect cancelled", ctx.Err())
@@ -145,12 +198,75 @@ func (c *Client) Connect(ctx context.Context, t Transport) (*ClientSession, erro
 		return nil, typed(ErrTransport, "valid unused transport is required", nil)
 	}
 	failure := transporthandle.State(t)
-	sess, err := c.sdk.Connect(transporthandle.WithFailure(ctx, failure), underlying, nil)
+	era := transporthandle.EraOf(t)
+	origin := transporthandle.Origin(t)
+	timeout := c.opts.DiscoverTimeout
+	if options != nil && options.DiscoverTimeout > 0 {
+		timeout = options.DiscoverTimeout
+	}
+	cached := c.cachedEra(origin)
+	var sessionOptions *sdk.ClientSessionOptions
+	if era != nil {
+		era.ConfigureClient(c.opts.ProtocolVersions, timeout, cached)
+		if cached != "" {
+			// A cached legacy origin skips the probe; one failure evicts the
+			// entry so the next Connect probes again, without looping (EI10).
+			sessionOptions = &sdk.ClientSessionOptions{ProtocolVersion: cached}
+		}
+	}
+	sess, err := c.sdk.Connect(transporthandle.WithFailure(ctx, failure), transporthandle.ProbeTransport(t, underlying), sessionOptions)
 	if err != nil {
+		c.forgetEra(origin)
+		if ctx.Err() != nil {
+			return nil, operationError(ctx, ErrTransport, "connect cancelled", err)
+		}
+		if cause := era.VersionFailure(); cause != nil {
+			return nil, typed(ErrProtocol, "protocol version negotiation failed", errors.Join(cause, err))
+		}
 		return nil, transportFailure(failure, typed(ErrTransport, "connect", err))
 	}
+	version := sess.InitializeResult().ProtocolVersion
+	if c.opts.ProtocolVersions != nil && !slices.Contains(c.opts.ProtocolVersions, version) {
+		_ = sess.Close()
+		return nil, typed(ErrProtocol, "server negotiated an excluded protocol version", nil)
+	}
+	if transporthandle.IsModernRevision(version) {
+		c.forgetEra(origin)
+	} else {
+		c.rememberEra(origin, version)
+	}
 	go func() { failure.Finish(sess.Wait()) }()
-	return &ClientSession{sdk: sess, opts: c.opts, failure: failure}, nil
+	return &ClientSession{sdk: sess, opts: c.opts, failure: failure, handle: t}, nil
+}
+
+func (c *Client) cachedEra(origin string) string {
+	if origin == "" {
+		return ""
+	}
+	c.erasMu.Lock()
+	defer c.erasMu.Unlock()
+	return c.eras[origin]
+}
+
+func (c *Client) rememberEra(origin, version string) {
+	if origin == "" {
+		return
+	}
+	c.erasMu.Lock()
+	defer c.erasMu.Unlock()
+	if c.eras == nil {
+		c.eras = map[string]string{}
+	}
+	c.eras[origin] = version
+}
+
+func (c *Client) forgetEra(origin string) {
+	if origin == "" {
+		return
+	}
+	c.erasMu.Lock()
+	defer c.erasMu.Unlock()
+	delete(c.eras, origin)
 }
 
 // ClientSession is an owned client-side connection handle.
@@ -158,6 +274,13 @@ type ClientSession struct {
 	sdk     *sdk.ClientSession
 	opts    ClientOptions
 	failure *transporthandle.Failure
+	handle  Transport
+}
+
+// legacy reports a session that negotiated a pre-2026-07-28 revision.
+func (s *ClientSession) legacy() bool {
+	return s != nil && s.sdk != nil && s.sdk.InitializeResult() != nil &&
+		!transporthandle.IsModernRevision(s.sdk.InitializeResult().ProtocolVersion)
 }
 
 // ID returns the connection's stable session identifier.
@@ -168,14 +291,26 @@ func (s *ClientSession) ID() string {
 	return s.sdk.ID()
 }
 
-// Ping checks liveness with the caller's deadline.
-func (s *ClientSession) Ping(ctx context.Context) (returnedErr error) {
+// Probe checks the peer's liveness with the caller's deadline, in the
+// session's era (FA15): server/discover on a modern session, ping on a legacy
+// one. 2026-07-28 removed ping, so no public Ping exists.
+func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
 	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
-	if err := s.sdk.Ping(ctx, nil); err != nil {
-		return operationError(ctx, ErrTransport, "ping failed", err)
+	if s.legacy() {
+		if err := s.sdk.Ping(ctx, nil); err != nil {
+			return operationError(ctx, ErrTransport, "probe failed", err)
+		}
+		return nil
+	}
+	meta, err := codec.Marshal(map[string]any{"_meta": s.requestMeta(mcplib.RequestMetaObject{})}, codec.DefaultBounds())
+	if err != nil {
+		return typed(ErrProtocol, "probe parameters rejected", err)
+	}
+	if err := transporthandle.Discover(ctx, s.handle, meta); err != nil {
+		return operationError(ctx, ErrTransport, "probe failed", err)
 	}
 	return nil
 }
@@ -185,6 +320,11 @@ func (s *ClientSession) Close() (returnedErr error) {
 	defer func() { returnedErr = s.transportFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return nil
+	}
+	// FA32: a local close is not a peer interruption; the stream reads that
+	// end with the closed pipe must not be recorded as one (as on servers).
+	if s.failure != nil {
+		s.failure.BeginShutdown()
 	}
 	if err := s.sdk.Close(); err != nil {
 		return typed(ErrTransport, "close failed", err)
@@ -327,9 +467,48 @@ func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map
 }
 
 func convertClientResult[Owned, SDK any](operation string, source *SDK) (*Owned, error) {
-	result, err := sdkbridge.FromSDK[Owned](source)
+	projected, err := legacyResult[Owned](source)
+	if err != nil {
+		return nil, typed(ErrToolCall, operation, err)
+	}
+	result, err := sdkbridge.FromSDK[Owned](projected)
 	if err != nil {
 		return nil, typed(ErrToolCall, operation, err)
 	}
 	return result, nil
+}
+
+// legacyResult projects a legacy-era result onto the owned 2026-07-28 shape.
+// The guarded transport admits a result without resultType only on a
+// connection that negotiated a legacy revision (EI13), so its absence
+// identifies one. The schema reads it as complete; a cacheable result also
+// gets the library's no-cache defaults (ttlMs 0, private scope).
+func legacyResult[Owned, SDK any](source *SDK) (*map[string]legacyjson.RawMessage, error) {
+	if source == nil {
+		return nil, errors.New("mcp: SDK returned a nil result")
+	}
+	body, err := legacyjson.Marshal(source)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]legacyjson.RawMessage
+	if err := legacyjson.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	if _, modern := fields["resultType"]; modern || fields == nil {
+		return &fields, nil
+	}
+	fields["resultType"] = legacyjson.RawMessage(`"complete"`)
+	switch any(new(Owned)).(type) {
+	case *mcplib.ListToolsResult, *mcplib.ListPromptsResult, *mcplib.ListResourcesResult,
+		*mcplib.ListResourceTemplatesResult, *mcplib.ReadResourceResult:
+		if _, ok := fields["ttlMs"]; !ok {
+			fields["ttlMs"] = legacyjson.RawMessage(`0`)
+		}
+		// The SDK encodes an absent scope as the empty string.
+		if scope, ok := fields["cacheScope"]; !ok || string(scope) == `""` {
+			fields["cacheScope"] = legacyjson.RawMessage(`"private"`)
+		}
+	}
+	return &fields, nil
 }

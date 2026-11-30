@@ -1,4 +1,5 @@
-// Package transport constructs opaque, bounded modern MCP connection handles.
+// Package transport constructs opaque, bounded MCP connection handles for
+// both the 2026-07-28 and the 2025-11-25-and-earlier protocol eras.
 package transport
 
 import (
@@ -52,7 +53,9 @@ func IO(reader io.ReadCloser, writer io.WriteCloser, options *Limits) (Handle, e
 // HTTPClientOptions preserve caller-owned TLS, authentication and HTTP policy.
 type HTTPClientOptions = transporthandle.HTTPClientOptions
 
-// HTTPClient constructs a modern POST-only transport with explicit caller recovery.
+// HTTPClient constructs a Streamable HTTP transport with explicit caller
+// recovery: stateless POSTs to a modern server, or a legacy session after the
+// discovery probe selects the legacy era.
 func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	return transporthandle.HTTPClient(endpoint, options)
 }

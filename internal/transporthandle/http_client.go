@@ -3,13 +3,17 @@ package transporthandle
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/maccavelli/go-mcp-lib/protocol"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -19,7 +23,8 @@ type HTTPClientOptions struct {
 	Limits Limits
 }
 
-// HTTPClient constructs one modern-only, guarded SDK transport.
+// HTTPClient constructs one guarded SDK transport: modern stateless POSTs, or
+// a legacy session (with its GET stream and DELETE) after the probe selects it.
 func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Fragment != "" {
@@ -42,7 +47,8 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 		parent = http.DefaultTransport
 	}
 	failure := NewFailure()
-	client.Transport = &checkedRoundTripper{next: parent, limits: bounds, failure: failure}
+	era := NewEra(nil)
+	client.Transport = &checkedRoundTripper{next: parent, limits: bounds, failure: failure, era: era}
 	redirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if !strings.EqualFold(request.URL.Scheme, u.Scheme) || !strings.EqualFold(request.URL.Host, u.Host) {
@@ -56,16 +62,72 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 		}
 		return nil
 	}
-	source := &sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &client, DisableStandaloneSSE: true, MaxEventSize: bounds.event}
+	// The SDK opens the standalone GET stream only on legacy sessions; the
+	// guarded round tripper admits GET only there (FA34).
+	source := &sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &client, MaxEventSize: bounds.event}
 	handle := New(&guardedTransport{source: source, failure: failure})
-	handle.state.failure = failure
+	handle.state.failure, handle.state.era = failure, era
+	handle.state.origin = strings.ToLower(u.Scheme + "://" + u.Host)
+	discover := func(ctx context.Context, params []byte) error { return httpDiscover(ctx, &client, endpoint, params) }
+	handle.state.discover.Store(&discover)
 	return handle, nil
+}
+
+// httpDiscover sends one stateless server/discover request (FA15). Modern
+// HTTP requests are independent, so the probe needs no session.
+func httpDiscover(ctx context.Context, client *http.Client, endpoint string, params []byte) error {
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": probeID(), "method": "server/discover", "params": json.RawMessage(params)})
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	request.Header.Set("MCP-Protocol-Version", protocol.ProtocolRevision)
+	request.Header.Set("Mcp-Method", "server/discover")
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	reply, err := io.ReadAll(response.Body)
+	if err != nil {
+		return err
+	}
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("transport: probe answered HTTP %d", response.StatusCode)
+	}
+	if mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
+		for line := range bytes.SplitSeq(reply, []byte("\n")) {
+			if data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); ok {
+				reply = bytes.TrimSpace(data)
+			}
+		}
+	}
+	var message struct {
+		Result json.RawMessage `json:"result"`
+		Error  *jsonrpc.Error  `json:"error"`
+	}
+	if err := json.Unmarshal(reply, &message); err != nil {
+		return err
+	}
+	if message.Error != nil {
+		return message.Error
+	}
+	if message.Result == nil {
+		return rejection("probe reply has no result")
+	}
+	return nil
 }
 
 type checkedRoundTripper struct {
 	next    http.RoundTripper
 	limits  limits
 	failure *Failure
+	era     *Era
 }
 
 func readBody(body io.ReadCloser, limit int) (data []byte, returned error) {
@@ -98,40 +160,109 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		}
 		return nil, err
 	}
+	legacy := t.era.Legacy()
 	if request.Method != http.MethodPost {
-		if request.Body != nil {
-			_ = request.Body.Close()
+		// A legacy session opens the GET server-to-client stream and ends with
+		// DELETE (2025-11-25 transport); a modern connection is POST-only.
+		if legacy && request.Method == http.MethodGet {
+			return t.legacyStream(request)
 		}
-		return nil, t.failure.Fail(rejection("modern MCP requires POST; legacy replay is unavailable"))
+		if !legacy || request.Method != http.MethodDelete {
+			if request.Body != nil {
+				_ = request.Body.Close()
+			}
+			return nil, t.failure.Fail(rejection("modern MCP requires POST; legacy replay is unavailable"))
+		}
+		// The SDK sends DELETE from inside its connection Close, so its outcome
+		// is returned without recording a connection failure: that would
+		// re-enter the closing connection.
+		response, err := t.next.RoundTrip(request.Clone(request.Context()))
+		if err == nil && response.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
+		}
+		return response, err
 	}
 	body, err := readBody(request.Body, t.limits.frame)
 	if err != nil {
 		return nil, t.failure.Fail(err)
 	}
-	message, err := t.limits.message(body)
+	message, err := t.limits.check(body, t.era, true)
 	if err != nil {
 		return nil, t.failure.Fail(err)
 	}
-	if err := requestHeaders(request, message); err != nil {
-		return nil, t.failure.Fail(err)
+	if message.Method == "initialize" {
+		if body, err = t.era.rewriteInitialize(body); err != nil {
+			return nil, t.failure.Fail(err)
+		}
+	} else if !legacy {
+		if err := requestHeaders(request, message); err != nil {
+			return nil, t.failure.Fail(err)
+		}
 	}
+	return t.forward(request, body, message.Method == "server/discover")
+}
+
+// legacyStream forwards a legacy session's GET stream (FA34). It never asks
+// for a replay: SSE resumption is out of scope (FA12), so Last-Event-ID is
+// dropped. Its events pass the same frame, event and legacy-era checks.
+func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Response, error) {
 	copy := request.Clone(request.Context())
-	copy.Body = io.NopCloser(bytes.NewReader(body))
+	copy.Header.Del("Last-Event-ID")
 	response, err := t.next.RoundTrip(copy)
 	if err != nil {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
 		}
-		return nil, t.failure.Fail(&Error{Kind: ErrInterrupted, Cause: err, Message: "HTTP transport failed", OutcomeUnknown: true})
+		return nil, err
+	}
+	if response == nil || response.Body == nil {
+		return nil, rejection("HTTP response body missing")
+	}
+	if response.StatusCode >= 200 && response.StatusCode < 300 && mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
+		events := newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, false)
+		events.era = t.era
+		response.Body = events
+	}
+	return response, nil
+}
+
+func (t *checkedRoundTripper) forward(request *http.Request, body []byte, probe bool) (*http.Response, error) {
+	copy := request.Clone(request.Context())
+	if body != nil {
+		copy.Body = io.NopCloser(bytes.NewReader(body))
+		copy.ContentLength = int64(len(body))
+	}
+	response, err := t.next.RoundTrip(copy)
+	if err != nil {
+		if response != nil && response.Body != nil {
+			_ = response.Body.Close()
+		}
+		interrupted := &Error{Kind: ErrInterrupted, Cause: err, Message: "HTTP transport failed", OutcomeUnknown: true}
+		if probe {
+			t.era.ProbeFailed(interrupted)
+		}
+		return nil, t.failure.Fail(interrupted)
 	}
 	if response == nil || response.Body == nil {
 		return nil, t.failure.Fail(rejection("HTTP response body missing"))
 	}
-	if response.Header.Get("Mcp-Session-Id") != "" {
+	if response.Header.Get("Mcp-Session-Id") != "" && !t.era.handshaking() {
 		_ = response.Body.Close()
 		return nil, t.failure.Fail(rejection("legacy HTTP session rejected"))
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if !probe {
+			return response, nil
+		}
+		// EI03/EI11: a 4xx without a recognized modern error body selects
+		// legacy; 3xx, 401, 403, 407, 408, 429 and 5xx never do.
+		reply, err := readBody(response.Body, t.limits.frame)
+		if err != nil {
+			t.era.ProbeFailed(&Error{Kind: ErrInterrupted, Cause: err, Message: "probe response unreadable"})
+			return nil, t.failure.Fail(err)
+		}
+		t.era.probeHTTPRejection(response.StatusCode, reply)
+		response.Body = io.NopCloser(bytes.NewReader(reply))
 		return response, nil
 	}
 	switch mediaType(response.Header.Get("Content-Type")) {
@@ -140,7 +271,7 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		if err != nil {
 			return nil, t.failure.Fail(err)
 		}
-		message, err := t.limits.message(body)
+		message, err := t.limits.check(body, t.era, false)
 		if err != nil {
 			return nil, t.failure.Fail(err)
 		}
@@ -149,7 +280,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		}
 		response.Body = io.NopCloser(bytes.NewReader(body))
 	case "text/event-stream":
-		response.Body = newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, true)
+		events := newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, true)
+		events.era = t.era
+		response.Body = events
 	default:
 		if response.StatusCode != http.StatusAccepted {
 			_ = response.Body.Close()

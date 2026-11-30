@@ -8,9 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/maccavelli/go-mcp-lib/protocol"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -20,7 +23,16 @@ type HTTPServerOptions struct {
 	Limits         Limits
 	TrustedOrigins []string
 	Middleware     func(http.Handler) http.Handler
+	// LegacySessionTimeout expires a legacy (2025-11-25 and earlier) HTTP
+	// session after this long idle; the client's next request is answered 404
+	// and it starts a new session (FA33). Zero selects
+	// DefaultLegacySessionTimeout; a negative value is rejected. Modern
+	// requests are stateless and unaffected.
+	LegacySessionTimeout time.Duration
 }
+
+// DefaultLegacySessionTimeout is the idle expiry of a legacy HTTP session.
+const DefaultLegacySessionTimeout = 30 * time.Minute
 
 func decodedHeader(value string) (string, error) {
 	if strings.HasPrefix(value, "=?base64?") && strings.HasSuffix(value, "?=") {
@@ -60,11 +72,17 @@ func requestHeaders(request *http.Request, message *envelope) error {
 	return nil
 }
 
-// HTTPHandler composes strict outer validation with the pinned SDK handler.
-func HTTPHandler(server *sdk.Server, options *HTTPServerOptions) (http.Handler, error) {
+// HTTPHandler composes strict outer validation with the pinned SDK handlers.
+// One endpoint serves both eras (EI06): an era dispatcher routes legacy
+// traffic (stateful sessions, Mcp-Session-Id) to a stateful SDK handler and
+// modern stateless requests to a stateless one, over the same SDK server.
+// versions is the server's narrowing; nil serves every SDK revision.
+func HTTPHandler(server *sdk.Server, versions []string, options *HTTPServerOptions) (http.Handler, error) {
 	if server == nil {
 		return nil, errors.New("transport: server is required")
 	}
+	served := NewEra(versions).Versions()
+	legacyServed := slices.ContainsFunc(served, func(v string) bool { return !IsModernRevision(v) })
 	var owned HTTPServerOptions
 	if options != nil {
 		owned = *options
@@ -80,8 +98,24 @@ func HTTPHandler(server *sdk.Server, options *HTTPServerOptions) (http.Handler, 
 			return nil, err
 		}
 	}
-	next := http.Handler(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
+	get := func(*http.Request) *sdk.Server { return server }
+	modern := sdk.NewStreamableHTTPHandler(get, &sdk.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: owned.JSONResponse, MaxRequestBodyBytes: int64(bounds.frame), PropagateRequestCancellation: true,
+	})
+	// Legacy sessions follow the 2025-11-25 transport: an unknown session is
+	// 404 (EI12); a disconnect is not a cancellation, while a
+	// notifications/cancelled POST is accepted and cancels (EI14).
+	legacyOptions, err := legacyHandlerOptions(owned, bounds)
+	if err != nil {
+		return nil, err
+	}
+	legacy := sdk.NewStreamableHTTPHandler(get, legacyOptions)
+	next := http.Handler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if routed, _ := request.Context().Value(legacyRouteKey{}).(bool); routed {
+			legacy.ServeHTTP(writer, request)
+			return
+		}
+		modern.ServeHTTP(writer, request)
 	}))
 	if owned.Middleware != nil {
 		next = owned.Middleware(next)
@@ -89,46 +123,115 @@ func HTTPHandler(server *sdk.Server, options *HTTPServerOptions) (http.Handler, 
 			return nil, errors.New("transport: middleware returned nil handler")
 		}
 	}
+	serveGuarded := guardedServer{next: next, bounds: bounds}.serve
 	checked := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodPost {
-			writer.Header().Set("Allow", "POST")
-			http.Error(writer, "method unavailable", http.StatusMethodNotAllowed)
-			return
-		}
-		if mediaType(request.Header.Get("Content-Type")) != "application/json" {
-			http.Error(writer, "application/json required", http.StatusUnsupportedMediaType)
-			return
-		}
-		// net/http owns closing the original incoming request body.
-		var borrowed io.ReadCloser
-		if request.Body != nil {
-			borrowed = io.NopCloser(request.Body)
-		}
-		body, err := readBody(borrowed, bounds.frame)
-		if err != nil {
-			status := http.StatusBadRequest
-			if errors.Is(err, ErrLimit) {
-				status = http.StatusRequestEntityTooLarge
+		var body []byte
+		if request.Method == http.MethodPost {
+			if mediaType(request.Header.Get("Content-Type")) != "application/json" {
+				http.Error(writer, "application/json required", http.StatusUnsupportedMediaType)
+				return
 			}
-			http.Error(writer, "request body rejected", status)
+			// The body is bounded before routing and never truncated: an
+			// oversized body is 413 on either era. net/http owns closing it.
+			var err error
+			body, err = io.ReadAll(http.MaxBytesReader(writer, request.Body, int64(bounds.frame)))
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					writeRejection(writer, nil, &rpcRejection{status: http.StatusRequestEntityTooLarge, code: jsonrpc.CodeInvalidRequest, text: "request too large"})
+					return
+				}
+				writeRejection(writer, nil, &rpcRejection{status: http.StatusBadRequest, code: jsonrpc.CodeParseError, text: "request body unreadable"})
+				return
+			}
+		}
+		if legacyRoute(request, body) {
+			if !legacyServed {
+				id, rejection := legacyRejection(request, body, served)
+				if rejection.status == http.StatusMethodNotAllowed {
+					writer.Header().Set("Allow", "POST")
+				}
+				writeRejection(writer, id, rejection)
+				return
+			}
+			if request.Method == http.MethodPost {
+				// 0002 D02's strict raw-JSON checks stay on the legacy era.
+				if err := bounds.raw(body); err != nil {
+					writeRejection(writer, nil, &rpcRejection{status: http.StatusBadRequest, code: jsonrpc.CodeParseError, text: "Parse error"})
+					return
+				}
+			}
+			// Legacy responses pass the same guard as modern ones, checked
+			// with the legacy-era policy (EI13, 0002 D02).
+			serveGuarded(writer, request.WithContext(context.WithValue(request.Context(), legacyRouteKey{}, true)), body, false, legacyResponseEra(served, body, bounds))
 			return
 		}
-		message, err := bounds.message(body)
-		if err == nil {
-			err = requestHeaders(request, message)
-		}
-		if err != nil {
-			http.Error(writer, "request rejected", http.StatusBadRequest)
+		message, rejection := modernRejection(request, body, bounds, served)
+		if rejection != nil {
+			var id json.RawMessage
+			if message != nil {
+				id = message.ID
+			}
+			writeRejection(writer, id, rejection)
 			return
 		}
+		serveGuarded(writer, request, body, message.Method == "subscriptions/listen", nil)
+	})
+	return protection.Handler(checked), nil
+}
+
+// legacyHandlerOptions configures the stateful SDK handler for legacy
+// sessions. They follow the 2025-11-25 transport: an unknown session is 404
+// (EI12); a disconnect is not a cancellation, while a notifications/cancelled
+// POST is accepted and cancels (EI14). An idle session expires (FA33), so a
+// crashed client's session does not live forever; an expired one answers 404
+// like an unknown one.
+func legacyHandlerOptions(owned HTTPServerOptions, bounds limits) (*sdk.StreamableHTTPOptions, error) {
+	if owned.LegacySessionTimeout < 0 {
+		return nil, errors.New("transport: legacy session timeout must not be negative")
+	}
+	idle := owned.LegacySessionTimeout
+	if idle == 0 {
+		idle = DefaultLegacySessionTimeout
+	}
+	return &sdk.StreamableHTTPOptions{JSONResponse: owned.JSONResponse, MaxRequestBodyBytes: int64(bounds.frame), SessionTimeout: idle}, nil
+}
+
+// legacyResponseEra is the policy state for one legacy HTTP exchange: an
+// initialize request negotiates it; any other legacy request belongs to a
+// session that already negotiated a legacy revision.
+func legacyResponseEra(served []string, body []byte, bounds limits) *Era {
+	era := NewEra(served)
+	var frame struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(body, &frame) == nil && frame.Method == "initialize" {
+		if _, err := bounds.check(body, era, false); err == nil {
+			return era
+		}
+	}
+	era.state = eraLegacy
+	return era
+}
+
+// guardedServer runs the SDK handler behind the response guard: frame and
+// event limits, the era policy and failure binding.
+type guardedServer struct {
+	next   http.Handler
+	bounds limits
+}
+
+func (g guardedServer) serve(writer http.ResponseWriter, request *http.Request, body []byte, listen bool, era *Era) {
+	next, bounds := g.next, g.bounds
+	{
 		ctx, cancel := context.WithCancel(request.Context())
 		failure := NewFailure()
-		guard := &responseGuard{target: writer, header: make(http.Header), limits: bounds, failure: failure, cancel: cancel}
+		guard := &responseGuard{target: writer, header: make(http.Header), limits: bounds, failure: failure, cancel: cancel, era: era}
 		scope, bound := request.Context().Value(responseScopeKey{}).(*responseScope)
 		if !bound {
 			scope = newResponseScope(writer)
 		}
-		if err := scope.claim(guard, message.Method == "subscriptions/listen"); err != nil {
+		if err := scope.claim(guard, listen); err != nil {
 			cancel()
 			if !bound {
 				scope.finish()
@@ -156,12 +259,13 @@ func HTTPHandler(server *sdk.Server, options *HTTPServerOptions) (http.Handler, 
 			}
 		}()
 		copy := request.Clone(WithFailure(ctx, failure))
-		copy.Body = io.NopCloser(bytes.NewReader(body))
+		if body != nil {
+			copy.Body = io.NopCloser(bytes.NewReader(body))
+		}
 		next.ServeHTTP(guard, copy)
 		guard.finish()
 		returned = true
-	})
-	return protection.Handler(checked), nil
+	}
 }
 
 type responseGuard struct {
@@ -176,6 +280,9 @@ type responseGuard struct {
 	mu       Gate
 	finished bool
 	scope    *responseScope
+	// era is nil for modern responses (strict policy) and the exchange's
+	// legacy era otherwise.
+	era *Era
 }
 
 type httpAbort struct {
@@ -265,6 +372,7 @@ func (w *responseGuard) write(body []byte) (int, error) {
 			}
 			frame := w.pending[:end+2]
 			reader := newFrameReader(context.Background(), io.NopCloser(bytes.NewReader(frame)), w.limits, w.failure, true, false)
+			reader.era, reader.outbound = w.era, true
 			checked, err := io.ReadAll(reader)
 			if err != nil {
 				return 0, w.reject(err)
@@ -364,7 +472,7 @@ func (w *responseGuard) finish() {
 		return
 	}
 	if len(w.pending) != 0 && (w.status == 0 || w.status >= 200 && w.status < 300) {
-		if _, err := w.limits.message(w.pending); err != nil {
+		if _, err := w.limits.check(w.pending, w.era, true); err != nil {
 			w.rejectResponse(err)
 			return
 		}

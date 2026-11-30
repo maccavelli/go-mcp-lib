@@ -1,0 +1,258 @@
+// Command legacypeer is the legacy-era MCP peer for the era-interoperability
+// matrix. It is pinned to go-sdk v1.6.1, which speaks only the 2025-11-25 and
+// earlier revisions, and is built by the contract tests into a temporary
+// directory. It never imports the library under test.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type echoIn struct {
+	Msg string `json:"msg"`
+}
+
+type echoOut struct {
+	Echo string `json:"echo"`
+}
+
+type slowIn struct {
+	MS int `json:"ms"`
+}
+
+type slowOut struct {
+	Done bool `json:"done"`
+}
+
+type empty struct{}
+
+func newServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "legacypeer", Version: "1.6.1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "echo msg"},
+		func(_ context.Context, _ *mcp.CallToolRequest, in echoIn) (*mcp.CallToolResult, echoOut, error) {
+			return nil, echoOut{Echo: in.Msg}, nil
+		})
+	mcp.AddTool(server, &mcp.Tool{Name: "slow", Description: "sleep ms or until cancelled"},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in slowIn) (*mcp.CallToolResult, slowOut, error) {
+			select {
+			case <-time.After(time.Duration(in.MS) * time.Millisecond):
+				return nil, slowOut{Done: true}, nil
+			case <-ctx.Done():
+				return nil, slowOut{}, ctx.Err()
+			}
+		})
+	mcp.AddTool(server, &mcp.Tool{Name: "mutate", Description: "add a tool, a resource and a prompt"},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, empty, error) {
+			mcp.AddTool(server, &mcp.Tool{Name: "added", Description: "added at runtime"},
+				func(context.Context, *mcp.CallToolRequest, empty) (*mcp.CallToolResult, empty, error) {
+					return nil, empty{}, nil
+				})
+			server.AddResource(&mcp.Resource{Name: "added", URI: "file:///added"},
+				func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: "file:///added", Text: "added"}}}, nil
+				})
+			server.AddPrompt(&mcp.Prompt{Name: "added"},
+				func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+					return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: "added"}}}}, nil
+				})
+			return nil, empty{}, nil
+		})
+	return server
+}
+
+// lockedWriter serialises the SDK's frames with frames written by the
+// discover interceptor.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func (*lockedWriter) Close() error { return nil }
+
+type frame struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+}
+
+// intercept forwards stdin to the SDK server except server/discover, which is
+// dropped (silent) or answered with a modern DiscoverResult after a delay
+// (late). The SDK v1.6.1 server itself answers server/discover with an error.
+func intercept(mode string, late time.Duration, out *lockedWriter) io.ReadCloser {
+	reader, writer := io.Pipe()
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		scanner.Buffer(make([]byte, 1<<20), 16<<20)
+		for scanner.Scan() {
+			line := scanner.Bytes()
+			var message frame
+			if json.Unmarshal(line, &message) == nil && message.Method == "server/discover" {
+				fmt.Fprintf(os.Stderr, "LEGACYPEER discover id=%s mode=%s\n", message.ID, mode)
+				if mode == "late" {
+					id := append(json.RawMessage(nil), message.ID...)
+					time.AfterFunc(late, func() {
+						fmt.Fprintf(os.Stderr, "LEGACYPEER late discover result id=%s\n", id)
+						fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{}}}`+"\n", id)
+					})
+				}
+				continue
+			}
+			if _, err := writer.Write(append(append([]byte(nil), line...), '\n')); err != nil {
+				return
+			}
+		}
+		_ = writer.Close()
+	}()
+	return reader
+}
+
+func serveStdio(discover string, late time.Duration) error {
+	server := newServer()
+	if discover == "answer" {
+		return server.Run(context.Background(), &mcp.StdioTransport{})
+	}
+	out := &lockedWriter{w: os.Stdout}
+	return server.Run(context.Background(), &mcp.IOTransport{Reader: intercept(discover, late, out), Writer: out})
+}
+
+func serveHTTP(address string) error {
+	server := newServer()
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("LISTEN http://%s/mcp\n", listener.Addr())
+	_ = os.Stdout.Sync()
+	go func() {
+		// The parent closes stdin to stop the server.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_ = listener.Close()
+	}()
+	err = http.Serve(listener, handler)
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
+	return err
+}
+
+func report(session *mcp.ClientSession) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("list tools: %w", err)
+	}
+	names := make([]string, 0, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"msg": "legacy"}})
+	if err != nil {
+		return fmt.Errorf("call echo: %w", err)
+	}
+	body, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "LEGACY negotiated=%s tools=%s echo=%s isError=%t\n",
+		session.InitializeResult().ProtocolVersion, strings.Join(names, ","), body, result.IsError)
+	return nil
+}
+
+func clientStdio() error {
+	client := mcp.NewClient(&mcp.Implementation{Name: "legacypeer-client", Version: "1.6.1"}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	session, err := client.Connect(ctx, &mcp.StdioTransport{}, nil)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = session.Close() }()
+	return report(session)
+}
+
+func clientHTTP(endpoint, scenario string) error {
+	client := mcp.NewClient(&mcp.Implementation{Name: "legacypeer-client", Version: "1.6.1"}, nil)
+	connect := func() (*mcp.ClientSession, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, MaxRetries: -1}, nil)
+	}
+	session, err := connect()
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "LEGACY session=%t\n", session.ID() != "")
+	if err := report(session); err != nil {
+		_ = session.Close()
+		return err
+	}
+	if scenario != "restart" {
+		return session.Close()
+	}
+	// The parent restarts the server, then writes one line to stdin.
+	fmt.Fprintln(os.Stderr, "LEGACY ready-for-restart")
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		return fmt.Errorf("await restart: %w", err)
+	}
+	if err := report(session); err == nil {
+		return errors.New("stale session unexpectedly accepted after restart")
+	} else {
+		fmt.Fprintf(os.Stderr, "LEGACY stale-session error missing=%t\n", errors.Is(err, mcp.ErrSessionMissing))
+	}
+	_ = session.Close()
+	session, err = connect()
+	if err != nil {
+		return fmt.Errorf("reconnect: %w", err)
+	}
+	defer func() { _ = session.Close() }()
+	fmt.Fprintf(os.Stderr, "LEGACY reconnected session=%t\n", session.ID() != "")
+	return report(session)
+}
+
+func main() {
+	mode := flag.String("mode", "", "server-stdio|server-http|client-stdio|client-http")
+	discover := flag.String("discover", "answer", "server-stdio: answer|silent|late")
+	late := flag.Duration("late", 2*time.Second, "server-stdio -discover=late: delay")
+	address := flag.String("addr", "127.0.0.1:0", "server-http: listen address")
+	endpoint := flag.String("url", "", "client-http: endpoint")
+	scenario := flag.String("scenario", "calls", "client-http: calls|restart")
+	flag.Parse()
+	var err error
+	switch *mode {
+	case "server-stdio":
+		err = serveStdio(*discover, *late)
+	case "server-http":
+		err = serveHTTP(*address)
+	case "client-stdio":
+		err = clientStdio()
+	case "client-http":
+		err = clientHTTP(*endpoint, *scenario)
+	default:
+		err = fmt.Errorf("unknown mode %q", *mode)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "LEGACYPEER error: %v\n", err)
+		os.Exit(1)
+	}
+}

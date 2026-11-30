@@ -65,27 +65,6 @@ func TestG08PredecodeGuards(t *testing.T) {
 	}
 }
 
-func TestG12ModernOnly(t *testing.T) {
-	if _, err := defaults(t).message([]byte(validRequest)); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{
-		"initialize":       strings.Replace(validRequest, "server/discover", "initialize", 1),
-		"wrong-revision":   strings.Replace(validRequest, "2026-07-28", "2025-11-25", 1),
-		"missing-revision": strings.Replace(validRequest, `"io.modelcontextprotocol/protocolVersion":"2026-07-28",`, "", 1),
-		"downgrade":        strings.Replace(validResponse, "2026-07-28", "2025-11-25", 1),
-		"legacy-result":    strings.Replace(validResponse, `"resultType":"complete",`, "", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := defaults(t).message([]byte(body)); err == nil {
-				t.Error("FAIL legacy or downgrade accepted")
-			} else {
-				t.Log("CONTROL", err)
-			}
-		})
-	}
-}
-
 type closeCounter struct{ calls atomic.Int32 }
 
 func (c *closeCounter) Close() error { c.calls.Add(1); return nil }
