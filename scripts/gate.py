@@ -11,7 +11,7 @@ import shutil
 import sys
 import tempfile
 
-from gate_common import linter, lint_module, precheck, report, revive, run, selected_modules, test_module
+from gate_common import MODULES, linter, lint_module, precheck, report, revive, run, selected_modules, test_module
 
 ROOT = Path(os.environ.get("GO_MCP_GATE_ROOT", Path(__file__).resolve().parent.parent)).resolve()
 MODULE_CHECKS = {"fmt-check": frozenset({"fmt"}), "lint": frozenset({"lint"}),
@@ -68,7 +68,7 @@ def mode_plants(root: Path, pins: dict) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
-    parser.add_argument("--module", choices=("runtime", "generator", "all"), default="all")
+    parser.add_argument("--module", choices=(*MODULES, "all"), default="all")
     parser.add_argument("--allow-network", action="store_true")
     args = parser.parse_args(argv)
     if args.allow_network and args.mode != "setup":

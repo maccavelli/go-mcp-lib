@@ -63,7 +63,7 @@ func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.Pagina
 	}
 	result, err := s.sdk.ListPrompts(ctx, params)
 	if err != nil {
-		return nil, operationError(ctx, ErrProtocol, "list prompts failed", err)
+		return nil, requestFailure(ctx, ErrProtocol, "list prompts failed", err)
 	}
 	return convertClientResult[p.ListPromptsResult]("list prompts", result)
 }
@@ -82,7 +82,7 @@ func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ..
 	}
 	result, err := s.sdk.ListResourceTemplates(ctx, params)
 	if err != nil {
-		return nil, operationError(ctx, ErrProtocol, "list templates failed", err)
+		return nil, requestFailure(ctx, ErrProtocol, "list templates failed", err)
 	}
 	return convertClientResult[p.ListResourceTemplatesResult]("list templates", result)
 }
@@ -237,7 +237,7 @@ func (s *ClientSession) Complete(ctx context.Context, parameters *p.CompleteRequ
 	}
 	result, err := s.sdk.Complete(ctx, params)
 	if err != nil {
-		return nil, operationError(ctx, ErrProtocol, "completion failed", err)
+		return nil, requestFailure(ctx, ErrProtocol, "completion failed", err)
 	}
 	return convertClientResult[p.CompleteResult]("complete", result)
 }

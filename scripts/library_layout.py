@@ -11,6 +11,10 @@ PACKAGES = {"mcp": "mcp", "mcp/internal/sdkbridge": "sdkbridge",
             "codec": "codec", "protocol": "protocol", "internal/validation": "validation",
             "transport": "transport", "internal/transporthandle": "transporthandle",
             "internal/contracttest": "contracttest"}
+# FA16 option A (0016): exactly three modules. The fleet module imports the core
+# and is never imported by it.
+MODULE_FILES = {"go.mod": MODULE, "cmd/mcpgen/go.mod": MODULE + "/cmd/mcpgen", "fleet/go.mod": MODULE + "/fleet"}
+FLEET = MODULE + "/fleet"
 
 
 def module_path(path: Path) -> str:
@@ -38,9 +42,9 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
     root_files = sorted(path.name for path in root.glob("*.go"))
     if root_files:
         errors.append("root Go files are forbidden: " + ", ".join(root_files))
-    if module_files(root) != {"go.mod", "cmd/mcpgen/go.mod"}:
-        errors.append("module boundary inventory must be root and cmd/mcpgen only")
-    for relative, expected in (("go.mod", MODULE), ("cmd/mcpgen/go.mod", MODULE + "/cmd/mcpgen")):
+    if module_files(root) != set(MODULE_FILES):
+        errors.append("module boundary inventory must be root, cmd/mcpgen and fleet only")
+    for relative, expected in MODULE_FILES.items():
         try:
             if module_path(root / relative) != expected:
                 errors.append("module identity changed: " + relative)
@@ -66,7 +70,9 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
             errors.append("legacy root bridge package is forbidden")
         for imported in package.get("Imports", []):
             reason = ""
-            if imported.startswith(MODULE + "/cmd/"):
+            if imported == FLEET or imported.startswith(FLEET + "/"):
+                reason = "core imports fleet helpers"
+            elif imported.startswith(MODULE + "/cmd/"):
                 reason = "library imports command tooling"
             elif owner in {MODULE + "/codec", MODULE + "/protocol"} and (imported == runtime or imported.startswith(private)):
                 reason = "independent capability imports runtime"

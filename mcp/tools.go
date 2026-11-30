@@ -3,14 +3,19 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"strings"
+	"unicode"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // ToolRegistration declares a typed tool. Nil schemas use the pinned public
@@ -41,6 +46,25 @@ func (r *ToolRegistration) validate() error {
 
 // AddTool registers an owned typed adapter through the SDK's public low-level
 // registration API. Canonical validation precedes user code and final emission.
+//
+// Schemas: a nil InputSchema is inferred from In; an inferred struct schema is
+// closed (additionalProperties false), so unknown argument members are
+// rejected. An explicit InputSchema must declare "type": "object" at its root;
+// it is never patched. A concrete Out declares an inferred outputSchema and
+// every non-error result's structuredContent is validated against it, after
+// all middleware; Out = any declares none and nothing is validated (FA28).
+// For raw proxying, use In = jsontext.Value with an explicit InputSchema: the
+// handler then receives the argument bytes exactly.
+//
+// Results: arguments that fail the input schema produce an isError result
+// naming the location and keyword, and the handler does not run (FA26). A nil
+// result with a nil error is an empty content array (FA08). When the handler
+// returns a nil result with a structured Out, the library adds the serialized
+// JSON as a text block; an explicit result is emitted as returned, including
+// structured-only content (FA06). An isError result carries only the
+// structuredContent the handler set and is not validated (FA27). A handler
+// panic becomes a sanitized isError result and a ServerOptions.Diagnostics
+// event; the panic value never reaches the client (FA07).
 func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[In, Out]) error {
 	if s == nil {
 		return typed(ErrRegistration, "server is required", nil)
@@ -76,10 +100,20 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		tool.OutputSchema = output.document
 	}
 	name := reg.Name // Do not capture the caller's mutable declaration.
-	bridge := func(ctx context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	bridge := func(ctx context.Context, request *sdk.CallToolRequest) (response *sdk.CallToolResult, returned error) {
+		// FA07: a handler panic becomes a sanitized isError result; the panic
+		// value goes only to the server's private diagnostics.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				diagnose(ctx, s.opts.Diagnostics, Diagnostic{Event: DiagnosticToolPanic, Tool: name, Detail: "tool handler panicked", Cause: panicCause(recovered)})
+				response, returned = toolErrorResult("tool handler panicked; the failure was recorded by the server"), nil
+			}
+		}()
 		raw, err := normalizedToolInput(ctx, name, request.Params.Arguments, input)
 		if err != nil {
-			return nil, typed(ErrProtocol, "tool arguments rejected", err)
+			// FA26: a middleware-transformed argument set that fails the schema
+			// is a tool execution error, like the admitted one.
+			return toolErrorResult(argumentViolation(err)), nil
 		}
 		var in In
 		if err := codec.Unmarshal(raw, &in, codec.DefaultBounds()); err != nil {
@@ -106,7 +140,6 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		if owned.inputRequired != nil {
 			return inputRequiredResult[sdk.CallToolResult](request, owned.inputRequired)
 		}
-		var response *sdk.CallToolResult
 		if result == nil {
 			response = &sdk.CallToolResult{}
 		} else {
@@ -119,8 +152,10 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 		if pointerZero != nil && reflect.ValueOf(out).IsNil() {
 			value = pointerZero
 		}
-		if value != nil {
-			raw, err = codec.Marshal(value, codec.DefaultBounds())
+		// FA27: an isError result carries only what the handler set; the zero
+		// Out of a failed call is not structured output.
+		if value != nil && !response.IsError {
+			raw, err = deterministicJSON(value)
 			if err != nil {
 				return nil, typed(ErrToolCall, "tool output encoding failed", err)
 			}
@@ -136,7 +171,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 					}
 					err = output.defaults.apply(decoded)
 					if err == nil {
-						raw, err = codec.Marshal(decoded, codec.DefaultBounds())
+						raw, err = deterministicJSON(decoded)
 					}
 				}
 				if err != nil {
@@ -144,10 +179,11 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 				}
 			}
 			response.StructuredContent = json.RawMessage(raw)
-			if response.Content == nil {
+			// FA06: only a result the library builds itself gains the serialized
+			// text block (the specification's SHOULD); a handler's explicit
+			// result, including structured-only content, passes unchanged.
+			if result == nil {
 				response.Content = []sdk.Content{&sdk.TextContent{Text: string(raw)}}
-			} else if len(raw) > 0 && raw[0] != '{' {
-				response.Content = append(response.Content, &sdk.TextContent{Text: string(raw)})
 			}
 		}
 		if response.Content == nil {
@@ -161,14 +197,132 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 	if _, exists := s.registered[key]; exists {
 		return typed(ErrRegistration, "tool already registered", nil)
 	}
-	// All declaration failures are checked above. No panic recovery is installed:
-	// unexpected SDK/programmer faults propagate with their original identity.
+	// All declaration failures are checked above, so the SDK registration
+	// cannot panic on them.
 	s.sdk.AddTool(tool, bridge)
-	s.registered[key] = registration{kind: "tool", name: name, input: input}
+	entry := registration{kind: "tool", name: name, input: input}
 	if output != nil {
+		entry.output = output.compiled
 		s.output.store(name, output.compiled)
 	}
+	s.registered[key] = entry
 	return nil
+}
+
+// RemoveTools removes the named tools (FA03). Unknown names are ignored. The
+// change reaches modern clients listening through subscriptions/listen and
+// legacy sessions as notifications/tools/list_changed. A call admitted before
+// the removal completes on its original handler and output schema (FA24);
+// later calls are answered -32602 Unknown tool. The same name may be
+// registered again afterwards.
+//
+// The tools capability follows a current registration unless
+// ServerOptions.DeclareTools is set: a server whose tool set can become empty
+// (a reload) declares it, so tools/list keeps answering, possibly empty
+// (FA31).
+func (s *Server) RemoveTools(names ...string) {
+	if s == nil || len(names) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, exists := s.registered["tool:"+name]; !exists {
+			continue
+		}
+		delete(s.registered, "tool:"+name)
+		s.output.remove(name)
+		removed = append(removed, name)
+	}
+	if len(removed) != 0 {
+		// The SDK debounces and sends list_changed asynchronously; it never
+		// calls back into this server under its own lock.
+		s.sdk.RemoveTools(removed...)
+	}
+}
+
+// deterministicJSON encodes structured output like codec.Marshal, with map
+// members in sorted order: the client delivers the exact bytes (FA25), so the
+// server's encoding is stable across calls.
+func deterministicJSON(value any) ([]byte, error) {
+	body, err := jsonv2.Marshal(value, json.OmitEmptyWithLegacySemantics(true), jsonv2.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := codec.ValidateRaw(body, codec.DefaultBounds()); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// toolErrorResult is a tool execution error with one text block. It is built
+// through the owned result so it carries resultType when it short-circuits
+// the SDK's own finalization.
+func toolErrorResult(message string) *sdk.CallToolResult {
+	result, err := ownedToolResult(ErrorResult(message))
+	if err != nil {
+		panic(err) // unreachable: an ErrorResult always validates
+	}
+	return result
+}
+
+// panicCause keeps a recovered panic value and its stack for operators.
+func panicCause(recovered any) error {
+	if err, ok := recovered.(error); ok {
+		return fmt.Errorf("panic: %w\n%s", err, debug.Stack())
+	}
+	return fmt.Errorf("panic: %v\n%s", recovered, debug.Stack())
+}
+
+// argumentViolation renders an inputSchema failure as a bounded, actionable
+// message naming each failing location and keyword (FA26). At most four
+// leaves are named and the whole message is at most 512 runes, with control
+// characters blanked; a non-schema failure gets a generic message.
+func argumentViolation(err error) string {
+	const prefix = "invalid arguments: "
+	var detail *jsonschema.ValidationError
+	if !errors.As(err, &detail) {
+		return prefix + "the arguments do not match the tool's input schema"
+	}
+	var parts []string
+	for _, unit := range detail.BasicOutput().Errors {
+		if unit.Error == nil || len(parts) == 4 {
+			continue
+		}
+		message := unit.Error.String()
+		if strings.HasPrefix(message, "validation failed") {
+			continue
+		}
+		location := unit.InstanceLocation
+		if location == "" {
+			location = "(root)"
+		}
+		keyword := unit.KeywordLocation[strings.LastIndex(unit.KeywordLocation, "/")+1:]
+		parts = append(parts, location+": "+keyword+": "+message)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "the arguments do not match the tool's input schema")
+	}
+	return boundedText(prefix+strings.Join(parts, "; "), 512)
+}
+
+// boundedText blanks control and format characters and cuts at limit runes.
+func boundedText(message string, limit int) string {
+	var result strings.Builder
+	count := 0
+	for _, char := range message {
+		if count == limit-1 {
+			result.WriteRune('…')
+			break
+		}
+		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) || char == ' ' || char == ' ' {
+			char = ' '
+		}
+		result.WriteRune(char)
+		count++
+	}
+	return result.String()
 }
 
 func ownedToolResult(source *p.CallToolResult) (*sdk.CallToolResult, error) {

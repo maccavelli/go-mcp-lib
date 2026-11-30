@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 import gate
-from gate_common import linter_executable, precheck, report, revive_executable, run, selected_modules
+from gate_common import MODULES, linter_executable, precheck, report, revive_executable, run, selected_modules
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
@@ -40,7 +40,7 @@ def selections(goals: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 
 
 def print_help() -> None:
-    print("Local validation: make <target> [MODULE=all|runtime|generator]")
+    print("Local validation: make <target> [MODULE=" + "|".join(("all", *MODULES)) + "]")
     print("Normal Go checks use CGO=0, readonly independent modules and offline dependencies.")
     print("lint covers the native host; the native fleet qualification covers every supported tuple.")
     for name in GOALS:
@@ -109,7 +109,7 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--module", choices=("all", "runtime", "generator"), default="all")
+    parser.add_argument("--module", choices=("all", *MODULES), default="all")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("goals", nargs="*", choices=None)
     args = parser.parse_args(argv)

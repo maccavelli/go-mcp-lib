@@ -6,6 +6,7 @@ import (
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"io"
 	"net/http"
+	"os/exec"
 )
 
 // Handle is an opaque transport; construct one here rather than using its zero value.
@@ -48,6 +49,42 @@ func IO(reader io.ReadCloser, writer io.WriteCloser, options *Limits) (Handle, e
 		limits = *options
 	}
 	return transporthandle.IO(reader, writer, limits)
+}
+
+// ErrExec classifies a child process that Command could not start: an absent
+// binary, a file that is not executable, or a pipe failure. The cause chain
+// keeps the operating-system error (exec.ErrNotFound, fs.ErrNotExist,
+// fs.ErrPermission).
+var ErrExec = transporthandle.ErrExec
+
+// Command runs an MCP server as a child process over its standard streams,
+// framed as newline-delimited JSON-RPC per the stdio binding. The child is
+// started by Connect, which returns an ErrExec error, before any probe, when
+// the process cannot start. The transport owns cmd.Stdin and cmd.Stdout,
+// which must be unset; the remaining fields stay the caller's.
+//
+// cmd.Stderr is the caller's stderr hook. Before a call fails because the
+// child ended, the child has been reaped and its stderr drained into the
+// hook, so its last output is there when the error is returned.
+//
+// Closing the connection runs the stdio shutdown sequence: close the child's
+// stdin, wait one grace period, send SIGTERM (unix only) and wait another,
+// then kill, and always reap. cmd.WaitDelay is the grace period when
+// positive; zero selects five seconds and is stored back, so exec's own wait
+// for stderr is bounded too. Only the direct child is signalled; a child that
+// starts descendants stops them itself or is configured through
+// cmd.SysProcAttr.
+//
+// A child that exits or closes its stdout without a local close interrupts
+// every in-flight call (ErrInterrupted, outcome unknown) with its exit status
+// in the cause chain (*exec.ExitError). The transport never restarts a child;
+// restarts are the caller's, with a new cmd and a new Handle.
+func Command(cmd *exec.Cmd, limits *Limits) (Handle, error) {
+	var bounds Limits
+	if limits != nil {
+		bounds = *limits
+	}
+	return transporthandle.Command(cmd, bounds)
 }
 
 // HTTPClientOptions preserve caller-owned TLS, authentication and HTTP policy.

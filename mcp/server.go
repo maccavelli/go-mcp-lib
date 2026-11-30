@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -70,6 +71,11 @@ type ServerOptions struct {
 	// capability's list method answers the current set, possibly empty; an
 	// undeclared one answers -32601 Method not found.
 	DeclareTools, DeclarePrompts, DeclareResources bool
+
+	// Diagnostics receives private local events, such as a recovered handler
+	// panic (FA07). It runs on the request's goroutine and must return
+	// promptly; nil drops the events. Nothing it receives reaches the client.
+	Diagnostics func(context.Context, Diagnostic)
 }
 
 // validate rejects impossible configurations at construction, before
@@ -157,9 +163,11 @@ type Server struct {
 }
 
 type registration struct {
-	kind     string // "tool", "prompt", "resource", "resource-template"
-	name     string
-	input    *declaredSchema
+	kind  string // "tool", "prompt", "resource", "resource-template"
+	name  string
+	input *declaredSchema
+	// output is a tool's compiled output schema, nil when none is declared.
+	output   *validation.Compiled
 	required []string
 }
 

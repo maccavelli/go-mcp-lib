@@ -94,8 +94,13 @@ func prepareSchema(name, direction string, document any) (*declaredSchema, error
 	}
 	if direction == "input" {
 		object, ok := doc.(map[string]any)
-		if !ok || object["type"] != "object" {
-			return nil, typed(ErrRegistration, "input schema must have type object", nil)
+		// FA04: no silent patching. The pointer names where the root type
+		// assertion is missing or wrong.
+		if !ok {
+			return nil, typed(ErrRegistration, `input schema root must be an object with "type": "object" (at /)`, nil)
+		}
+		if object["type"] != "object" {
+			return nil, typed(ErrRegistration, `input schema root must declare "type": "object" (at /type)`, nil)
 		}
 		if err := checkHeaderDeclarations(object, map[string]bool{}); err != nil {
 			return nil, typed(ErrRegistration, "invalid parameter header annotation", err)

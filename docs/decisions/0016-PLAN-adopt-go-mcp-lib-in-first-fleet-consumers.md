@@ -928,3 +928,140 @@ every behavior went red to green and 22 plants were caught.
   test; a plant shows its test catches a broken builder. The existing
   `TestInputRequiredRoundBounds` three-empty case now sends no state, because
   changing state now counts as progress.
+
+Committed as `db2a6ca` and pushed after the three-host `-race` suite, which
+exited 0 on all hosts, and `make coverage-check`, which exited 0 at runtime
+89.1% and generator 85.8%.
+
+### 2026-11-30 — Phases 2, 3 and 4 begin in parallel
+
+The owner said "proceed". Phases 2, 3 and 4 run as three parallel streams with
+disjoint file sets, under the standing TDD, plant and results directives.
+Lesson applied from Phase 1: each stream writes its classification tables
+(input or reply, then outcome, then test) before code.
+
+* **Phase 2, registration and handler safety.** Remaining rows FA01, FA03
+  (with FA31's `TestRemoveAllToolsListsEmpty`), FA04–FA08, FA21, FA24–FA29,
+  GC01 and GC04. FA02 is settled: Phase 0 S2 showed no new function is needed.
+  FA14 is settled: no log handler. FA15 was done in Phase 1. It owns `mcp/`
+  and, for FA21 and FA25, `internal/transporthandle/{stream.go,http_client.go}`
+  and the raw-result path.
+* **Phase 3, transports.** FA09, FA11 and FA22. It owns `transport/` and new
+  files in `internal/transporthandle/` (for example `command*.go`).
+* **Phase 4, fleet helpers.** FA16 option A and FA17: a nested `fleet` module.
+  `scripts/library_layout.py` currently admits only `go.mod` and
+  `cmd/mcpgen/go.mod`. FA16 A decided a third module, so Phase 4 amends the
+  layout gate and its test, test first with a plant, under that ruling. It owns
+  `fleet/`, the layout gate and the module selection in the gate scripts.
+
+Integration: the coordinator reviews each stream, then runs the three-host
+`-race` suite, `make coverage-check` (extended to the `fleet` module) and
+`make pre-add-check` through the commit hook, then pushes.
+
+**Phase 3 result: exit met.** Rows FA09, FA11 and FA22 are green, and 11
+plants were caught. A `-race` run on a tree holding only `db2a6ca` plus the
+Phase 3 files exited 0 on darwin, linux and windows. Coverage: `transport`
+91.7%, `transporthandle` 86.9%. The new API is `transport.Command(cmd, limits)`
+and `transport.ErrExec`.
+
+Choices recorded in the stream's table:
+
+* The stderr hook is `cmd.Stderr`.
+* The grace period is `cmd.WaitDelay`, with zero meaning 5 s.
+* Shutdown follows the stdio binding: close stdin, wait the grace period,
+  SIGTERM (TerminateProcess on windows), then kill and reap.
+* Any exit the caller did not request is `ErrInterrupted`, with
+  `*exec.ExitError` in the chain.
+* There are no automatic restarts.
+
+Recorded lapse: six `transporthandle` mechanics tests were written after the
+implementation; each is shown by a plant to catch a broken change.
+
+Handed to Phase 2:
+
+* Close the claimed transport when `Connect` fails. go-sdk v1.8.0
+  `client.go:356-358` and `mcp.ConnectWithOptions` leak it, which leaves a
+  child process running under `Command`.
+* Wire FA25's raw-result store into `command.go`.
+
+**Phase 4 result: exit met for the fleet module.** New nested module
+`github.com/maccavelli/go-mcp-lib/fleet` (FA16 A), with four packages:
+
+* `recall`: a dual-era client with bounded reconnect and `WaitReady`,
+  qualified against a go-sdk v1.6.1 recall peer fixture, including a server
+  restart;
+* `diagnostics`: a bounded, redacting log buffer and the `get_internal_logs`
+  tool;
+* `orchestrator`: the FA17 signal in `_meta` under
+  `io.github.maccavelli/orchestratorSignal`, plus a middleware;
+* `stdio`: `ExpectedShutdown`, matched with `errors.Is` only.
+
+20 plants were caught. The fleet `-race` run exited 0. `make coverage-check
+MODULE=fleet` passed at 96.5%, with every package at least 90.5%.
+
+Gates:
+
+* `scripts/library_layout.py` admits exactly three modules, and a fourth is
+  still rejected.
+* The core is checked never to import `fleet`.
+* `--module fleet` is part of `all`, so fleet runs through pre-add-check,
+  lint, unit and coverage-check.
+* 37 fleet inventory rows were added.
+
+Recorded lapse: the stdio and orchestrator tests were written with their code
+in one pass; plants show the tests catch broken changes.
+
+Handed to Phase 2:
+
+* FA26 changes the contract that 0002's consumer fixture tests encode
+  (`TestRepairA18LiveEnforcement/invalid-input`,
+  `TestRepairA20RuntimeContracts`). Phase 2 re-expresses them under FA26
+  without weakening them.
+* An HTTP 503 on a modern call surfaces as `ErrToolCall` rather than
+  `ErrTransport`; it must be classified as a transport failure.
+
+**Phase 2 result: exit met.** Every row has red and green evidence, and 46
+plants were caught. New API:
+
+* `Server.RemoveTools`;
+* `TextResult`, `JSONResult` and `ErrorResult`;
+* `Diagnostic`, with its event constants and the `ServerOptions.Diagnostics`
+  and `ClientOptions.Diagnostics` callbacks.
+
+It also closed the four hand-offs:
+
+* `Connect` failure now closes the transport;
+* FA25 is wired into `Command`;
+* the FA26 consumer-fixture assertions are re-expressed, with the handler
+  still never reached;
+* HTTP 5xx is `ErrTransport`.
+
+Recorded lapse: `rawresult_test.go` was written after its code; plants show
+it catches broken changes.
+
+**Integration.** The `-race` suite on the root and fleet modules exited 0 on
+darwin, linux and windows. `make coverage-check` exited 0: runtime 89.3%,
+generator 85.8%, fleet 96.5%, with the lowest of all 26 packages at 80.4%.
+The first coverage run failed `TestRepairA11ActualProduct` with "source
+inventory changed during qualification" while the docs auditor was editing
+`docs/README.md`. The rerun on the quiet tree passed.
+
+The docs audit fixed 10 rows, among them the three-module layout in
+`docs/architecture.md`, `Command`, the Phase 2 runtime behavior, and a new
+`docs/guides/migrate-from-mcplib.md`.
+
+**Cross-phase review (code-reviewer): OK to commit, no blockers.** Follow-ups
+go to the next commit:
+
+* **S1.** A panicking Diagnostics sink can crash the server, because it is
+  called inside the recovery defers (`mcp/diagnostics.go:43`).
+* **S2.** Admission and dispatch are not atomic around `RemoveTools`
+  (`dispatch.go:234`).
+* **N1.** The frame limit is checked before the FA25 marker is stripped.
+* **N2.** `schema_live_test.go:68-74` checks only `isError`.
+* **N3.** recall's reconnect delay resets after every connect.
+* **N4.** Nothing stops `fleet` importing core `internal/...`.
+* **Questions.**
+  * `fleet/go.mod` pins core at `db2a6ca`, which predates this work; the pin
+    must be bumped before `fleet` is tagged.
+  * A 5xx carrying a JSON-RPC error body now loses the peer's error.

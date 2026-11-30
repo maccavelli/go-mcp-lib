@@ -78,6 +78,20 @@ func (s *Server) outputValidation() sdk.Middleware {
 			if !ok || toolResult == nil || toolResult.NeedsInput() || toolResult.IsError {
 				return result, err
 			}
+			if admitted, ok := ctx.Value(admittedOutputKey{}).(admittedOutput); ok && admitted.name == call.Params.Name {
+				// FA24: the schema captured at admission governs, even if the
+				// tool was removed or replaced while the call ran.
+				if admitted.compiled == nil {
+					return result, err
+				}
+				if toolResult.StructuredContent == nil {
+					return nil, typed(ErrToolCall, "required structured output is missing", nil)
+				}
+				if verr := checkCompiled(call.Params.Name, admitted.compiled, toolResult.StructuredContent); verr != nil {
+					return nil, verr
+				}
+				return result, err
+			}
 			if toolResult.StructuredContent == nil && s.output.required(call.Params.Name) {
 				return nil, typed(ErrToolCall, "required structured output is missing", nil)
 			}

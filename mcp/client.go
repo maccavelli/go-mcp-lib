@@ -52,6 +52,11 @@ type ClientOptions struct {
 	// silent peer is then treated as legacy (EI08). Zero selects five seconds.
 	// HTTP probes are bounded by the caller's context and HTTP client instead.
 	DiscoverTimeout time.Duration
+	// Diagnostics receives private local events about what peers send, such
+	// as a tool whose schemas do not conform (GC01) or a tool excluded for
+	// invalid x-mcp-header annotations (FA30). It must return promptly; nil
+	// drops the events.
+	Diagnostics func(context.Context, Diagnostic)
 }
 
 // ConnectOptions override client options for one Connect (EI15).
@@ -217,13 +222,21 @@ func (c *Client) ConnectWithOptions(ctx context.Context, t Transport, options *C
 	sess, err := c.sdk.Connect(transporthandle.WithFailure(ctx, failure), transporthandle.ProbeTransport(t, underlying), sessionOptions)
 	if err != nil {
 		c.forgetEra(origin)
-		if ctx.Err() != nil {
-			return nil, operationError(ctx, ErrTransport, "connect cancelled", err)
+		var returned error
+		switch cause := era.VersionFailure(); {
+		case ctx.Err() != nil:
+			returned = operationError(ctx, ErrTransport, "connect cancelled", err)
+		case cause != nil:
+			returned = typed(ErrProtocol, "protocol version negotiation failed", errors.Join(cause, err))
+		default:
+			returned = transportFailure(failure, typed(ErrTransport, "connect", err))
 		}
-		if cause := era.VersionFailure(); cause != nil {
-			return nil, typed(ErrProtocol, "protocol version negotiation failed", errors.Join(cause, err))
-		}
-		return nil, transportFailure(failure, typed(ErrTransport, "connect", err))
+		// The transport was claimed, and go-sdk v1.8.0 can fail Connect without
+		// closing its session (a subscriptions/listen failure). Close it here,
+		// after classifying, so a transport.Command child is stopped and reaped.
+		failure.BeginShutdown()
+		_ = failure.Fail(returned)
+		return nil, returned
 	}
 	version := sess.InitializeResult().ProtocolVersion
 	if c.opts.ProtocolVersions != nil && !slices.Contains(c.opts.ProtocolVersions, version) {
@@ -368,11 +381,16 @@ func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.Pag
 	if err != nil {
 		return nil, err
 	}
+	raw := transporthandle.RawResultsOf(s.handle)
+	marker := raw.Expect()
+	defer raw.Take(marker)
+	params.Meta = withRawMarker(params.Meta, marker)
 	result, err := s.sdk.ListTools(ctx, params)
 	if err != nil {
-		return nil, typed(ErrToolCall, "list tools", err)
+		return nil, requestFailure(ctx, ErrToolCall, "list tools", err)
 	}
-	return convertClientResult[mcplib.ListToolsResult]("list tools", result)
+	exact, _ := raw.Take(marker)
+	return s.peerTools(ctx, result, exact)
 }
 
 // ListResources discovers the server's static resources.
@@ -392,7 +410,7 @@ func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib
 	}
 	result, err := s.sdk.ListResources(ctx, params)
 	if err != nil {
-		return nil, typed(ErrToolCall, "list resources", err)
+		return nil, requestFailure(ctx, ErrToolCall, "list resources", err)
 	}
 	return convertClientResult[mcplib.ListResourcesResult]("list resources", result)
 }

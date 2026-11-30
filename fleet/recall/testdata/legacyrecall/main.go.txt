@@ -1,0 +1,68 @@
+// Command legacyrecall is a recall-shaped legacy MCP server for the fleet
+// recall client's tests. It is pinned to go-sdk v1.6.1, as every fleet server
+// built on mcplib is today, so it speaks only the 2025-11-25 and earlier
+// revisions over Streamable HTTP with sessions. Its tools answer the way
+// mcp-server-recall does: structuredContent {"summary": ..., "data": ...}.
+// The tests build it into a temporary directory; it never imports the library.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func structured(summary string, data any) (*mcp.CallToolResult, any, error) {
+	body, err := json.Marshal(map[string]any{"summary": summary, "data": data})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{StructuredContent: json.RawMessage(body)}, nil, nil
+}
+
+func newServer(name string) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "legacyrecall", Version: "1.6.1"}, nil)
+	for _, tool := range []string{"get", "list", "search", "save_to_recall"} {
+		mcp.AddTool(server, &mcp.Tool{Name: tool, Description: tool},
+			func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+				return structured(tool+" ok", map[string]any{"tool": tool, "server": name, "received": args})
+			})
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "get_metrics", Description: "metrics"},
+		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"summary":"metrics","data":{"records":9007199254740993}}`)}, nil, nil
+		})
+	return server
+}
+
+func main() {
+	address := flag.String("addr", "127.0.0.1:0", "listen address")
+	name := flag.String("name", "legacy", "server name echoed in results")
+	flag.Parse()
+	server := newServer(*name)
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	listener, err := net.Listen("tcp", *address)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("LISTEN http://%s/mcp\n", listener.Addr())
+	_ = os.Stdout.Sync()
+	go func() {
+		// The parent closes stdin to stop the server.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_ = listener.Close()
+	}()
+	if err := http.Serve(listener, handler); err != nil && !errors.Is(err, net.ErrClosed) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

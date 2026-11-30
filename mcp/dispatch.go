@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -89,7 +90,16 @@ func (s *Server) listCapability(method string) (bool, bool) {
 
 func (s *Server) liveReceiving() sdk.Middleware {
 	return func(dispatch sdk.MethodHandler) sdk.MethodHandler {
-		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		return func(ctx context.Context, method string, request sdk.Request) (returned sdk.Result, returnedErr error) {
+			// FA07: a panic anywhere below (middleware, prompt, resource or
+			// completion handlers) is a sanitized -32603 and a private event.
+			// Tool handlers recover earlier, into an isError result.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					diagnose(ctx, s.opts.Diagnostics, Diagnostic{Event: DiagnosticHandlerPanic, Detail: method + " handler panicked", Cause: panicCause(recovered)})
+					returned, returnedErr = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Internal error"}
+				}
+			}()
 			ctx = context.WithValue(ctx, serverOwnerKey{}, s)
 			request, err := legacyRequestView(method, request)
 			if err != nil {
@@ -100,6 +110,12 @@ func (s *Server) liveReceiving() sdk.Middleware {
 			snapshot.observe = nil
 			guarded := func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
 				ctx, request, err := s.checkIngress(ctx, method, request)
+				var violation *inputViolation
+				if errors.As(err, &violation) {
+					// FA26: an inputSchema failure is a tool execution error,
+					// visible to the model; the handler never runs.
+					return toolErrorResult(violation.message), nil
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -139,6 +155,11 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				next = observationMiddleware(observe)(next)
 			}
 			result, err := next(ctx, method, request)
+			if wire, ok := err.(*jsonrpc.Error); ok {
+				// A specification error (unknown tool, method not found) goes
+				// out exactly as the library composed it.
+				return nil, wire
+			}
 			if err != nil {
 				var classified *TypedError
 				if errors.As(err, &classified) {
@@ -181,6 +202,11 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 		return ctx, request, typed(ErrProtocol, "invalid request", err)
 	}
 	if _, err := middlewareRequest(ctx, method, request); err != nil {
+		if method == "tools/call" {
+			// FA26: a request that fails the CallToolRequest schema itself is
+			// a -32602 protocol error, unlike an inputSchema failure.
+			err = errors.Join(&jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Invalid params"}, err)
+		}
 		return ctx, request, typed(ErrProtocol, "canonical request rejected", err)
 	}
 	s.mu.Lock()
@@ -224,6 +250,10 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 	}
 	s.mu.Unlock()
 	if !available {
+		if call, ok := request.(*sdk.CallToolRequest); ok && call.Params != nil {
+			// FA24: the specification's unknown-tool error.
+			return ctx, request, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Unknown tool: " + boundedText(call.Params.Name, 128)}
+		}
 		return ctx, request, typed(ErrProtocol, "capability or registration unavailable", nil)
 	}
 	if prompt, ok := request.(*sdk.GetPromptRequest); ok {
@@ -234,17 +264,33 @@ func (s *Server) checkIngress(ctx context.Context, method string, request sdk.Re
 	if call, ok := request.(*sdk.CallToolRequest); ok {
 		raw, err := normalizedToolInput(ctx, call.Params.Name, call.Params.Arguments, registration.input)
 		if err != nil {
-			return ctx, request, typed(ErrProtocol, "tool arguments rejected", err)
+			return ctx, request, &inputViolation{message: argumentViolation(err)}
 		}
 		copy := *call
 		params := *call.Params
 		params.Arguments = raw
 		copy.Params = &params
 		ctx = context.WithValue(ctx, inputProjectionKey{}, inputProjection{name: params.Name, raw: raw})
+		// FA24: the output schema is fixed at admission, so a removal or a
+		// replacement during the call cannot change how its result is checked.
+		ctx = context.WithValue(ctx, admittedOutputKey{}, admittedOutput{name: params.Name, compiled: registration.output})
 		return ctx, &copy, nil
 	}
 	return ctx, request, nil
 }
+
+// inputViolation is an admitted tools/call whose arguments fail the tool's
+// inputSchema; it is answered as a tool execution error (FA26).
+type inputViolation struct{ message string }
+
+func (v *inputViolation) Error() string { return v.message }
+
+// admittedOutput is the output schema of the tool a call was admitted to.
+type admittedOutput struct {
+	name     string
+	compiled *validation.Compiled
+}
+type admittedOutputKey struct{}
 
 // hasKind requires the registry lock; registration never holds it around user code.
 func (s *Server) hasKind(kind string) bool {

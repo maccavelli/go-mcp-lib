@@ -20,6 +20,9 @@ def fixture(root: Path) -> None:
     generator = root / "cmd/mcpgen"
     generator.mkdir(parents=True)
     (generator / "go.mod").write_text(f"module {layout.MODULE}/cmd/mcpgen\n\ngo 1.27.0\n")
+    fleet = root / "fleet"
+    fleet.mkdir()
+    (fleet / "go.mod").write_text(f"module {layout.MODULE}/fleet\n\ngo 1.27.0\n")
     for relative, name in layout.PACKAGES.items():
         directory = root / relative
         directory.mkdir(parents=True)
@@ -35,7 +38,8 @@ class TestLibraryLayout(unittest.TestCase):
         print(f"CONTROL {case}: FAIL {found[0]}")
 
     def test_valid_inventory_and_broken_ownership(self):
-        for case in ("valid", "root-file", "missing-package", "wrong-owner", "missing-production", "missing-tests", "extra-module", "module-identity", "malformed-module", "legacy-bridge"):
+        for case in ("valid", "root-file", "missing-package", "wrong-owner", "missing-production", "missing-tests", "extra-module",
+                     "missing-fleet-module", "fleet-identity", "module-identity", "malformed-module", "legacy-bridge"):
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="mcp-layout-control-") as temporary:
                 root = Path(temporary)
                 fixture(root)
@@ -59,6 +63,12 @@ class TestLibraryLayout(unittest.TestCase):
                     (root / "extra").mkdir()
                     (root / "extra/go.mod").write_text("module example.invalid/extra\n")
                     expected = "module boundary inventory"
+                elif case == "missing-fleet-module":
+                    (root / "fleet/go.mod").unlink()
+                    expected = "module boundary inventory"
+                elif case == "fleet-identity":
+                    (root / "fleet/go.mod").write_text("module example.invalid/fleet\n")
+                    expected = "module identity changed: fleet/go.mod"
                 elif case == "module-identity":
                     (root / "cmd/mcpgen/go.mod").write_text("module example.invalid/other\n")
                     expected = "module identity changed: cmd/mcpgen/go.mod"
@@ -107,6 +117,20 @@ class TestLibraryLayout(unittest.TestCase):
                     packages = [{"ImportPath": layout.MODULE + "/" + owner,
                                  "Imports": [layout.MODULE + "/mcp/internal/sdkbridge"]}]
                     self.caught(owner + "-private", layout.validate(root, packages), expected)
+
+    def test_core_fleet_import_edge(self):
+        # FA16 option A: the fleet module imports the core and is never imported
+        # by it. Go metadata of a root package naming any fleet import fails.
+        with tempfile.TemporaryDirectory(prefix="mcp-fleet-edge-") as temporary:
+            root = Path(temporary)
+            fixture(root)
+            for owner, imported in (("mcp", "fleet/orchestrator"), ("transport", "fleet"), ("internal/contracttest", "fleet/recall")):
+                with self.subTest(owner=owner, imported=imported):
+                    packages = [{"ImportPath": layout.MODULE + "/" + owner, "Imports": [layout.MODULE + "/" + imported]}]
+                    self.caught(owner + "-fleet", layout.validate(root, packages), "core imports fleet helpers")
+            packages = [{"ImportPath": layout.MODULE + "/mcp", "Imports": [layout.MODULE + "/fleetwood"]}]
+            self.assertFalse([error for error in layout.validate(root, packages) if "fleet" in error],
+                             "FAIL a sibling path sharing the fleet prefix is not the fleet module")
 
     def test_public_consumer_and_legacy_refusal(self):
         with tempfile.TemporaryDirectory(prefix="mcp-consumer-control-") as temporary:

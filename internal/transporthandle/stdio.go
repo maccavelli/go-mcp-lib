@@ -11,6 +11,7 @@ import (
 type stdioTransport struct {
 	failure *Failure
 	era     *Era
+	raw     *RawResults
 }
 
 func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
@@ -29,10 +30,10 @@ func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 	if err != nil {
 		return nil, errors.Join(err, reader.Close(), writer.Close())
 	}
-	writerGuard := &frameWriter{source: writer, limits: bounds, failure: t.failure, era: t.era}
+	writerGuard := &frameWriter{source: writer, limits: bounds, failure: t.failure, era: t.era, raw: t.raw}
 	t.failure.BindEmitter(writerGuard.emit)
 	frames := newFrameReader(ctx, reader, bounds, t.failure, false, false)
-	frames.era = t.era
+	frames.era, frames.raw = t.era, t.raw
 	source := &sdk.IOTransport{
 		Reader:        frames,
 		Writer:        writerGuard,
@@ -50,7 +51,8 @@ func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 func Stdio() Handle {
 	failure := NewFailure()
 	era := NewEra(nil)
-	handle := New(&guardedTransport{source: &stdioTransport{failure: failure, era: era}, failure: failure})
-	handle.state.failure, handle.state.era, handle.state.stream = failure, era, true
+	raw := NewRawResults()
+	handle := New(&guardedTransport{source: &stdioTransport{failure: failure, era: era, raw: raw}, failure: failure})
+	handle.state.failure, handle.state.era, handle.state.stream, handle.state.raw = failure, era, true, raw
 	return handle
 }

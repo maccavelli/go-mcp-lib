@@ -20,6 +20,8 @@ type connection struct {
 	era     *Era
 	stream  bool
 	origin  string
+	// raw keeps exact result bytes of marked requests (FA25).
+	raw *RawResults
 	// discover sends the library's own server/discover probe (FA15).
 	discover atomic.Pointer[func(context.Context, []byte) error]
 }

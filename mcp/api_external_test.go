@@ -49,6 +49,13 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"SealState":      reflect.TypeOf(mcp.SealState[p.CallToolRequestParams]),
 		"OpenState":      reflect.TypeOf(mcp.OpenState[p.CallToolRequestParams]),
 		"InputRequired":  reflect.TypeOf(mcp.InputRequired),
+		// Phase 2: result helpers (FA29) and private diagnostics (FA07, GC01, FA30).
+		"TextResult": reflect.TypeOf(mcp.TextResult), "JSONResult": reflect.TypeOf(mcp.JSONResult),
+		"ErrorResult": reflect.TypeOf(mcp.ErrorResult), "Diagnostic": reflect.TypeFor[mcp.Diagnostic](),
+		"DiagnosticToolPanic":     reflect.TypeOf(mcp.DiagnosticToolPanic),
+		"DiagnosticHandlerPanic":  reflect.TypeOf(mcp.DiagnosticHandlerPanic),
+		"DiagnosticForeignSchema": reflect.TypeOf(mcp.DiagnosticForeignSchema),
+		"DiagnosticToolExcluded":  reflect.TypeOf(mcp.DiagnosticToolExcluded),
 	}
 	actual := publicDeclarations(t)
 	for name := range actual {

@@ -18,6 +18,9 @@ type frameReader struct {
 	limits  limits
 	failure *Failure
 	era     *Era
+	// raw records exact results of marked requests (FA25); nil on servers'
+	// own output checks.
+	raw *RawResults
 	// outbound marks a reader that validates this side's own SSE output.
 	outbound     bool
 	sse          bool
@@ -79,9 +82,11 @@ func (r *frameReader) frame() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := r.limits.check(line, r.era, r.outbound); err != nil {
+		message, err := r.limits.check(line, r.era, r.outbound)
+		if err != nil {
 			return nil, err
 		}
+		r.raw.record(message, line)
 		return append(line, '\n'), nil
 	}
 	var output, data []byte
@@ -104,6 +109,7 @@ func (r *frameReader) frame() ([]byte, error) {
 				if err != nil {
 					return nil, err
 				}
+				r.raw.record(message, data)
 				if message.Method == "" {
 					r.complete = true
 				}
@@ -162,12 +168,16 @@ func (r *frameReader) Read(body []byte) (int, error) {
 }
 
 type frameWriter struct {
-	source    io.WriteCloser
-	limits    limits
-	failure   *Failure
-	era       *Era
-	mu        Gate
-	pending   []byte
+	source  io.WriteCloser
+	limits  limits
+	failure *Failure
+	era     *Era
+	raw     *RawResults
+	mu      Gate
+	pending []byte
+	// oversized marks a frame that passed the limit: pending keeps only its
+	// prefix and the rest is discarded up to the newline (FA21).
+	oversized bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -179,6 +189,10 @@ func (w *frameWriter) Write(body []byte) (int, error) {
 	n, err := w.write(body)
 	w.mu.Unlock()
 	if err != nil {
+		if errors.Is(err, rejectedByTransport) {
+			// FA21: one message over the limit fails its own request only.
+			return n, err
+		}
 		return n, w.failure.Fail(err)
 	}
 	return n, nil
@@ -216,12 +230,28 @@ func (w *frameWriter) write(body []byte) (int, error) {
 	for offset, value := range body {
 		if value != '\n' {
 			if len(w.pending) >= w.limits.frame {
-				return offset, &Error{Kind: ErrLimit, Message: "outbound frame limit exceeded"}
+				w.oversized = true
+				continue
 			}
 			w.pending = append(w.pending, value)
 			continue
 		}
 		frame := bytes.TrimSuffix(w.pending, []byte{'\r'})
+		if w.oversized {
+			// FA21: a response over the limit is replaced by an error for the
+			// same request; any other message is refused to its sender. The
+			// connection survives either way.
+			id, response := oversizeHead(frame)
+			w.pending, w.oversized = nil, false
+			if !response {
+				return offset + 1, oversizeLimitError()
+			}
+			frame = oversizeReply(id)
+		}
+		frame, err := w.raw.strip(frame)
+		if err != nil {
+			return offset, err
+		}
 		message, err := w.limits.check(frame, w.era, true)
 		if err != nil {
 			return offset, err

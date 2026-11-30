@@ -63,11 +63,20 @@ func TestSchemaDefaultsLive(t *testing.T) {
 		t.Errorf("FAIL output defaults: %s", got)
 	}
 
-	if _, err := pair.client.CallTool(ctx, "defaults", map[string]any{"name": "x"}); !errors.Is(err, ErrToolCall) {
-		t.Errorf("FAIL required property filled from its default: %v", err)
+	// FA26 (0016): an inputSchema failure is a tool execution error, an
+	// isError result, rather than the protocol error this test first pinned.
+	rejected := func(result *mcplib.CallToolResult, err error) bool {
+		if err != nil || result == nil {
+			return false
+		}
+		failed, _ := result.IsError.Get()
+		return failed
 	}
-	if _, err := pair.client.CallTool(ctx, "defaults", map[string]any{"must": "m", "opts": "not-an-object"}); !errors.Is(err, ErrToolCall) {
-		t.Errorf("FAIL invalid nested value accepted: %v", err)
+	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"name": "x"}); !rejected(result, err) {
+		t.Errorf("FAIL required property filled from its default: %v %v", result, err)
+	}
+	if result, err := pair.client.CallTool(ctx, "defaults", map[string]any{"must": "m", "opts": "not-an-object"}); !rejected(result, err) {
+		t.Errorf("FAIL invalid nested value accepted: %v %v", result, err)
 	}
 	select {
 	case extra := <-received:

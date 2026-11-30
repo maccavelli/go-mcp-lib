@@ -65,5 +65,6 @@ This tree holds three kinds of document:
 | review the path to a fully implemented v0.1.0 | [Release critical path](reports/0002-REPORT-v010-critical-path.md) |
 | resume conformance, benchmark and gate preparation | [Release preparation ledger](reports/0002-REPORT-release-preparation-ledger.md) |
 | migrate an application's runtime import | [Runtime import migration guide](guides/runtime-import-migration.md) |
+| replace an mcplib helper with its go-mcp-lib or fleet equivalent | [mcplib migration guide](guides/migrate-from-mcplib.md) |
 | generate, check or recover the protocol contract | [Generation and recovery guide](guides/generate-protocol.md) |
 | review the Make targets this repository needs | [Makefile reassessment](reports/0012-REPORT-local-gate-duplication-assessment.md#makefile-reassessment--2026-11-27) |

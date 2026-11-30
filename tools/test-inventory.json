@@ -814,6 +814,194 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestClosedClientSessionOperations"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestTransportCommandLifecycle"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestTransportCommandReap"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestCommandMissingBinary"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestCommandNotExecutable"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestCommandExitDuringProbe"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestCommandExitMidCall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestConsumerTwoHTTPServers"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandRejectsInvalidCmd"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandDefersStart"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandClosesPipes"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandStdoutClosedChildAlive"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandWriteAfterExit"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestCommandStartFailure"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerTypedToolInferred"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerUnknownFieldRejected"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestToolInputViolationIsError"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMalformedCallToolProtocolError"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerSchemaRootRejected"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerProxyResultValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerStructuredOnlyResult"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerNilResult"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestIsErrorOmitsZeroStructured"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOutputSchemaInferredFromOut"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOutAnyDeclaresNone"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerRawToolLossless"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestToolsListDeterministicOrder"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerRemoveToolsNotifiesModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerRemoveToolsNotifiesLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRemoveToolsUnknownNoop"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRemoveAllToolsListsEmpty"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestRemoveToolsInFlight"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerHandlerPanicRecovered"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHandlerPanicOutsideToolsRecovered"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestResultHelpers"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientStructuredContentExact"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientForeignSchemaDeliveredFlagged"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPClientExcludedToolDiagnosed"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientContentTypesRoundTrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientResourcePagination"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOutboundOversizePerRequest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInboundOversizeClassified"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConnectFailureClosesTransport"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestRawResultsStripAndRecord"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestRawResultsPassThrough"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestOversizeHead"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestCommandStructuredContentExact"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestHTTPServerErrorClassifiedTransport"
       }
     ],
     "generator": [
@@ -1300,6 +1488,156 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
         "test": "TestCLIPublicationChild"
+      }
+    ],
+    "fleet": [
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet",
+        "test": "TestCoreClosureExcludesFleet"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet",
+        "test": "TestFleetModuleRequiresRoot"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferConcurrentWrites"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferByteBound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferLineBound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferLongLine"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferPartialLine"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferRedaction"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestRedactLeavesCleanLines"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBufferOptions"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestRegisterTool"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestToolOutputs"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestToolOutputByteBound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/diagnostics",
+        "test": "TestBaseInputEmbedded"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestOwned"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestFleetOrchestratorSignalMeta"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestInjectPreservesMeta"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestInjectNilResult"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestClassify"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/orchestrator",
+        "test": "TestMiddlewareSignalsToolCalls"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestExtractKeepsDataBytes"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestLegacyServerCalls"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestLegacyServerRestart"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestNewValidation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestModernServerCalls"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestResultExtraction"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestErrorReplyKeepsSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestSave"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestCallBeforeReady"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestWaitReady"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestReconnect"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestBackoff"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestRunCancellation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestRunOnce"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/recall",
+        "test": "TestClose"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/stdio",
+        "test": "TestExpectedShutdown"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/fleet/stdio",
+        "test": "TestRunShutdownClassified"
       }
     ]
   }

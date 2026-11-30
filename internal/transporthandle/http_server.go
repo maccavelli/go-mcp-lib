@@ -227,6 +227,12 @@ func (g guardedServer) serve(writer http.ResponseWriter, request *http.Request, 
 		ctx, cancel := context.WithCancel(request.Context())
 		failure := NewFailure()
 		guard := &responseGuard{target: writer, header: make(http.Header), limits: bounds, failure: failure, cancel: cancel, era: era}
+		var posted struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(body, &posted) == nil && len(posted.ID) != 0 && string(posted.ID) != "null" {
+			guard.requestID = posted.ID
+		}
 		scope, bound := request.Context().Value(responseScopeKey{}).(*responseScope)
 		if !bound {
 			scope = newResponseScope(writer)
@@ -283,6 +289,10 @@ type responseGuard struct {
 	// era is nil for modern responses (strict policy) and the exchange's
 	// legacy era otherwise.
 	era *Era
+	// requestID is the POSTed request's ID, nil for notifications and GET.
+	requestID json.RawMessage
+	// oversized marks a JSON response replaced by its limit error (FA21).
+	oversized bool
 }
 
 type httpAbort struct {
@@ -360,8 +370,11 @@ func (w *responseGuard) write(body []byte) (int, error) {
 	if sse {
 		limit = w.limits.event
 	}
+	if w.oversized {
+		return len(body), nil // the rest of a replaced JSON response
+	}
 	if len(body) > limit-len(w.pending) {
-		return 0, w.reject(&Error{Kind: ErrLimit, Message: "outbound body/event limit exceeded"})
+		return w.oversize(body, sse)
 	}
 	w.pending = append(w.pending, body...)
 	if sse {
@@ -386,6 +399,38 @@ func (w *responseGuard) write(body []byte) (int, error) {
 			}
 			w.pending = bytes.Clone(w.pending[end+2:])
 		}
+	}
+	return len(body), nil
+}
+
+// oversize handles one outbound write over the body or event limit (FA21).
+// The response to the POSTed request is replaced by a JSON-RPC error for the
+// same ID, in the same framing; any other message is refused to its sender.
+// Neither ends the exchange or the session. Without a request ID, or with a
+// partial event pending, the response is rejected as before.
+func (w *responseGuard) oversize(body []byte, sse bool) (int, error) {
+	if w.requestID == nil || len(w.pending) != 0 {
+		return 0, w.reject(&Error{Kind: ErrLimit, Message: "outbound body/event limit exceeded"})
+	}
+	if !sse {
+		w.pending, w.oversized = oversizeReply(w.requestID), true
+		return len(body), nil
+	}
+	start := bytes.Index(body, []byte("data:"))
+	if start < 0 {
+		return 0, oversizeLimitError()
+	}
+	prefix := bytes.TrimLeft(body[start+len("data:"):], " ")
+	if len(prefix) > w.limits.frame {
+		prefix = prefix[:w.limits.frame]
+	}
+	id, response := oversizeHead(prefix)
+	if !response || idKey(id) != idKey(w.requestID) {
+		return 0, oversizeLimitError()
+	}
+	event := append(append([]byte("event: message\ndata: "), oversizeReply(id)...), '\n', '\n')
+	if _, err := w.write(event); err != nil {
+		return 0, err
 	}
 	return len(body), nil
 }

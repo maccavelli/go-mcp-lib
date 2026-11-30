@@ -13,7 +13,9 @@ import subprocess
 import tempfile
 import time
 
-MODULES = {"runtime": ".", "generator": "cmd/mcpgen"}
+# FA16 option A (0016): the nested fleet module imports the runtime module and
+# is formatted, vetted, tested, linted and coverage-checked like the others.
+MODULES = {"runtime": ".", "generator": "cmd/mcpgen", "fleet": "fleet"}
 
 
 def environment(*, network: bool = False) -> dict[str, str]:
@@ -249,7 +251,10 @@ def test_module(root: Path, name: str) -> int:
     if errors:
         return failures + report(f"unit.{name}", errors)
     try:
-        repository = root if name == "runtime" else root.parent.parent
+        # The repository root is as many levels up as the module is nested.
+        repository = root
+        for _ in Path(MODULES[name]).parts:
+            repository = repository.parent
         required = required_inventory(repository, name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return failures + report(f"unit.{name}", [f"required test inventory: {exc}"])

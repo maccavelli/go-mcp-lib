@@ -52,6 +52,26 @@ func (v *outputValidator) store(tool string, compiled *validation.Compiled) {
 	v.schemas[tool] = compiled
 }
 
+func (v *outputValidator) remove(tool string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.schemas, tool)
+}
+
+// checkCompiled validates against a schema captured when the call was
+// admitted, so a removal or replacement during the call cannot change it
+// (FA24).
+func checkCompiled(tool string, compiled *validation.Compiled, output any) error {
+	value, err := decodeExact(output)
+	if err != nil {
+		return typed(ErrToolCall, fmt.Sprintf("tool %q output does not decode", tool), err)
+	}
+	if err := compiled.Validate(value); err != nil {
+		return typed(ErrToolCall, fmt.Sprintf("tool %q output rejected by declared schema", tool), err)
+	}
+	return nil
+}
+
 func (v *outputValidator) required(tool string) bool {
 	v.mu.RLock()
 	defer v.mu.RUnlock()

@@ -2,7 +2,8 @@
 
 `go-mcp-lib` supplies owned Go APIs for MCP servers and clients around the pinned
 upstream SDK. Public library packages are organized by capability. The runtime
-module and the independent maintainer generator module both require Go 1.27;
+module, the independent maintainer generator module and the nested fleet helper
+module each require Go 1.27;
 the prepared toolchain and dependency versions are pinned in
 [`tools/versions.json`](../tools/versions.json).
 
@@ -21,6 +22,11 @@ internal/validation/           shared schema validation and its colocated fixtur
 schema/                        immutable schema input, mappings, semantics and generation profile
 cmd/mcpgen/                    independent standard-library-only maintainer module
   internal/                    acquisition, model, emitter, audit and publication mechanisms
+fleet/                         nested module github.com/maccavelli/go-mcp-lib/fleet
+  recall/                      dual-era client for mcp-server-recall
+  diagnostics/                 bounded redacted log buffer and the get_internal_logs tool
+  orchestrator/                owned-process detection and the result _meta signal
+  stdio/                       expected-shutdown classification for stdio servers
 scripts/                       Python local validation and qualification owners
 tools/                         pinned tool metadata, test inventories and retained reviews
 docs/                          decisions, execution records, reports and task guides
@@ -29,7 +35,9 @@ docs/                          decisions, execution records, reports and task gu
 Consumers import `github.com/maccavelli/go-mcp-lib/mcp`, `/transport`, `/codec` or `/protocol`
 for the capability they need. The module root has no compatibility facade.
 The generator under `cmd/mcpgen/` is executable maintainer tooling, separate
-from the library's imports and dependency graph.
+from the library's imports and dependency graph. Fleet servers import
+`github.com/maccavelli/go-mcp-lib/fleet/<package>` for the helpers they used
+from `mcplib`; see the [mcplib migration guide](guides/migrate-from-mcplib.md).
 
 ## Dependency direction
 
@@ -47,12 +55,29 @@ bridge. The bridge does not import its owning runtime. Go's internal-package
 rule prevents unrelated sibling packages from importing the bridge. Library
 packages do not import command tooling.
 
+The `fleet` module imports the core's public `mcp` and `transport` packages and
+is never imported by the core; the layout gate rejects a core import of fleet.
+Fleet policy therefore stays out of the core's dependency closure. The layout
+gate admits exactly three modules: root, `cmd/mcpgen` and `fleet`.
+
 `transport` and `mcp` share an opaque handle through
 `internal/transporthandle`; neither public package imports the other. A handle
 retains the original SDK transport/connection and permits one connection claim,
 including across value copies. Public constructors supply in-memory, stdio,
-reader/writer and Streamable HTTP client handles; the server side assembles an
-HTTP handler from the runtime. The public handle has no SDK extraction method.
+reader/writer, child-process and Streamable HTTP client handles; the server side
+assembles an HTTP handler from the runtime. The public handle has no SDK
+extraction method. An HTTP 5xx answer is classified `ErrTransport`.
+
+`transport.Command(cmd, limits)` runs an MCP server as a child process over its
+standard streams; the transport owns `cmd.Stdin` and `cmd.Stdout`, which must be
+unset. A child that cannot start fails `Connect` with `transport.ErrExec`.
+`cmd.Stderr` is the caller's stderr hook and is drained before a failing call
+returns. Closing runs the shutdown sequence: close stdin, wait the grace period,
+send SIGTERM (`TerminateProcess` on Windows), wait again, then kill and always
+reap. `cmd.WaitDelay` is the grace period; zero selects five seconds. A child
+that exits without a local close interrupts in-flight calls with
+`ErrInterrupted`, exit status in the cause chain. The transport never restarts
+a child. `ConnectWithOptions` closes the transport when it fails.
 
 The library is dual-era. MCP 2026-07-28 (modern, stateless) and
 2025-11-25-and-earlier (legacy, session-based) peers are supported on both
@@ -86,6 +111,18 @@ declarations leave registration/output state available for corrected retry.
 Classified public errors have bounded sanitized messages and private causes.
 Application response caching is disabled at both SDK-facing boundaries.
 
+A handler panic is always recovered: a tool call returns an `isError` result,
+any other method returns -32603. Invalid tool input becomes an `isError` result
+with a bounded message; a malformed request is -32602. An outbound result over
+the size limit is -32603 for that request id and the connection survives.
+`tools/list` is deterministic and `Server.RemoveTools` withdraws tools by name.
+`TextResult`, `JSONResult` and `ErrorResult` build complete tool results.
+`ServerOptions.Diagnostics` and `ClientOptions.Diagnostics` receive private
+`Diagnostic` events (for example `DiagnosticToolPanic`) that never reach the
+peer. The client delivers `structuredContent` as the exact bytes the peer sent,
+and delivers a foreign tool's schema as sent with a diagnostic; over HTTP a tool
+whose `x-mcp-header` annotations are invalid is excluded.
+
 Owned input callbacks use `InputHandler` over generated request/response
 envelopes for sampling, roots and elicitation. The private bridge validates
 canonical inputs before using the SDK's public map codecs; SDK automatic
@@ -106,8 +143,8 @@ rotation; failures are `ErrStateInvalid`, `ErrStateMismatch`,
 
 Unit tests and external consumer tests live with their owning packages. The
 generator module retains its own integration tests and fixtures. Root-module
-test selection does not traverse that nested module; the local runner selects
-both explicitly and reconciles results against the reviewed test inventory.
+test selection does not traverse the nested modules; the local runner selects
+all three explicitly and reconciles results against the reviewed test inventory.
 
 ## Generation and local validation
 
@@ -121,7 +158,8 @@ transaction. See the [generation and recovery guide](guides/generate-protocol.md
 
 The Makefile is a thin interface to Python check owners. `make pre-add-check`
 runs readonly formatting, standalone vet, fresh tests with complete result
-accounting, and pinned lint across both modules. `make lint` runs the two
+accounting, and pinned lint across all three modules; `MODULE=runtime`,
+`generator` or `fleet` selects one, and `all` is the default. `make lint` runs the two
 complementary analysis owners: golangci-lint and standalone Revive for
 documentation/naming, including generated files. Combined goals share each
 matching leaf once per invocation. Layout and dependency checks reuse the
@@ -131,7 +169,7 @@ runtime's package-inventory query rather than run a second Go source scan.
 candidate check. `make docs-check` combines record/link and Markdown checks.
 `make gate-selftest` exercises the checkers against broken scratch inputs.
 `make setup-network` explicitly prepares pinned tools/dependencies; ordinary
-checks run offline. `make coverage-check` measures both modules cross-package
+checks run offline. `make coverage-check` measures every module cross-package
 (`-coverpkg=./...`) and fails when any package or module total is below 80%.
 Heavy Make targets, including `coverage-check`, run on the session host through
 the shared `run-heavy` queue rather than a fleet-host selection. Native Windows/amd64, Darwin/arm64 and physical Linux/amd64

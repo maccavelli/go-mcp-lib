@@ -48,7 +48,8 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	}
 	failure := NewFailure()
 	era := NewEra(nil)
-	client.Transport = &checkedRoundTripper{next: parent, limits: bounds, failure: failure, era: era}
+	raw := NewRawResults()
+	client.Transport = &checkedRoundTripper{next: parent, limits: bounds, failure: failure, era: era, raw: raw}
 	redirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if !strings.EqualFold(request.URL.Scheme, u.Scheme) || !strings.EqualFold(request.URL.Host, u.Host) {
@@ -66,7 +67,7 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	// guarded round tripper admits GET only there (FA34).
 	source := &sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &client, MaxEventSize: bounds.event}
 	handle := New(&guardedTransport{source: source, failure: failure})
-	handle.state.failure, handle.state.era = failure, era
+	handle.state.failure, handle.state.era, handle.state.raw = failure, era, raw
 	handle.state.origin = strings.ToLower(u.Scheme + "://" + u.Host)
 	discover := func(ctx context.Context, params []byte) error { return httpDiscover(ctx, &client, endpoint, params) }
 	handle.state.discover.Store(&discover)
@@ -128,6 +129,7 @@ type checkedRoundTripper struct {
 	limits  limits
 	failure *Failure
 	era     *Era
+	raw     *RawResults
 }
 
 func readBody(body io.ReadCloser, limit int) (data []byte, returned error) {
@@ -183,7 +185,15 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		return response, err
 	}
 	body, err := readBody(request.Body, t.limits.frame)
+	if errors.Is(err, ErrLimit) {
+		// FA21: an outbound request over the limit fails that request only;
+		// nothing was sent and the connection survives.
+		return nil, oversizeLimitError()
+	}
 	if err != nil {
+		return nil, t.failure.Fail(err)
+	}
+	if body, err = t.raw.strip(body); err != nil {
 		return nil, t.failure.Fail(err)
 	}
 	message, err := t.limits.check(body, t.era, true)
@@ -250,6 +260,15 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, probe 
 		_ = response.Body.Close()
 		return nil, t.failure.Fail(rejection("legacy HTTP session rejected"))
 	}
+	if response.StatusCode >= 500 && !probe {
+		// A 5xx is a transport-level failure of this request, not a tool
+		// error: the caller sees an interruption with an unknown outcome. The
+		// -32005 cause keeps the SDK connection usable for later requests.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
+		_ = response.Body.Close()
+		return nil, &Error{Kind: ErrInterrupted, Cause: errors.Join(rejectedByTransport, fmt.Errorf("HTTP %d", response.StatusCode)),
+			Message: "HTTP server error; execution outcome may be unknown", OutcomeUnknown: true}
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		if !probe {
 			return response, nil
@@ -278,10 +297,11 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, probe 
 		if message.Method != "" {
 			return nil, t.failure.Fail(rejection("HTTP call requires a response object"))
 		}
+		t.raw.record(message, body)
 		response.Body = io.NopCloser(bytes.NewReader(body))
 	case "text/event-stream":
 		events := newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, true)
-		events.era = t.era
+		events.era, events.raw = t.era, t.raw
 		response.Body = events
 	default:
 		if response.StatusCode != http.StatusAccepted {

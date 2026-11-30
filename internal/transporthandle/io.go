@@ -44,17 +44,18 @@ func IO(reader io.ReadCloser, writer io.WriteCloser, options Limits) (Handle, er
 	}
 	failure := NewFailure()
 	era := NewEra(nil)
-	writerGuard := &frameWriter{source: writer, limits: bounds, failure: failure, era: era}
+	raw := NewRawResults()
+	writerGuard := &frameWriter{source: writer, limits: bounds, failure: failure, era: era, raw: raw}
 	failure.BindEmitter(writerGuard.emit)
 	frames := newFrameReader(context.Background(), reader, bounds, failure, false, false)
-	frames.era = era
+	frames.era, frames.raw = era, raw
 	source := &sdk.IOTransport{
 		Reader:        frames,
 		Writer:        writerGuard,
 		MaxLineLength: bounds.frame + 2,
 	}
 	handle := New(&guardedTransport{source: source, failure: failure})
-	handle.state.failure, handle.state.era, handle.state.stream = failure, era, true
+	handle.state.failure, handle.state.era, handle.state.stream, handle.state.raw = failure, era, true, raw
 	return handle, nil
 }
 

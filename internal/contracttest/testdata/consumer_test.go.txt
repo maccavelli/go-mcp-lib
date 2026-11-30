@@ -85,6 +85,32 @@ func add(t *testing.T, s *m.Server, name string, handler m.ToolHandler[input, ou
 	}
 }
 
+// toolExecutionError reports an isError result whose text is bounded (at most
+// 512 runes) and names every expected word, such as a location and keyword.
+func toolExecutionError(result *p.CallToolResult, words ...string) bool {
+	if result == nil {
+		return false
+	}
+	if failed, _ := result.IsError.Get(); !failed {
+		return false
+	}
+	var text strings.Builder
+	for _, block := range result.Content {
+		if content, err := block.AsTextContent(); err == nil {
+			text.WriteString(content.Text)
+		}
+	}
+	if text.Len() == 0 || utf8.RuneCountInString(text.String()) > 512 {
+		return false
+	}
+	for _, word := range words {
+		if !strings.Contains(text.String(), word) {
+			return false
+		}
+	}
+	return true
+}
+
 func validResult(t *testing.T, raw string) *p.CallToolResult {
 	t.Helper()
 	return decoded[p.CallToolResult](t, `{"resultType":"complete","content":[],"structuredContent":`+raw+`}`)
@@ -164,8 +190,16 @@ func TestRepairA18LiveEnforcement(t *testing.T) {
 			if mode == "invalid-input" {
 				arguments["count"] = "wrong"
 			}
-			_, err := session.CallTool(ctx, "call", arguments)
-			if (err == nil) != (mode == "allowed") {
+			result, err := session.CallTool(ctx, "call", arguments)
+			if mode == "invalid-input" {
+				// FA26 (0016): an inputSchema violation is a tool execution error:
+				// an isError result naming the location and keyword, never a
+				// nil-error success; the layer counts below keep the handler,
+				// user, authorization and admission layers unreached.
+				if err != nil || !toolExecutionError(result, "/count", "type") {
+					t.Errorf("FAIL live enforcement mode=%s result=%v error=%v", mode, result, err)
+				}
+			} else if (err == nil) != (mode == "allowed") {
 				t.Errorf("FAIL live enforcement mode=%s error=%v", mode, err)
 			}
 			if observed.Load() != 1 {
@@ -394,7 +428,13 @@ func TestRepairA20RuntimeContracts(t *testing.T) {
 		if err != nil || result == nil || calls.Load() != 1 {
 			t.Fatalf("FAIL exact defaults or primitive output: %+v %v", result, err)
 		}
-		if _, err := connection.CallTool(callCtx, "exact", map[string]any{"count": json.Number("9007199254740992")}); err == nil || calls.Load() != 1 {
+		// FA26 (0016): the adjacent integer fails the exact const as a tool
+		// execution error naming /count and const; the handler is not reached.
+		adjacent, err := connection.CallTool(callCtx, "exact", map[string]any{"count": json.Number("9007199254740992")})
+		if err != nil || !toolExecutionError(adjacent, "/count", "const") {
+			t.Errorf("FAIL adjacent integer not a tool execution error: %+v %v", adjacent, err)
+		}
+		if calls.Load() != 1 {
 			t.Error("FAIL adjacent integer reached handler")
 		}
 	})

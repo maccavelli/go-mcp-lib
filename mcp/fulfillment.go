@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"sort"
 
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -107,7 +109,7 @@ func rounds[R any](ctx context.Context, s *ClientSession, initialState string, c
 		}
 		result, err := call(attempt > 0, responses, state)
 		if err != nil {
-			return nil, operationError(ctx, ErrToolCall, "request failed", err)
+			return nil, requestFailure(ctx, ErrToolCall, "request failed", err)
 		}
 		if result == nil {
 			return nil, typed(ErrProtocol, "nil operation result", nil)
@@ -134,13 +136,39 @@ func rounds[R any](ctx context.Context, s *ClientSession, initialState string, c
 	return nil, typed(ErrInternal, "unreachable fulfillment state", nil)
 }
 
+// requestFailure classifies a failed client request by what the transport
+// reported, so callers can tell transport failures from peer errors: a
+// request over the frame limit (not sent, FA21) is ErrResourceLimit; an
+// interruption such as an HTTP 5xx answer or a broken connection is
+// ErrTransport; anything else keeps the operation's own kind.
+func requestFailure(ctx context.Context, kind error, message string, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return operationError(ctx, kind, message, err)
+	case errors.Is(err, transporthandle.ErrLimit):
+		return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
+	case errors.Is(err, transporthandle.ErrInterrupted):
+		return typed(ErrTransport, "request interrupted; execution outcome may be unknown", err)
+	}
+	return typed(kind, message, err)
+}
+
 func (s *ClientSession) callToolRounds(ctx context.Context, params *sdk.CallToolParams) (*sdk.CallToolResult, error) {
 	return rounds(ctx, s, params.RequestState, func(retry bool, responses sdk.InputResponseMap, state string) (*sdk.CallToolResult, error) {
 		copy := *params
 		if retry {
 			copy.InputResponses, copy.RequestState = responses, state
 		}
-		return s.sdk.CallTool(ctx, &copy)
+		// FA25: keep this round's exact result bytes for structuredContent.
+		raw := transporthandle.RawResultsOf(s.handle)
+		marker := raw.Expect()
+		defer raw.Take(marker)
+		copy.Meta = withRawMarker(copy.Meta, marker)
+		result, err := s.sdk.CallTool(ctx, &copy)
+		if exact, ok := raw.Take(marker); ok && err == nil {
+			restoreStructured(result, exact)
+		}
+		return result, err
 	}, func(result *sdk.CallToolResult) (bool, sdk.InputRequestMap, string) {
 		return result.NeedsInput(), result.InputRequests, result.RequestState
 	})
