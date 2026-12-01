@@ -92,6 +92,27 @@ class TestCI02NativeMatrix(unittest.TestCase):
                                     f"FAIL plant {name} not caught; new errors: {caught}")
                     print(f"CONTROL workflow-{name}: {next(error for error in caught if expected in error)}")
 
+    def test_full_history_checkout_is_required_wherever_go_tests_run(self):
+        """TestRepairA13Recovery reads pinned historical objects; a depth-1 checkout lacks them."""
+        source = WORKFLOW.read_text()
+        depth = "          fetch-depth: 0\n"
+        gate_jobs = 3  # native, race, conformance; summary runs no Go
+        self.assertEqual(source.count(depth), gate_jobs, "every Go-running checkout sets fetch-depth: 0")
+        baseline = set(verify_workflow.check(ROOT, WORKFLOW))
+        with tempfile.TemporaryDirectory(prefix="mcp-workflow-depth-") as directory:
+            for index in range(gate_jobs):
+                position = -1
+                for _ in range(index + 1):
+                    position = source.index(depth, position + 1)
+                dropped = source[:position] + source[position + len(depth):]
+                shallow = source[:position] + "          fetch-depth: 1\n" + source[position + len(depth):]
+                for case, text in (("drop", dropped), ("shallow", shallow)):
+                    path = Path(directory) / f"{case}-{index}.yml"
+                    path.write_text(text)
+                    caught = [error for error in verify_workflow.check(ROOT, path) if error not in baseline]
+                    self.assertTrue(any("fetch-depth" in error for error in caught), f"FAIL plant {case}-{index} not caught: {caught}")
+                    print(f"CONTROL workflow-fetch-depth-{case}-{index}: {next(error for error in caught if 'fetch-depth' in error)}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

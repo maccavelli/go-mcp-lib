@@ -373,5 +373,94 @@ class TestRepairA04Preparation(unittest.TestCase):
         self.assertEqual(result.returncode, 127)
 
 
+class TestFixturePrefetch(unittest.TestCase):
+    """0016 Phase 7B: legacy-peer fixtures build offline, so setup prefetches their modules online."""
+
+    def fixture_tree(self, root, *names, incomplete=(), untracked=()):
+        """Fixtures in a scratch Git repository; names in `untracked` exist on disk but are never added."""
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        for name in (*names, *untracked):
+            directory = root / name
+            directory.mkdir(parents=True)
+            for filename in ("go.mod.txt", "go.sum.txt", "main.go.txt"):
+                if name in incomplete and filename == "go.sum.txt":
+                    continue
+                (directory / filename).write_text(f"{name}/{filename}\n")
+        if names:
+            subprocess.run(["git", "-C", str(root), "add", "--", *names], check=True, capture_output=True)
+
+    def recorder(self, calls):
+        def execute(args, cwd, **kwargs):
+            calls.append((args, kwargs.get("network", False), sorted(path.name for path in cwd.iterdir()),
+                          {path.name: path.read_text() for path in cwd.iterdir() if path.is_file()}))
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return execute
+
+    def test_discovery_finds_every_repository_fixture_by_rule(self):
+        known = [Path("fleet/recall/testdata/legacyrecall"), Path("internal/contracttest/consumers/legacypeer"),
+                 Path("internal/contracttest/legacypeer")]
+        self.assertEqual(prepare.fixture_modules(ROOT), known, "FAIL repository fixtures not discovered exactly")
+
+    def test_discovery_ignores_untracked_and_ignored_copies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture_tree(root, "a/legacypeer", untracked=(".worktrees/x/a/legacypeer", "tmp/copy/legacypeer"))
+            self.assertEqual(prepare.fixture_modules(root), [Path("a/legacypeer")],
+                             "FAIL an untracked worktree or scratch copy was treated as a fixture")
+            print("CONTROL fixture-untracked-copy: FAIL untracked copies excluded from discovery")
+
+    def test_discovery_outside_git_is_a_named_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaises(ValueError):
+                prepare.fixture_modules(Path(temporary))
+
+    def test_each_fixture_is_downloaded_online_and_built_offline_from_its_own_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture_tree(root, "a/legacypeer", "b/deep/legacyother")
+            for network in (False, True):
+                calls = []
+                with self.subTest(network=network), patch.object(prepare, "run", side_effect=self.recorder(calls)):
+                    self.assertEqual(prepare.prepare_fixtures(root, network), [])
+                    downloads = [call for call in calls if call[0] == ["go", "mod", "download"]]
+                    builds = [call for call in calls if call[0][:2] == ["go", "build"]]
+                    self.assertEqual(len(downloads), 2 if network else 0)
+                    self.assertEqual([call[1] for call in downloads], [True] * len(downloads))
+                    self.assertEqual(len(builds), 2)
+                    self.assertEqual([call[1] for call in builds], [False, False], "the build proves the cache offline")
+                    for _, _, names, contents in builds:
+                        self.assertTrue({"go.mod", "go.sum", "main.go"} <= set(names))
+                        self.assertTrue(contents["go.sum"].endswith("/go.sum.txt\n"), contents["go.sum"])
+                        self.assertTrue(contents["go.mod"].endswith("/go.mod.txt\n"), contents["go.mod"])
+
+    def test_incomplete_or_failing_fixture_is_a_named_problem(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture_tree(root, "ok/legacypeer", "new/legacypeer", incomplete={"new/legacypeer"})
+            calls = []
+            with patch.object(prepare, "run", side_effect=self.recorder(calls)):
+                problems = prepare.prepare_fixtures(root, True)
+            self.assertTrue(any("new/legacypeer" in problem and "go.sum.txt" in problem for problem in problems), problems)
+            print("CONTROL fixture-incomplete: FAIL fixture without go.sum.txt named")
+            failing = lambda args, cwd, **kwargs: subprocess.CompletedProcess(args, 1, "", "module lookup failed")
+            with patch.object(prepare, "run", side_effect=failing):
+                problems = prepare.prepare_fixtures(root, True)
+            self.assertTrue(any("ok/legacypeer" in problem and "module lookup failed" in problem for problem in problems), problems)
+            print("CONTROL fixture-download-failure: FAIL failed prefetch named")
+
+    def test_prefetch_cannot_rewrite_the_checked_in_lock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture_tree(root, "one/legacypeer")
+            def execute(args, cwd, **kwargs):
+                if args == ["go", "mod", "download"]:
+                    (cwd / "go.sum").write_text("deliberately changed scratch lock\n")
+                return subprocess.CompletedProcess(args, 0, "", "")
+            with patch.object(prepare, "run", side_effect=execute):
+                problems = prepare.prepare_fixtures(root, True)
+            self.assertTrue(any("metadata changed" in problem for problem in problems), problems)
+            self.assertEqual((root / "one/legacypeer/go.sum.txt").read_text(), "one/legacypeer/go.sum.txt\n")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

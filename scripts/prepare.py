@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import time
@@ -203,6 +204,57 @@ def prepare_module(root: Path, relative: str, pins: dict, name: str, network: bo
     return problems
 
 
+# Test fixtures that tests copy into a temporary module and build with GOPROXY=off carry their own
+# go.mod.txt, go.sum.txt and main.go.txt. A cold module cache cannot build them, so setup prefetches
+# each fixture's requirements online, verified against the fixture's own go.sum.txt.
+FIXTURE_FILES = ("go.mod", "go.sum", "main.go")
+
+
+def fixture_modules(root: Path) -> list[Path]:
+    """Every tracked directory holding a go.mod.txt, relative to root, found by rule rather than by list.
+
+    Only tracked files count, so worktrees, scratch trees and other ignored copies inside the
+    repository are never prepared as fixtures.
+    """
+    result = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", ":(glob)**/go.mod.txt"],
+                            capture_output=True, check=False)
+    if result.returncode:
+        raise ValueError(f"fixture discovery needs a Git work tree: {result.stderr.decode(errors='replace').strip()}")
+    return sorted({Path(entry).parent for entry in result.stdout.decode().split("\0") if entry})
+
+
+def prepare_fixture(root: Path, relative: Path, network: bool) -> list[str]:
+    source, label = root / relative, relative.as_posix()
+    missing = [name + ".txt" for name in FIXTURE_FILES if not (source / (name + ".txt")).is_file()]
+    if missing:
+        return [f"{label}: fixture file missing: {', '.join(missing)}"]
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="mcp-fixture-prepare-") as temporary:
+        candidate = Path(temporary)
+        for name in FIXTURE_FILES:
+            shutil.copy2(source / (name + ".txt"), candidate / name)
+        before = {path.name: digest(path) for path in candidate.iterdir()}
+        if network:
+            result = run(["go", "mod", "download"], candidate, network=True)
+            if result.returncode:
+                problems.append(f"{label}: go mod download: {result.stdout + result.stderr}")
+        # The offline build is what the tests do, so it proves the cache holds everything it needs.
+        build = run(["go", "build", "-o", str(candidate / "fixture.out"), "."], candidate)
+        if build.returncode:
+            problems.append(f"{label}: offline build: {build.stdout + build.stderr}")
+        if {path.name: digest(path) for path in candidate.iterdir() if path.name in before} != before:
+            problems.append(f"{label}: isolated module metadata changed; review lockfile update")
+    return problems
+
+
+def prepare_fixtures(root: Path, network: bool) -> list[str]:
+    """Prefetch and offline-build every discovered fixture."""
+    problems = []
+    for relative in fixture_modules(root):
+        problems.extend(prepare_fixture(root, relative, network))
+    return problems
+
+
 def prepare(root: Path, pins: dict, network: bool) -> int:
     """Complete preparation: the Go inputs every role needs, then the session-only Node runner."""
     failures, identities = prepare_go(root, pins, network)
@@ -290,6 +342,11 @@ def prepare_go(root: Path, pins: dict, network: bool) -> tuple[int, dict]:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             problems = [f"invalid module preparation: {exc}"]
         failures += report(f"setup.{name}.dependencies", problems)
+    try:
+        problems = prepare_fixtures(root, network)
+    except (OSError, ValueError) as exc:
+        problems = [f"invalid fixture preparation: {exc}"]
+    failures += report("setup.fixtures.dependencies", problems)
     try:
         schema = root / "schema/inputs" / pins["mcp-schema"]["revision"] / "schema.json"
         if digest(schema) != pins["mcp-schema"]["sha256"]:

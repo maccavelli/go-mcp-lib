@@ -1419,3 +1419,88 @@ Because no receipt exists, the `verify-receipt` demonstrations and
 The pass-2 fixes are committed. The two remaining failures and the WSL
 termination would need a third build pass on Phase 7. That is a deviation,
 and it is put to the owner.
+
+### 2026-11-30 — Deviation: Phase 7 pass 3 approved
+
+The owner chose "Approve pass 3" over deferring the receipt and starting
+Phase 6.
+
+Pass 3 scope:
+
+* find out whether `TestClientLegacyHTTPGetStream`'s failure is a product
+  defect or a timing defect in the test, and fix it test first;
+* make `TestRepairA13Recovery/cleanup-restore` keep its qualification detail
+  when it fails, then fix the cause;
+* find out why `run-on-host` ended the WSL cell after 481 s;
+* run preflight 3, then the `verify-receipt` accept, tampered, expired and
+  mismatched demonstrations and `make vuln-evidence`.
+
+**GitHub run 2 (3252e76, run 46567696086).** Setup now passes on every job,
+and conformance passes. Every native and race job failed on causes the fleet
+hosts cannot show, because their module caches are warm and their clones are
+full:
+
+* The go-sdk v1.6.1 legacy-peer fixtures build with `GOPROXY=off`, and
+  `setup-network` never downloads their requirements. The error is "module
+  lookup disabled by GOPROXY=off". Every legacy-era contract and consumer
+  test fails.
+* `TestRepairA13Recovery` fails with "frozen Git evidence unavailable"
+  (git exit 128), probably because `actions/checkout` clones shallow by
+  default.
+* On darwin go1.27.4, `TestRepairA11ActualProduct` failed through the
+  embedded `TestR5RuntimeEdges`. Whether one of the two causes above explains
+  it is still unconfirmed.
+
+Under the standing rule on file-list additions that only implement decided
+rows (CI01 and CI02), pass 3 also takes a CI stream on disjoint files: the
+fixture prefetch in setup, `fetch-depth` in the workflow, and their checks.
+
+### 2026-11-30 — Phase 7 pass 3 results and the FA37 decision
+
+**CI stream.** Both causes were confirmed and fixed, red first, with plants
+caught.
+
+* **Cold module cache.** With an empty `GOMODCACHE` and `GOPROXY=off`, the
+  fixture build failed with the CI error. `scripts/prepare.py` now discovers
+  every tracked `go.mod.txt` fixture. Online, it prefetches each fixture's
+  requirements, checked against the fixture's own `go.sum.txt`. It then
+  builds the fixture offline, the way the tests do, and fails if the lock
+  changes. This is reported as `setup.fixtures.dependencies`.
+* **Shallow clone.** A `--depth 1` clone fails `TestRepairA13Recovery` with
+  git exit 128, and the unshallowed clone passes. Every job that runs Go now
+  checks out with `fetch-depth: 0`, and `verify_workflow.py` rejects a job
+  that lacks it.
+* **Darwin `TestR5RuntimeEdges`.** Neither cause explains it. The test is
+  in memory, and the log keeps no reason. It stays open for GitHub run 3.
+
+**Pass-3 stream.**
+
+* **`TestRepairA13Recovery/cleanup-restore`.** The child CLI had a fixed
+  150 s budget, and the WSL failure took 150.14 s. The plant
+  `cleanup-budget-expires` reproduces the failure. The bounds now nest
+  inside the test deadline, and a missed checkpoint reports each
+  qualification target with its detail. New tests:
+  `TestCLIChildBudgetFollowsDeadline` and
+  `TestCheckpointFailureKeepsQualificationDetail`. Four plants were caught.
+* **WSL at 481 s.** The WSL2 VM crashed (Hyper-V-Worker event 18590, a
+  fatal guest error). It is the only guest crash in 45 VM shutdowns since
+  2026-11-23. `run-on-host` did not stop the run. Nothing in this
+  repository caused it. The fleet tool's silent finish failure and its
+  misleading reap message are follow-ups for the tool's owner.
+* **`TestClientLegacyHTTPGetStream`.** The session really failed: the test
+  proxy's upstream read was cut 22 ms in. It did not reproduce in 800
+  stressed runs, 300 paired runs or three full generator suites. FA34 does
+  not decide what a cut legacy GET stream does. The owner chose "Reopen,
+  session survives", recorded as FA37–FA37e in the MADR's Legacy GET Stream
+  Amendment. FA37 is a product change in pass 3.
+
+**Code review of the CI and A13 changes.**
+
+* Fixed before the commit: fixture discovery walked ignored trees, such as
+  `.worktrees/`, so it now uses `git ls-files`. The plant that includes
+  untracked files is caught. The "not covered" check could never fire in
+  setup, so it was removed.
+* Carried into the FA37 stream:
+  * the A13 floor puts the child bounds past a deadline shorter than 40 s;
+  * the A13 child is killed before its envelope is read to EOF, which could
+    truncate a large qualification detail.

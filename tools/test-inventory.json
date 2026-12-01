@@ -1627,6 +1627,14 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
+        "test": "TestCheckpointFailureKeepsQualificationDetail"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
+        "test": "TestCLIChildBudgetFollowsDeadline"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
         "test": "TestCLIPublicationChild"
       },
       {

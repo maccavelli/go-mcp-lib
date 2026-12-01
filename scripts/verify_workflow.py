@@ -269,6 +269,9 @@ def check_job_steps(name: str, job: dict, workflow_env: dict, pins: dict, target
             settings = step.get("with") or {}
             if action == "actions/checkout" and settings.get("persist-credentials") != "false":
                 errors.append(f"{label}: checkout must set persist-credentials: false")
+            # TestRepairA13Recovery reads pinned historical Git objects; the default depth-1 clone lacks them.
+            if action == "actions/checkout" and name != SUMMARY and settings.get("fetch-depth") != "0":
+                errors.append(f"{label}: checkout must set fetch-depth: 0 (tests read pinned historical Git objects)")
             if action == "actions/setup-python" and settings.get("python-version") != PYTHON_FLOOR:
                 errors.append(f"{label}: python-version must be the {PYTHON_FLOOR} floor")
             if action == "actions/setup-node" and settings.get("node-version") != pins["conformance"]["node"]:

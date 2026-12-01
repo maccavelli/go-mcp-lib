@@ -11,6 +11,9 @@
 # - conformance: once, on linux/amd64 at the preferred Go. The official runner drives protocol
 #   semantics over loopback HTTP and a spawned client adapter, which do not depend on the
 #   platform. The per-target suites above cover native transport behaviour.
+# - Every job that runs Go checks out full history (fetch-depth: 0): TestRepairA13Recovery reads
+#   pinned historical Git objects that a depth-1 clone lacks. make setup-network also prefetches the
+#   legacy-peer fixtures' modules, which their tests build with GOPROXY=off.
 # - summary: fails unless every other job succeeded (scripts/ci_summary.py).
 #
 # scripts/verify_workflow.py checks this file locally. It accepts block-style YAML only.
@@ -81,6 +84,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -133,6 +137,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -164,6 +169,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

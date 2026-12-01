@@ -380,6 +380,26 @@ check that refines a decided row. The change follows the owner's ruling,
 | FA35 (new) | Scored checks `sep-2575-server-rejects-undeclared-capability` and `missing-capability-http-400` received JSON-RPC code 0 | Decided (follows the spec): a request whose processing needs a client capability the client did not declare is rejected with -32021 and HTTP 400. `RequireInput` enforces this for the input requests it would send (MRTR server requirement 7). Typed library errors map to meaningful JSON-RPC codes (invalid params -32602, internal -32603), never 0 |
 | FA36 (new) | Scored client checks `http-standard-headers`, `http-custom-headers` and `http-invalid-tool-headers` failed because the client rejects a modern response carrying `Mcp-Session-Id` (`http_client.go:264-267`) | Decided (follows the spec: robustness for unknown or removed headers): on a modern connection the client ignores `Mcp-Session-Id`. It neither stores the header nor treats it as a legacy signal. Closing never deadlocks: the SDK's DELETE on a modern connection is a local no-op, not a connection failure re-entering close |
 
+## Legacy GET Stream Amendment 2026-11-30
+
+Phase 7 pass 3 found a case FA34 does not decide. On Linux at go1.27.4,
+`TestClientLegacyHTTPGetStream` failed twice: the test proxy's upstream body
+read was cut 22 ms in ("use of closed network connection"). The library
+ended the whole legacy session, and the three `list_changed` waits then
+expired. go-sdk alone would reopen the stream. The 2025-11-25 Streamable HTTP
+transport lets a server close the GET stream at any time and has the client
+reconnect. The owner chose "Reopen, session survives", over keeping session
+failure and isolating the test proxy's transport.
+
+| Row | Condition | Outcome | Tests |
+| :--- | :--- | :--- | :--- |
+| FA37 (new) | Library client on a legacy HTTP session: the GET server-to-client stream ends, either cleanly (EOF) or by a transport error mid-stream | Decided (follows the spec). The session survives. The client reopens the GET stream without `Last-Event-ID` (FA12 holds) and with bounded backoff, honouring a server-sent SSE `retry`. Notifications sent during the gap are lost. In-flight and later POST calls are unaffected. A successful reopen resets the attempt count | `TestClientLegacyGetStreamReopensAfterCut`, `TestClientLegacyGetStreamReopensAfterEOF` |
+| FA37a | Reopening keeps failing, for example connection refused or a 5xx, past the attempt bound (5 consecutive attempts) | The session fails with a typed transport error that names the GET stream. `Wait` and `Err` report it | `TestClientLegacyGetStreamReopenExhausted` |
+| FA37b | A reopen is answered 404, so the server no longer knows the session | The session fails as expired, as a legacy 404 does today (FA33). No further attempts | `TestClientLegacyGetStreamReopen404EndsSession` |
+| FA37c | A reopen is answered 405, so the server offers no GET stream | No further attempts. The session survives without server-to-client notifications, as when the first GET is answered 405 | `TestClientLegacyGetStreamReopen405Survives` |
+| FA37d | The session is closing, or its context is done, while the stream is down or a reopen is pending | No reopen. Close completes without waiting out the backoff, and no goroutine is left behind | `TestClientLegacyGetStreamNoReopenAfterClose` |
+| FA37e | A modern (2026-07-28) connection | Not applicable: GET stays rejected on modern connections (FA34) | `TestClientModernHTTPGetRejected` (existing) |
+
 ## More Information
 
 * Supersedes nothing yet. If accepted, it amends 0002's completion ordering

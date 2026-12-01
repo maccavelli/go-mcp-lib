@@ -97,7 +97,12 @@ func cliPublicationChild() int {
 		}
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	budget, err := time.ParseDuration(os.Getenv("GO_MCP_CLI_BUDGET"))
+	if err != nil || budget <= 0 {
+		fmt.Fprintln(os.Stderr, "CLI fixture budget missing or invalid:", err)
+		return 99
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	return runCLIPrinter(ctx, args, out)
 }
@@ -195,11 +200,22 @@ func cliScratch(t *testing.T) (string, string) {
 	return root, nonce
 }
 
+// cliChild starts one CLI child. Its bounds are hang guards nested inside the
+// parent test's deadline: the operation budget, then the child's test
+// timeout 10 s later, then the parent's kill 10 s after that. A fixed clock
+// would turn a slow qualification on a loaded host into "complete candidate
+// qualification required".
 func cliChild(t *testing.T, repo, nonce, mode string) (*exec.Cmd, context.CancelFunc, *bytes.Buffer) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 170*time.Second)
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCLIPublicationChild$", "-test.timeout=160s")
-	cmd.Env = append(os.Environ(), "GO_MCP_CLI_REPO="+repo, "GO_MCP_CLI_NONCE="+nonce, "GO_MCP_CLI_OPERATION="+mode)
+	guard := 10 * time.Minute
+	if deadline, ok := t.Deadline(); ok {
+		guard = time.Until(deadline) - 10*time.Second
+	}
+	guard = max(guard, 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCLIPublicationChild$", "-test.timeout="+(guard-10*time.Second).String())
+	cmd.Env = append(os.Environ(), "GO_MCP_CLI_REPO="+repo, "GO_MCP_CLI_NONCE="+nonce, "GO_MCP_CLI_OPERATION="+mode,
+		"GO_MCP_CLI_BUDGET="+(guard-20*time.Second).String())
 	stderr := &bytes.Buffer{}
 	cmd.Stderr = stderr
 	return cmd, cancel, stderr
@@ -231,6 +247,34 @@ func runFixtureCLI(t *testing.T, repo, nonce, mode string, want int) result {
 		t.Errorf("FAIL actual CLI multiple documents: %v", err)
 	}
 	return envelope
+}
+
+// checkpointFailure explains a CLI child that wrote something other than its
+// checkpoint: the failing qualification targets of its JSON envelope with
+// their detail, or the raw output when it is not an envelope.
+func checkpointFailure(first string, rest io.Reader) string {
+	tail, _ := io.ReadAll(io.LimitReader(rest, 4<<20))
+	output := append([]byte(first), tail...)
+	var envelope struct {
+		Status string `json:"status"`
+		Data   struct {
+			Error         string            `json:"error"`
+			Qualification []*qualify.Report `json:"qualification"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(output, &envelope) != nil || len(envelope.Data.Qualification) == 0 {
+		return "output: " + string(output)
+	}
+	lines := []string{fmt.Sprintf("status=%s error=%q", envelope.Status, envelope.Data.Error)}
+	for _, report := range envelope.Data.Qualification {
+		for _, target := range report.Targets {
+			if !target.Package || !target.Tests {
+				lines = append(lines, fmt.Sprintf("qualification %s %s package=%v tests=%v: %s",
+					report.Candidate, target.Target, target.Package, target.Tests, target.Detail))
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func protocolSnapshot(t *testing.T, repo string) map[string]string {
@@ -358,11 +402,23 @@ func TestRepairA13Recovery(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			line, readErr := bufio.NewReader(stdout).ReadString('\n')
+			reader := bufio.NewReader(stdout)
+			line, readErr := reader.ReadString('\n')
 			if readErr != nil || strings.TrimSpace(line) != "CLI_CHECKPOINT "+test.point {
 				_ = cmd.Process.Kill()
+				// The child's envelope says why it never reached the checkpoint;
+				// read it before Wait closes the pipe, bounded in case a
+				// descendant still holds stdout.
+				detail := make(chan string, 1)
+				go func() { detail <- checkpointFailure(line, reader) }()
+				var message string
+				select {
+				case message = <-detail:
+				case <-time.After(10 * time.Second):
+					message = "output unavailable: " + line
+				}
 				_ = cmd.Wait()
-				t.Fatalf("FAIL killed CLI checkpoint: %v %s %s", readErr, line, stderr.Bytes())
+				t.Fatalf("FAIL killed CLI checkpoint: %v %s\nstderr: %s", readErr, message, stderr.Bytes())
 			}
 			if err := cmd.Process.Kill(); err != nil {
 				_ = cmd.Wait()
@@ -404,6 +460,64 @@ func TestRepairA13Recovery(t *testing.T) {
 				t.Fatal("FAIL killed CLI reset lost originals")
 			}
 		})
+	}
+}
+
+// A CLI child's bounds are hang guards derived from the parent test's
+// deadline, never a fixed clock: on a loaded host candidate qualification
+// may need longer than any fixed budget, and running out of time must not
+// look like a qualification failure.
+func TestCLIChildBudgetFollowsDeadline(t *testing.T) {
+	cmd, cancel, _ := cliChild(t, t.TempDir(), "nonce", "check")
+	defer cancel()
+	budget := ""
+	for _, entry := range cmd.Env {
+		if value, ok := strings.CutPrefix(entry, "GO_MCP_CLI_BUDGET="); ok {
+			budget = value
+		}
+	}
+	operation, err := time.ParseDuration(budget)
+	limit := 10 * time.Minute
+	if deadline, ok := t.Deadline(); ok {
+		limit = time.Until(deadline)
+	}
+	if err != nil || operation <= 0 || operation >= limit {
+		t.Fatalf("FAIL CLI child budget %q (%v) is not inside the test deadline %s", budget, err, limit)
+	}
+	if limit > 5*time.Minute && operation <= 150*time.Second {
+		t.Errorf("FAIL CLI child budget %s is a fixed clock, not derived from the deadline %s", operation, limit)
+	}
+	childTimeout := time.Duration(0)
+	for _, arg := range cmd.Args {
+		if value, ok := strings.CutPrefix(arg, "-test.timeout="); ok {
+			childTimeout, _ = time.ParseDuration(value)
+		}
+	}
+	if childTimeout <= operation || childTimeout >= limit {
+		t.Errorf("FAIL CLI child test timeout %s must lie between its operation budget %s and the test deadline %s", childTimeout, operation, limit)
+	}
+}
+
+// A killed-CLI child that stops before its checkpoint reports why: the failing
+// qualification targets of its envelope keep their detail.
+func TestCheckpointFailureKeepsQualificationDetail(t *testing.T) {
+	envelope := "{\n  \"version\": 1,\n  \"command\": \"generate\",\n  \"status\": \"failed\",\n  \"data\": {\n" +
+		"    \"error\": \"generate: complete candidate qualification required\",\n    \"qualification\": [\n" +
+		"      {\"candidate\": \".\", \"targets\": [{\"target\": \"linux/amd64\", \"package\": true, \"tests\": true}], \"passed\": true},\n" +
+		"      {\"candidate\": \"cmd/mcpgen\", \"targets\": [{\"target\": \"windows/amd64\", \"package\": true, \"tests\": false,\n" +
+		"        \"detail\": \"compile fixture detail\\nqualification command timed out\"}], \"passed\": false}\n    ]\n  }\n}\n"
+	first, rest, _ := strings.Cut(envelope, "\n")
+	message := checkpointFailure(first+"\n", strings.NewReader(rest))
+	for _, want := range []string{"cmd/mcpgen windows/amd64", "tests=false", "qualification command timed out", "complete candidate qualification required"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("FAIL checkpoint failure lost %q: %s", want, message)
+		}
+	}
+	if strings.Contains(message, "linux/amd64") {
+		t.Errorf("FAIL checkpoint failure lists a passing target: %s", message)
+	}
+	if raw := checkpointFailure("not an envelope\n", strings.NewReader("tail bytes")); !strings.Contains(raw, "not an envelope") || !strings.Contains(raw, "tail bytes") {
+		t.Errorf("FAIL checkpoint failure dropped raw output: %s", raw)
 	}
 }
 
