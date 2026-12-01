@@ -12,6 +12,16 @@ The repository holds three modules, each tagged on its own:
 - `github.com/maccavelli/go-mcp-lib/cmd/mcpgen`, the maintainer generator. It
   is not tagged.
 
+## [Unreleased]
+
+### Fixed
+
+- An operation whose response arrived keeps its result when the transport
+  fails afterwards, for example a `transport.Command` child that answers and
+  then exits. Only an operation that itself failed is reclassified by the
+  retained transport cause; `Wait` and `Err` still report the session's
+  failure.
+
 ## [0.1.0] - 2026-11-30
 
 First release, for the first fleet consumers: `mcp-server-duckduckgo`,

@@ -1138,6 +1138,10 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/conformance/fixture",
         "test": "TestUnscoredClientSchemaPreservation"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestCompletedOperationKeepsItsOutcome"
       }
     ],
     "generator": [
@@ -1624,6 +1628,10 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
         "test": "TestCLIPublicationChild"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
+        "test": "TestRepairA11LintRunnersSerialize"
       }
     ],
     "fleet": [

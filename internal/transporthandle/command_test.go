@@ -241,8 +241,9 @@ func TestCommandStartFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Four pipe ends per attempt are at stake; one leaked end per attempt
-	// already reaches the bound, while unrelated runtime handles (windows
-	// threads) stay far below it.
+	// already reaches the bound. openDescriptors counts only file descriptors
+	// (unix) or file-object handles (windows), never the runtime's own thread
+	// handles, which grow as the scheduler starts threads.
 	if after-before >= attempts {
 		t.Errorf("FAIL %d start failures leaked %d descriptors", attempts, after-before)
 	}

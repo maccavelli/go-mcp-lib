@@ -402,30 +402,65 @@ func TestPriorStageCleanupIsVerifiedBeforeDeletion(t *testing.T) {
 	})
 }
 
+// TestFailedWriteCleanupSparesAReplacedFile pins the cleanup contract of a
+// failed pending write on every platform: the writer removes only the file it
+// created, never one swapped in under its name. The swap is injected at two
+// points. After the writer closed its handle, any platform allows a rename
+// over the name, so the identity check must refuse the removal everywhere.
+// While the handle is still open, the platform decides: unix renames over an
+// open file, while windows refuses with a sharing violation because Go opens
+// files without FILE_SHARE_DELETE. A refused swap leaves the writer's own file,
+// which the failed write must then remove.
 func TestFailedWriteCleanupSparesAReplacedFile(t *testing.T) {
-	repo, options := fixture(t)
-	pending := filepath.Join(repo, "protocol", journalPending)
-	swapped := false
-	options.Hook = func(point, name string) error {
-		if point == "sync" && name == journalPending && !swapped {
-			swapped = true
+	for _, point := range []string{"close", "sync"} {
+		t.Run("after-"+point, func(t *testing.T) {
+			repo, options := fixture(t)
+			pending := filepath.Join(repo, "protocol", journalPending)
 			replacement := filepath.Join(repo, "replacement")
-			if err := os.WriteFile(replacement, []byte("not ours"), 0o600); err != nil {
-				return err
+			hooked, swapped := false, false
+			var swapErr error
+			options.Hook = func(at, name string) error {
+				if at != point || name != journalPending || hooked {
+					return nil
+				}
+				hooked = true
+				if err := os.WriteFile(replacement, []byte("not ours"), 0o600); err != nil {
+					return err
+				}
+				if swapErr = os.Rename(replacement, pending); swapErr != nil {
+					return swapErr
+				}
+				swapped = true
+				return errInjected
 			}
-			if err := os.Rename(replacement, pending); err != nil {
-				return err
+			_, err := Publish(context.Background(), repo, options)
+			if !hooked {
+				t.Fatalf("FAIL %s checkpoint never reached for %s: %v", point, journalPending, err)
 			}
-			return errInjected
-		}
-		return nil
-	}
-	_, err := Publish(context.Background(), repo, options)
-	if !swapped || !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "identity changed") {
-		t.Fatalf("FAIL swap not reported: swapped=%t %v", swapped, err)
-	}
-	if body, readErr := os.ReadFile(pending); readErr != nil || string(body) != "not ours" {
-		t.Fatalf("FAIL cleanup deleted the replacement file: %q %v", body, readErr)
+			if point == "close" && !swapped {
+				t.Fatalf("FAIL rename over a closed pending file refused: %v", swapErr)
+			}
+			if !swapped {
+				// The platform refused to replace the open file: the failure is
+				// the refusal itself, and the writer's own file is gone.
+				if !errors.Is(err, swapErr) {
+					t.Fatalf("FAIL refused swap not reported: %v", err)
+				}
+				if _, statErr := os.Lstat(pending); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("FAIL failed write left its own pending file: %v", statErr)
+				}
+				if body, readErr := os.ReadFile(replacement); readErr != nil || string(body) != "not ours" {
+					t.Fatalf("FAIL refused swap changed the other file: %q %v", body, readErr)
+				}
+				return
+			}
+			if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "identity changed") {
+				t.Fatalf("FAIL swap not reported: %v", err)
+			}
+			if body, readErr := os.ReadFile(pending); readErr != nil || string(body) != "not ours" {
+				t.Fatalf("FAIL cleanup deleted the replacement file: %q %v", body, readErr)
+			}
+		})
 	}
 }
 

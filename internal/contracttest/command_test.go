@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -124,21 +125,39 @@ func serveCommandChild() error {
 		}); err != nil {
 		return err
 	}
+	stdout := &exitAfterAnswer{WriteCloser: os.Stdout}
 	if err := mcp.AddTool(server, &mcp.ToolRegistration{Name: "exit-later", Description: "answer, then exit 0 while idle"},
 		func(context.Context, *mcp.ToolRequest, commandEmpty) (*p.CallToolResult, commandEmpty, error) {
-			time.AfterFunc(50*time.Millisecond, func() {
-				fmt.Fprintln(os.Stderr, "CHILD exit-later")
-				os.Exit(0)
-			})
+			stdout.armed.Store(true)
 			return nil, commandEmpty{}, nil
 		}); err != nil {
 		return err
 	}
-	handle, err := transport.IO(&commandMethodTap{ReadCloser: os.Stdin}, os.Stdout, nil)
+	handle, err := transport.IO(&commandMethodTap{ReadCloser: os.Stdin}, stdout, nil)
 	if err != nil {
 		return err
 	}
 	return server.Run(context.Background(), handle)
+}
+
+// exitAfterAnswer is the child's stdout. Once exit-later arms it, the child
+// exits 0 right after the next complete frame (that call's answer) is in the
+// pipe, so it answers and then exits while idle on any host. A timer started
+// when the handler returns cannot promise that: under load the server can
+// still be encoding the answer when the timer fires, and the child then exits
+// without answering, which the parent rightly reports as an interruption.
+type exitAfterAnswer struct {
+	io.WriteCloser
+	armed atomic.Bool
+}
+
+func (w *exitAfterAnswer) Write(body []byte) (int, error) {
+	n, err := w.WriteCloser.Write(body)
+	if err == nil && w.armed.Load() && bytes.HasSuffix(body, []byte{'\n'}) {
+		fmt.Fprintln(os.Stderr, "CHILD exit-later")
+		os.Exit(0)
+	}
+	return n, err
 }
 
 // commandMethodTap reports each inbound method (and tool name) on stderr, so

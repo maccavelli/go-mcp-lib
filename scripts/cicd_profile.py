@@ -173,6 +173,13 @@ def ledger_errors(doc: dict, root: Path) -> list[str]:
     floor = doc["extensions"].get("coverage-floor")
     if floor is None or floor["value"] != make_tasks.COVERAGE_FLOOR:
         errors.append("coverage-floor extension differs from the coverage owner")
+    for name, owner in (("test-timeout", gate_common.TEST_TIMEOUTS), ("race-timeout", gate_common.RACE_TIMEOUTS)):
+        declared = doc["extensions"].get(name)
+        if declared is None or declared["value"] != owner:
+            errors.append(f"{name} extension differs from the module bound owner in gate_common")
+        elif set(owner) != set(doc["modules"]) or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0
+                                                         and v > gate_common.TIMEOUT_GRACE for v in owner.values()):
+            errors.append(f"{name} extension needs one whole-second bound above the kill grace per module")
     pins = json.loads((root / doc["go"]["pins"]).read_text())["go"]
     if (doc["go"]["floor"], "go" + doc["go"]["preferred"]) != (pins["floor"], pins["toolchain"]):
         errors.append("profile Go pins differ from tools/versions.json")

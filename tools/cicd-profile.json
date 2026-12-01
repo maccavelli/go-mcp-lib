@@ -93,7 +93,7 @@
       "scope": "module",
       "cgo": "0",
       "count": "1",
-      "predicates": ["go test -vet=off -count=1 -json ./... exits 0", "every package and test reaches a passing terminal event", "no unexpected skip, build failure or malformed event", "every reviewed test-inventory case passes", "library layout rules"],
+      "predicates": ["go test -vet=off -count=1 -json ./... exits 0 within the module's declared test-timeout", "every package and test reaches a passing terminal event", "no unexpected skip, build failure or malformed event", "every reviewed test-inventory case passes", "library layout rules"],
       "requires": [],
       "consumes": []
     },
@@ -112,7 +112,7 @@
       "scope": "module",
       "cgo": "1",
       "count": "1",
-      "predicates": ["go test -race -vet=off -count=1 -json ./... exits 0 at the preferred Go", "qualified C toolchain before CGO is enabled", "complete test accounting under the race detector"],
+      "predicates": ["go test -race -vet=off -count=1 -json ./... exits 0 at the preferred Go within the module's declared race-timeout", "qualified C toolchain before CGO is enabled", "complete test accounting under the race detector"],
       "requires": [],
       "consumes": []
     },
@@ -660,6 +660,18 @@
       "owner": "conformance",
       "applicability": "required",
       "source": "0016 PLAN Phase 5"
+    },
+    "test-timeout": {
+      "value": {"runtime": 600, "generator": 1800, "fleet": 300},
+      "owner": "test",
+      "applicability": "required",
+      "source": "0016 PLAN 7A fix pass: seconds per module go test ./..., measured on the 4-CPU standalone linux role with headroom; scripts/gate_common.py TEST_TIMEOUTS"
+    },
+    "race-timeout": {
+      "value": {"runtime": 1200, "generator": 2400, "fleet": 300},
+      "owner": "race",
+      "applicability": "required",
+      "source": "0016 PLAN 7A fix pass: seconds per module go test -race ./..., measured on the 4-CPU standalone linux role with headroom; scripts/gate_common.py RACE_TIMEOUTS"
     }
   }
 }

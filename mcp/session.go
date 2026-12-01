@@ -30,7 +30,7 @@ func (s *ServerSession) ID() string {
 // NotifyProgress reports progress on a long-running request to
 // the connected client, scoped to this session's connection.
 func (s *ServerSession) NotifyProgress(ctx context.Context, progressToken string, progress float64, message string) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+	defer func() { returnedErr = s.operationFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -47,7 +47,7 @@ func (s *ServerSession) NotifyProgress(ctx context.Context, progressToken string
 
 // NotifyProgressWithParams supports canonical string and numeric progress tokens.
 func (s *ServerSession) NotifyProgressWithParams(ctx context.Context, params *mcplib.ProgressNotificationParams) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+	defer func() { returnedErr = s.operationFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return typed(ErrTransport, "session is unavailable", nil)
 	}
@@ -70,7 +70,7 @@ func (s *ServerSession) NotifyProgressWithParams(ctx context.Context, params *mc
 // session only.
 func (s *ServerSession) Elicit(ctx context.Context, message string, schema any) (returned *mcplib.ElicitResult, returnedErr error) {
 	defer func() {
-		returnedErr = s.transportFailure(returnedErr)
+		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}

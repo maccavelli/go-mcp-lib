@@ -323,6 +323,38 @@ class TestFleetModuleSelection(unittest.TestCase):
                     self.assertEqual(problems, [])
 
 
+class TestSetupMarkdownProbe(unittest.TestCase):
+    """setup-network fetches the pinned markdownlint-cli2 and proves it runs offline; --help exits 2 by design."""
+
+    def run_setup(self, codes):
+        version = json.loads((make_tasks.ROOT / "tools/versions.json").read_text())["lint"]["markdownlint-cli2"]["version"]
+        results = [subprocess.CompletedProcess([], code, "", "") for code in codes]
+        with patch.object(make_tasks.gate, "main", return_value=0), \
+                patch.object(make_tasks, "run", side_effect=results) as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            failures = make_tasks.execute(["setup-network"], "all", frozenset(), frozenset({"setup"}))
+        return version, failures, run
+
+    def test_setup_markdown_fetches_then_verifies_offline(self):
+        version, failures, run = self.run_setup([0, 0])
+        self.assertEqual(failures, 0)
+        argvs = [call.args[0] for call in run.call_args_list]
+        # npm cache add stores only the named package, never its dependencies, so the
+        # online step must be a full npx install of the pinned tree (ENOTCACHED otherwise).
+        self.assertEqual(argvs, [["npx", "--yes", f"markdownlint-cli2@{version}", "--no-globs", make_tasks.MARKDOWN_PROBE_TARGET],
+                                 ["npx", "--offline", "--yes", f"markdownlint-cli2@{version}", "--no-globs", make_tasks.MARKDOWN_PROBE_TARGET]])
+        self.assertTrue(run.call_args_list[0].kwargs["network"], "FAIL fetch step must run with network")
+        self.assertFalse(run.call_args_list[1].kwargs.get("network"), "FAIL verify step must run offline")
+        self.assertNotIn("--help", " ".join(argvs[1]))
+
+    def test_setup_markdown_fails_when_either_step_fails(self):
+        for case, codes in (("fetch-fails", [1, 0]), ("verify-fails", [0, 2]), ("both-fail", [1, 2])):
+            with self.subTest(case=case):
+                _, failures, _ = self.run_setup(codes)
+                self.assertGreater(failures, 0, f"FAIL {case} passed")
+                print(f"CONTROL setup-markdown-{case}: FAIL nonzero step fails setup.markdown")
+
+
 class TestDedicatedRunnerDispatch(unittest.TestCase):
     """0016 Phase 7B, CI01: a CI runner is its own admitted queue, through one explicit switch."""
 

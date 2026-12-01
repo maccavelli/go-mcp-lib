@@ -16,6 +16,18 @@ import time
 # FA16 option A (0016): the nested fleet module imports the runtime module and
 # is formatted, vetted, tested, linted and coverage-checked like the others.
 MODULES = {"runtime": ".", "generator": "cmd/mcpgen", "fleet": "fleet"}
+# Declared wall-time bound, in seconds, of one module's `go test ./...` in the
+# test and race leaves: measured on the slowest supported host (the 4-CPU
+# standalone linux role) with headroom, never unbounded. tools/cicd-profile.json
+# declares the same values as the test-timeout and race-timeout extensions and
+# cicd_profile.ledger_errors rejects any difference. The bound is the whole
+# module run: its process tree is killed at the bound. go test's -timeout
+# applies to each test binary separately, so it is set TIMEOUT_GRACE seconds
+# lower: a binary that hangs from the start of the run panics with Go's
+# goroutine dump before the kill.
+TEST_TIMEOUTS = {"runtime": 600, "generator": 1800, "fleet": 300}
+RACE_TIMEOUTS = {"runtime": 1200, "generator": 2400, "fleet": 300}
+TIMEOUT_GRACE = 60
 
 
 def environment(*, network: bool = False, race: bool = False) -> dict[str, str]:
@@ -280,8 +292,9 @@ def test_module(root: Path, name: str, outcomes: dict[str, int] | None = None) -
         required = required_inventory(repository, name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return failures + _outcome(outcomes, "test", report(f"unit.{name}", [f"required test inventory: {exc}"]))
-    result = run(["go", "test", "-vet=off", "-count=1", "-json", "./..."], root,
-                 env_updates={"GO_MCP_LINTER": linter_executable(repository),
+    bound = TEST_TIMEOUTS[name]
+    result = run(["go", "test", "-vet=off", "-count=1", "-json", f"-timeout={bound - TIMEOUT_GRACE}s", "./..."], root,
+                 timeout=bound, env_updates={"GO_MCP_LINTER": linter_executable(repository),
                               "GO_MCP_REVIVE": revive_executable(repository)})
     errors, passed = account_tests(result.stdout, packages, no_tests, required)
     errors.extend(failed_test_diagnostics(result.stdout))
@@ -323,8 +336,9 @@ def race_module(root: Path, name: str, pins: dict) -> int:
         required = required_inventory(repository, name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return report(f"race.{name}", [f"required test inventory: {exc}"])
-    result = run(["go", "test", "-race", "-vet=off", "-count=1", "-json", "./..."], root, race=True, timeout=3600,
-                 env_updates={"GO_MCP_LINTER": linter_executable(repository),
+    bound = RACE_TIMEOUTS[name]
+    result = run(["go", "test", "-race", "-vet=off", "-count=1", "-json", f"-timeout={bound - TIMEOUT_GRACE}s", "./..."], root, race=True,
+                 timeout=bound, env_updates={"GO_MCP_LINTER": linter_executable(repository),
                               "GO_MCP_REVIVE": revive_executable(repository)})
     errors, passed = account_tests(result.stdout, packages, no_tests, required)
     errors.extend(failed_test_diagnostics(result.stdout))

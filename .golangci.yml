@@ -5,6 +5,13 @@
 # repository.
 version: "2"
 
+# Concurrent runs on one host (a module's parallel test packages, A11's
+# embedded product pre-add, a gate lint) wait on golangci-lint's runner lock
+# instead of failing after its default five-second attempt. The checks are
+# unchanged; the gate's command bound still ends a run that never gets it.
+run:
+  allow-serial-runners: true
+
 linters:
   default: standard
   # Standalone full go vet owns these analyzers in both unit and pre-add.

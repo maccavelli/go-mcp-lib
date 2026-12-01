@@ -534,6 +534,35 @@ class TestLC10RepositoryProfile(unittest.TestCase):
         unowned["extensions"]["coverage-floor"]["owner"] = "invented"
         self.assertTrue(cicd_profile.validate_profile(unowned), "FAIL extension without an owning leaf accepted")
 
+    def test_module_bounds_are_declared_and_reconciled(self):
+        profile = real_profile()
+        for name, owner, leaf in (("test-timeout", gate_common.TEST_TIMEOUTS, "test"),
+                                  ("race-timeout", gate_common.RACE_TIMEOUTS, "race")):
+            declared = profile["extensions"][name]
+            self.assertEqual((declared["value"], declared["owner"], declared["applicability"]), (owner, leaf, "required"),
+                             f"FAIL {name} differs from its owner")
+            self.assertEqual(set(owner), set(profile["modules"]), f"FAIL {name} does not bound every module")
+        errors = [error for error in cicd_profile.ledger_errors(profile, ROOT) if "timeout" in error]
+        self.assertEqual(errors, [], "FAIL real module bounds rejected")
+        plants = (
+            ("lc10-bound-drift", lambda p: p["extensions"]["test-timeout"]["value"].update(generator=600), {},
+             "test-timeout extension differs"),
+            ("lc10-bound-missing", lambda p: p["extensions"].pop("race-timeout"), {}, "race-timeout extension differs"),
+            ("lc10-bound-unbounded-module", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 600, "generator": 600}),
+             {"runtime": 600, "generator": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+            ("lc10-bound-zero", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 0, "generator": 600, "fleet": 600}),
+             {"runtime": 0, "generator": 600, "fleet": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+            ("lc10-bound-at-grace", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 60, "generator": 600, "fleet": 600}),
+             {"runtime": 60, "generator": 600, "fleet": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+        )
+        for label, mutate, owner, want in plants:
+            planted = copy.deepcopy(profile)
+            mutate(planted)
+            with patch.object(gate_common, "TEST_TIMEOUTS", owner or gate_common.TEST_TIMEOUTS):
+                errors = cicd_profile.ledger_errors(planted, ROOT)
+            self.assertTrue(any(want in error for error in errors), f"FAIL {label} not reported: {errors}")
+            control(label, want)
+
 
 class FakeRunner:
     """Records per-physical-host overlap; never launches a process."""
@@ -704,7 +733,8 @@ class TestLC12CGOIsolation(unittest.TestCase):
                 patch.object(gate_common, "account_tests", return_value=([], 1)), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(gate_common.race_module(ROOT, "runtime", pins), 0)
         race_calls = [args for args, race in captured if race]
-        self.assertEqual(race_calls, [["go", "test", "-race", "-vet=off", "-count=1", "-json", "./..."]])
+        bound = gate_common.RACE_TIMEOUTS["runtime"]
+        self.assertEqual(race_calls, [["go", "test", "-race", "-vet=off", "-count=1", "-json", f"-timeout={bound - gate_common.TIMEOUT_GRACE}s", "./..."]])
 
 
 class TestLC13SharedExecution(unittest.TestCase):
@@ -803,8 +833,8 @@ class TestLC14CoverageEquivalence(unittest.TestCase):
         self.assertIn('"-coverpkg=./..."', source)
         self.assertIn('"-count=1"', source)
         common = (ROOT / "scripts/gate_common.py").read_text()
-        self.assertIn('["go", "test", "-vet=off", "-count=1", "-json", "./..."]', common)
-        self.assertIn('["go", "test", "-race", "-vet=off", "-count=1", "-json", "./..."]', common)
+        self.assertIn('["go", "test", "-vet=off", "-count=1", "-json", f"-timeout={bound - TIMEOUT_GRACE}s", "./..."]', common)
+        self.assertIn('["go", "test", "-race", "-vet=off", "-count=1", "-json", f"-timeout={bound - TIMEOUT_GRACE}s", "./..."]', common)
 
 
 class TestLC15ReuseInvalidation(unittest.TestCase):

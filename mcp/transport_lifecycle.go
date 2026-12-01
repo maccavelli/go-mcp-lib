@@ -57,6 +57,25 @@ func (s *ServerSession) transportFailure(fallback error) error {
 	return transportFailure(s.failure, fallback)
 }
 
+// operationFailure classifies one operation's error by the retained transport
+// cause. A completed operation keeps its outcome: a failure recorded after the
+// peer's response arrived (a child that answers and then exits) ends the
+// session, which Wait and Err report, but never rewrites that result (FA22).
+func (s *ClientSession) operationFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return s.transportFailure(err)
+}
+
+// operationFailure is the server form: a completed operation keeps its outcome.
+func (s *ServerSession) operationFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	return s.transportFailure(err)
+}
+
 // Wait waits for termination or the caller deadline; it never retries operations.
 func (s *ClientSession) Wait(ctx context.Context) error {
 	if s == nil || s.failure == nil {

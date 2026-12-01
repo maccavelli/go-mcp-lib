@@ -324,7 +324,7 @@ func (s *ClientSession) ID() string {
 // session's era (FA15): server/discover on a modern session, ping on a legacy
 // one. 2026-07-28 removed ping, so no public Ping exists.
 func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+	defer func() { returnedErr = s.operationFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -369,7 +369,7 @@ func (s *ClientSession) Close() (returnedErr error) {
 // ListTools discovers the server's tools with the caller's deadline.
 func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListToolsResult, returnedErr error) {
 	defer func() {
-		returnedErr = s.transportFailure(returnedErr)
+		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
@@ -396,7 +396,7 @@ func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.Pag
 // ListResources discovers the server's static resources.
 func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListResourcesResult, returnedErr error) {
 	defer func() {
-		returnedErr = s.transportFailure(returnedErr)
+		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
@@ -418,7 +418,7 @@ func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib
 // ReadResource reads one resource by URI.
 func (s *ClientSession) ReadResource(ctx context.Context, uri string) (returned *mcplib.ReadResourceResult, returnedErr error) {
 	defer func() {
-		returnedErr = s.transportFailure(returnedErr)
+		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
@@ -435,7 +435,7 @@ func (s *ClientSession) ReadResource(ctx context.Context, uri string) (returned 
 // Subscribe asks the server to notify this session of resource
 // updates for a URI.
 func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+	defer func() { returnedErr = s.operationFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -463,7 +463,7 @@ func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr 
 
 // Unsubscribe stops update notifications for a URI.
 func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+	defer func() { returnedErr = s.operationFailure(returnedErr) }()
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -480,7 +480,7 @@ func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedEr
 // CallTool invokes a tool with the caller's deadline.
 func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map[string]any) (returned *mcplib.CallToolResult, returnedErr error) {
 	defer func() {
-		returnedErr = s.transportFailure(returnedErr)
+		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}

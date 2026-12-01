@@ -1357,3 +1357,65 @@ unaffected. The file is now tracked through a `.gitignore` exception.
 
 Next: a fix pass for the linux and windows failures, then a fresh preflight,
 a real receipt, and the `verify-receipt` demonstrations.
+
+### 2026-11-30 — Phase 7 pass 2: platform fix pass
+
+All six failures from the first preflight are fixed. Each one is green on the
+host where it failed. The evidence is in the stream's scratch notes, and each
+fix has a plant that the tests catch.
+
+| Failure | Cause | Fix |
+| :--- | :--- | :--- |
+| Linux `TestCommandExitMidCall/idle` | Product: each operation's deferred classifier rewrote a received result as "connection terminated" when the transport failed before the call returned. Test: under load, the child's 50 ms timer fired before it wrote its answer | `operationFailure` reclassifies errors only, so a completed operation keeps its result, while `Wait` and `Err` still report the failure (FA22). The child now exits right after writing its answer. New `TestCompletedOperationKeepsItsOutcome`, red then green. Linux passed the runtime suite at 1.27.0 and 1.27.4 and 20 repeats |
+| Linux generator over 600 s | `TestRepairA13Recovery` alone takes 650–677 s on a 4-CPU host. The suite took 819 s and the race run 866 s | Per-module bounds in `gate_common` (test: runtime 600, generator 1800, fleet 300; race: 1200, 2400, 300), mirrored in the profile as `test-timeout` and `race-timeout`. `go test -timeout` carries each bound, and the process is killed 60 s after it. A ledger check rejects drift |
+| Linux generator race in A11 | Same cause as idle, reached through A11's embedded runtime pre-add | Fixed by the idle fix |
+| windows "swap not reported" | Test: windows refuses to rename over an open handle, so the injected swap never happened. The product's `os.SameFile` check is correct | The swap now happens after close on every platform, and a while-open case asserts each platform's outcome. Passed on windows 3 of 3 runs |
+| windows "parallel golangci-lint is running" | golangci-lint gives up its runner lock after 5 s, and A11 and `internal/emit` lint in parallel packages | `.golangci.yml` `run.allow-serial-runners: true`. New `TestRepairA11LintRunnersSerialize`, red then green |
+| windows "leaked 48 descriptors" | Measurement: the whole-process handle count includes a new runtime thread | The counter counts file-object handles only. A planted pipe leak shows +16 |
+
+Departure from red first: in the timeout plumbing, the code came before the
+test edits. The plants show those tests catch the defect.
+
+**Preflight 2 (candidate tree, HEAD plus this pass) refused a receipt.**
+
+| Cell | Result | Time |
+| :--- | :--- | :--- |
+| darwin | 33 of 33 pass | 1308 s |
+| windows | 16 of 16 pass, including generator race | 926 s |
+| Linux | 15 of 16. `TestClientLegacyHTTPGetStream` failed twice in a row inside A11's embedded pre-add at 1.27.4. Its three `list_changed` waits time out at a fixed 5 s, then the legacy GET stream fails the session | 2804 s |
+| WSL | no result: `run-on-host` terminated the distribution after 481 s | 481 s |
+
+`TestRepairA13Recovery/cleanup-restore` also failed with "complete candidate
+qualification required": under windows race in preflight 1, and on WSL in
+preflight 2. The test discards the qualification detail.
+
+**Code review before commit.** The reviewer found the `mcp` classifier change
+correct, with no failure it hides. It found these, all fixed before the commit:
+
+* **Critical: the setup probe.** It used `npm cache add`, which stores only
+  the named package, not its dependencies. The offline `npx` that follows
+  then fails with `ENOTCACHED` on any empty cache, which includes every
+  GitHub runner. The online step now runs the pinned package once through
+  `npx` (installing its whole tree), and the offline run stays as the check.
+  On an empty scratch npm cache, the online and offline commands both exited 0.
+* **Important: the timeout bounds.** `go test -timeout` limits each test
+  binary, not the module run. The declared bound is now the whole-module
+  kill. Each binary's `-timeout` is the bound minus the 60 s grace, so a hang
+  dumps its goroutines first. The ledger rejects a bound at or below the
+  grace; the plant `lc10-bound-at-grace` is caught.
+* **Minor: the shared lint lock.** `TestRepairA11LintRunnersSerialize` held
+  the host-wide golangci-lint lock for 10 s. It now gives the child a private
+  `TMPDIR`. The test still fails against HEAD's configuration ("parallel
+  golangci-lint is running" after 5 s), which also proves golangci-lint
+  follows that directory.
+* **Question: `Capabilities()`.** It is a snapshot, not an operation with a
+  response, so it keeps reporting the session's transport failure, as before
+  this pass.
+
+`make pre-add-check` and `make coverage-check` exit 0 on the real tree.
+Because no receipt exists, the `verify-receipt` demonstrations and
+`make vuln-evidence` were not run.
+
+The pass-2 fixes are committed. The two remaining failures and the WSL
+termination would need a third build pass on Phase 7. That is a deviation,
+and it is put to the owner.

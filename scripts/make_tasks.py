@@ -39,6 +39,9 @@ SELFTESTS = ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_
 GOALS = {**MODULE_GOALS, **LEAF_GOALS}
 
 
+MARKDOWN_PROBE_TARGET = ".setup-probe-no-such-file.md"
+
+
 def selections(goals: list[str]) -> tuple[frozenset[str], frozenset[str]]:
     checks, leaves = set(), set()
     for goal in goals:
@@ -100,7 +103,13 @@ def execute(goals: list[str], module: str, checks: frozenset[str], leaves: froze
         failures += gate.main(["setup", *(["--allow-network"] if online else [])])
         if online:
             version = pins["lint"]["markdownlint-cli2"]["version"]
-            failures += command("setup.markdown", ["npx", "--yes", f"markdownlint-cli2@{version}", "--help"], network=True)
+            # --help exits 2 by design, so it cannot verify the download. `npm cache add` stores only the
+            # named package, not its dependencies, so the online step runs the pinned package once through
+            # npx (installing its whole tree), then proves it runs offline. The target matches nothing.
+            spec = f"markdownlint-cli2@{version}"
+            probe = ["--no-globs", MARKDOWN_PROBE_TARGET]
+            failures += command("setup.markdown.fetch", ["npx", "--yes", spec, *probe], network=True)
+            failures += command("setup.markdown", ["npx", "--offline", "--yes", spec, *probe])
     if checks:
         failures += precheck(ROOT, module, pins, checks)
     if "generated" in leaves:

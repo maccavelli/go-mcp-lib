@@ -178,16 +178,22 @@ class TestRepairA02GateAccounting(unittest.TestCase):
         self.assertTrue(common.account_tests(extra, {"fixture/data"}, {"fixture/data"})[0])
 
     def test_fresh_command_exit_and_environment(self):
-        calls = []
+        calls, bounds = [], {}
         def execute(args, cwd, **kwargs):
             calls.append(args)
+            bounds[tuple(args)] = kwargs.get("timeout")
             metadata = json.dumps({"ImportPath": "fixture/p", "TestGoFiles": ["case_test.go"]})
             return subprocess.CompletedProcess(args, 0, metadata if args[1] == "list" else ("" if args[1] == "vet" else GOOD), "")
         with patch.object(common, "run", side_effect=execute), patch.object(common, "required_inventory", return_value={("fixture/p", "TestCase")}), patch.object(library_layout, "validate", return_value=[]) as layout, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(common.test_module(ROOT, "runtime"), 0)
         layout.assert_called_once()
         self.assertEqual(calls.count(["go", "list", "-json", "./..."]), 1)
-        self.assertIn(["go", "test", "-vet=off", "-count=1", "-json", "./..."], calls)
+        # The declared module bound is the process-tree kill; each test binary's
+        # -timeout panics TIMEOUT_GRACE earlier so a hang dumps goroutines first.
+        bound = common.TEST_TIMEOUTS["runtime"]
+        unit = ["go", "test", "-vet=off", "-count=1", "-json", f"-timeout={bound - common.TIMEOUT_GRACE}s", "./..."]
+        self.assertIn(unit, calls)
+        self.assertEqual(bounds[tuple(unit)], bound, "FAIL module bound not applied to the run")
         self.assertEqual(calls.count(["go", "vet", "./..."]), 1)
         with patch.dict(os.environ, {"CGO_ENABLED": "1", "GOFLAGS": "-race", "GOWORK": "other", "GOOS": "foreign", "GOARCH": "wrong", "GOEXPERIMENT": "nojsonv2"}):
             env = common.environment()
