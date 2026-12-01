@@ -114,6 +114,22 @@ class TestMakeFoundation(unittest.TestCase):
             self.assertEqual(args[:5], [make_tasks.sys.executable, "-B", "scripts/coverage_report.py", "--min", "80"])
             self.assertEqual(Path(args[5]).suffix, ".out")
 
+    def test_coverage_check_carries_the_per_module_test_bound(self):
+        """The coverage leaf runs the test leaf's tests, so it holds the same declared bound per module:
+        the process kill at the bound and each binary's -timeout at the bound minus the grace."""
+        goals = ["coverage-check"]
+        checks, leaves = make_tasks.selections(goals)
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(make_tasks, "run", return_value=completed) as go, patch.object(make_tasks, "command", return_value=0):
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 0)
+        self.assertEqual(len(go.call_args_list), len(gate_common.TEST_TIMEOUTS))
+        for call, name in zip(go.call_args_list, ("runtime", "generator", "fleet")):
+            bound = gate_common.TEST_TIMEOUTS[name]
+            self.assertEqual(call.kwargs["timeout"], bound, f"FAIL coverage.{name} process kill is not the declared bound")
+            self.assertIn(f"-timeout={bound - gate_common.TIMEOUT_GRACE}s", call.args[0],
+                          f"FAIL coverage.{name} binary timeout is Go's default, not bound minus grace")
+        print("CONTROL coverage-bound: FAIL coverage leaf without the per-module bound")
+
     def test_coverage_check_fails_when_a_module_is_below_the_floor_or_its_tests_fail(self):
         goals = ["coverage-check"]
         checks, leaves = make_tasks.selections(goals)

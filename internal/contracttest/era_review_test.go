@@ -177,7 +177,9 @@ func TestLegacySessionIdleExpires404(t *testing.T) {
 }
 
 // FA34: a legacy session's server-initiated notifications arrive over the
-// GET stream (FA23 over HTTP).
+// GET stream (FA23 over HTTP). A stream cut on the way, as Phase 7 pass 3
+// saw, is reopened and the session survives (FA37): notifications sent in the
+// gap are lost, so the change is repeated on the reopened stream.
 func TestClientLegacyHTTPGetStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -190,10 +192,8 @@ func TestClientLegacyHTTPGetStream(t *testing.T) {
 		t.Fatalf("FAIL legacy HTTP connect: %v", err)
 	}
 	defer func() { _ = session.Close() }()
-	if _, err := session.CallTool(ctx, "mutate", nil); err != nil {
-		t.Fatalf("FAIL legacy mutate: %v", err)
-	}
-	seen.await(t)
+	waitOpenGets(t, log, 1)
+	mutateAndAwait(t, ctx, session, seen, log)
 	get := false
 	for _, record := range log.snapshot() {
 		if record.method == http.MethodGet {

@@ -1142,6 +1142,30 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestCompletedOperationKeepsItsOutcome"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopensAfterCut"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopensAfterEOF"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopenExhausted"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopen404EndsSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopen405Survives"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamNoReopenAfterClose"
       }
     ],
     "generator": [

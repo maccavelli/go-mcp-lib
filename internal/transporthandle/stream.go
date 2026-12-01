@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -26,11 +27,19 @@ type frameReader struct {
 	sse          bool
 	requireFinal bool
 	complete     bool
-	ctx          context.Context
-	pending      []byte
-	terminal     error
-	closeOnce    sync.Once
-	closeErr     error
+	// reopened marks a legacy GET stream whose owner reopens it when it ends
+	// (FA37): an EOF, a transport cut or the end of its context is returned
+	// without failing the connection. Wire and limit violations still do.
+	reopened bool
+	// retry is the latest SSE retry field the stream sent, and retried
+	// reports whether it sent one.
+	retry     time.Duration
+	retried   bool
+	ctx       context.Context
+	pending   []byte
+	terminal  error
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func newFrameReader(ctx context.Context, source io.ReadCloser, bounds limits, failure *Failure, sse, requireFinal bool) *frameReader {
@@ -125,6 +134,10 @@ func (r *frameReader) frame() ([]byte, error) {
 				data = append(data, '\n')
 			}
 			data = append(data, bytes.TrimSpace(value)...)
+		case "retry":
+			if delay, ok := sseRetry(value); ok {
+				r.retry, r.retried = delay, true
+			}
 		}
 	}
 }
@@ -155,6 +168,12 @@ func (r *frameReader) Read(body []byte) (int, error) {
 				return 0, io.EOF
 			} else if !errors.Is(err, ErrWire) && !errors.Is(err, ErrLimit) {
 				err = &Error{Kind: ErrInterrupted, Cause: err, Message: "stream interrupted; caller recovery required", OutcomeUnknown: true}
+			}
+			if r.reopened && !errors.Is(err, ErrWire) && !errors.Is(err, ErrLimit) {
+				// FA37: the legacy GET stream's owner reopens it.
+				r.terminal = err
+				_ = r.Close()
+				return 0, err
 			}
 			r.terminal = r.failure.Fail(err)
 			_ = r.Close()

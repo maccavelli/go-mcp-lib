@@ -400,6 +400,21 @@ failure and isolating the test proxy's transport.
 | FA37d | The session is closing, or its context is done, while the stream is down or a reopen is pending | No reopen. Close completes without waiting out the backoff, and no goroutine is left behind | `TestClientLegacyGetStreamNoReopenAfterClose` |
 | FA37e | A modern (2026-07-28) connection | Not applicable: GET stays rejected on modern connections (FA34) | `TestClientModernHTTPGetRejected` (existing) |
 
+GitHub run 3 then failed `TestEraClientLegacyHTTP` on Linux: "echo call" and
+Close returned "connection terminated". The FA37 stream reproduced the
+symptom with FA37 in place: a POST response stream cut just after its
+response arrived ended the whole session. The 2025-11-25 transport has the
+server close a POST's SSE stream after sending the response, so a stream that
+ends after the response is normal. The owner chose "Session survives", over
+keeping session failure as a known issue.
+
+| Row | Condition | Outcome | Tests |
+| :--- | :--- | :--- | :--- |
+| FA38 (new) | Library client on a legacy HTTP session: a POST's SSE response stream ends, cleanly or by a cut, after that request's JSON-RPC response arrived | Decided (follows the spec). The call returns its result. The session survives, and later calls and Close succeed | `TestClientLegacyPostStreamEndsAfterResponse` (EOF and cut subcases) |
+| FA38a | The POST's SSE stream is cut before that request's response arrived | That call fails with a typed transport interruption. There is no replay (FA12). The session survives, and other in-flight and later calls are unaffected | `TestClientLegacyPostStreamCutBeforeResponse` |
+| FA38b | A POST answered `application/json` has its body cut mid-body | The same as FA38a | `TestClientLegacyPostJSONBodyCut` |
+| FA38c | A modern (2026-07-28) connection, with any of the cuts above | Each request stands alone, so a cut fails only that request. The existing behaviour is pinned, and a difference is reported before it is changed | `TestClientModernPostCutFailsOnlyThatCall` |
+
 ## More Information
 
 * Supersedes nothing yet. If accepted, it amends 0002's completion ordering

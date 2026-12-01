@@ -229,7 +229,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 
 // legacyStream forwards a legacy session's GET stream (FA34). It never asks
 // for a replay: SSE resumption is out of scope (FA12), so Last-Event-ID is
-// dropped. Its events pass the same frame, event and legacy-era checks.
+// dropped. Its events pass the same frame, event and legacy-era checks. An
+// opened stream is reopened by the library when it ends (FA37); a first GET
+// that is refused reaches go-sdk unchanged.
 func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Response, error) {
 	copy := request.Clone(request.Context())
 	copy.Header.Del("Last-Event-ID")
@@ -244,9 +246,7 @@ func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Respons
 		return nil, rejection("HTTP response body missing")
 	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 && mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
-		events := newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, false)
-		events.era = t.era
-		response.Body = events
+		response.Body = t.openLegacyGet(copy, response.Body)
 	}
 	return response, nil
 }

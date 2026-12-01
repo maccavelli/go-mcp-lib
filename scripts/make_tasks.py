@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 import gate
-from gate_common import MODULES, linter_executable, precheck, race_module, report, revive_executable, run, selected_modules
+from gate_common import MODULES, TEST_TIMEOUTS, TIMEOUT_GRACE, linter_executable, precheck, race_module, report, revive_executable, run, selected_modules
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
@@ -83,8 +83,12 @@ def coverage(module: str) -> int:
     with tempfile.TemporaryDirectory(prefix="mcp-coverage-") as directory:
         for name, relative in selected_modules(module):
             profile = Path(directory) / f"{name}.out"
-            result = run(["go", "test", "-vet=off", "-count=1", "-coverpkg=./...", f"-coverprofile={profile}", "./..."],
-                         ROOT / relative, timeout=3600, env_updates=tools)
+            # The same tests as the test leaf, so the same declared module bound (gate_common TEST_TIMEOUTS):
+            # the process is killed at the bound and each binary's -timeout is the bound minus the grace.
+            bound = TEST_TIMEOUTS[name]
+            result = run(["go", "test", "-vet=off", "-count=1", f"-timeout={bound - TIMEOUT_GRACE}s", "-coverpkg=./...",
+                          f"-coverprofile={profile}", "./..."],
+                         ROOT / relative, timeout=bound, env_updates=tools)
             if result.returncode:
                 failures += report(f"coverage.{name}.test", [f"go test exit {result.returncode}: {(result.stdout + result.stderr)[-2000:]}"])
                 continue

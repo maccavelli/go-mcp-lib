@@ -1504,3 +1504,57 @@ caught.
   * the A13 floor puts the child bounds past a deadline shorter than 40 s;
   * the A13 child is killed before its envelope is read to EOF, which could
     truncate a large qualification detail.
+
+### 2026-12-01 — GitHub run 3, FA37 results, preflight 3, and pass 4 (deviation)
+
+**GitHub run 3 (7eb634a, run 46656181843).** Seven of ten jobs passed:
+conformance, all three race jobs, both darwin native cells and windows
+go1.27.4. The darwin `TestR5RuntimeEdges` failure did not recur. All three
+failures were in the coverage leaf.
+
+* **linux/amd64, both versions: `TestEraClientLegacyHTTP`.** It became
+  FA38; see below.
+* **linux/amd64, both versions: `cmd/mcpgen/internal/acquire` at 78.52%.**
+  macOS `os.TempDir()` is a symlink, so only darwin ran `Candidate`'s
+  aliased-ancestor branch. The new `alias_test.go` builds the alias on every
+  platform. Coverage is 86.6% on linux and on darwin, with no production
+  change. The plant (alias check removed) is caught.
+* **windows/amd64 go1.27.0: the generator coverage run.** It ran with Go's
+  default 10-minute per-binary timeout, and A13's deadline-derived budget
+  expired. The coverage leaf now takes the declared `TEST_TIMEOUTS` bound,
+  like the test leaf. The CI timings leave about 3x headroom. The plant is
+  caught.
+
+**FA37 stream.** Every FA37 row is tested, red against unchanged code then
+green, and 13 of 13 plants are caught.
+
+* **Backoff:** 100 ms, or the server's SSE `retry` (capped at 30 s). It
+  doubles after each consecutive failure up to 5 s, or up to `retry` if that
+  is larger. There are 5 attempts, and a success resets the count.
+* **Ownership:** go-sdk v1.8.0 reopens on its own. The library used to
+  override it on a cut, where `stream.go` recorded a session failure and
+  `http_client.go` refused the reconnect. The library now owns the reopen.
+* **A13 review findings fixed:** the child bounds scale to the remaining
+  deadline, and the test fails under 4 s. The envelope is read to EOF before
+  the kill; a 2 MiB envelope test was red, then green.
+* **Gates:** `make pre-add-check` and `make coverage-check` exit 0. The
+  lowest package is `cmd/mcpgen` at 80.4%.
+* **`make vuln-evidence`:** exit 0. No known vulnerability is called.
+
+**Preflight 3 (candidate 97cce59) refused a receipt.**
+
+| Cell | Result |
+| :--- | :--- |
+| darwin | 33 of 33 pass |
+| windows | 16 of 16 pass |
+| linux standalone | 11 pass, 5 fail: the host's data volume is full ("no space left on device") |
+| WSL | 12 pass, 1 fail: `cmd/link` crashed in A13's darwin/arm64 cross-link (`TestRepairA13Recovery/after-replace-complete`) |
+
+**Owner decisions.**
+
+* **FA38:** "Session survives", recorded as FA38–FA38c in the MADR.
+* **Pass 4:** approved, with "you find space". The coordinator surveys the
+  full host read-only and reports what is safe to delete; nothing is deleted
+  without the owner's approval. Then FA38 and the review fixes land, and
+  preflight 4 runs. If the `cmd/link` crash recurs, its panic is captured
+  and reported, not retried.

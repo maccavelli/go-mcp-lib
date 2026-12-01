@@ -21,6 +21,17 @@ The repository holds three modules, each tagged on its own:
   then exits. Only an operation that itself failed is reclassified by the
   retained transport cause; `Wait` and `Err` still report the session's
   failure.
+- A client on a legacy HTTP session survives the end of its GET
+  server-to-client stream, whether the server ends it or the connection is
+  cut. The client reopens the stream without `Last-Event-ID`. It waits
+  100 ms, or the server's SSE `retry`, doubling after each failed attempt up
+  to 5 s. Notifications sent while the stream is down are lost. After five
+  consecutive failed attempts the session fails with a transport error that
+  names the GET stream; a successful reopen resets the count. A reopen
+  answered 404 ends the session as expired. A reopen answered 405 stops
+  reopening and the session continues without notifications. Closing the
+  session never reopens the stream or waits out the backoff. Modern
+  connections are unchanged. Previously, a cut stream failed the session.
 
 ## [0.1.0] - 2026-11-30
 
