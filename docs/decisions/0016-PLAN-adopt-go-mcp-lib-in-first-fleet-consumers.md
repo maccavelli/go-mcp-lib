@@ -1668,3 +1668,50 @@ ran through `httputil.(*maxLatencyWriter).delayedFlush` and
 * **WSL:** this is the second toolchain crash on this host; preflight 3 had
   a `cmd/link` crash. The host's event log shows no VM crash and no
   hardware error during the run.
+
+### 2026-12-02 — Pass 5 results: receipt written and verified
+
+* **Gate.** The fixture fix was committed as 3f66ba2. `make pre-add-check`
+  passed on that commit (20 checks, 0 failures) before the push.
+* **Windows stress.** `TestCommandStructuredContentExact` ran 200 times
+  under `-race` on the windows host, alone, and passed every time. The
+  preflight 4 failure did not reproduce, and its cause is still unknown.
+* **GitHub run 6 (3f66ba2, run 46886045672) passed: 10 of 10 test jobs.**
+  On the first attempt, the three darwin jobs were cancelled after 15
+  minutes without being assigned a runner. Rerunning them with
+  `gh run rerun --failed` passed all three. Linux go1.27.0, the cell that
+  failed in run 5, passed.
+* **Preflight 5 (3f66ba2) passed** in all four cells, with 78 results
+  (darwin, linux standalone, windows, WSL). Receipt:
+  `.git/go-mcp-cicd/receipts/3f66ba2….json`, completed 2026-12-02T13:47:18Z.
+* **Vulnerability evidence.** `make vuln-evidence` waited 27 minutes in the
+  session host's heavy-run queue, behind other repositories' jobs. The
+  owner then said to bypass the queue, and
+  `scripts/preflight.py vuln-evidence` ran directly. Result: pass,
+  govulncheck v1.9.0. No known vulnerability is called: 0 of 3 in the
+  runtime module, 0 of 0 in the generator module, 0 of 3 in the fleet
+  module.
+* **`verify-receipt` demonstrations.** Each ran on its own scratch copy of
+  the state directory, so none consumed the real evidence. Each case
+  checks its exit status and its message:
+
+  | Case | Result |
+  | :--- | :--- |
+  | accept (3f66ba2) | exit 0, "all outgoing tips qualified" |
+  | tampered (receipt content altered) | exit 1, "integrity seal does not match the content" |
+  | expired (`--now` = completion + 3600 s) | exit 1, "receipt: expired, age 3600 s is at least 3600 s" |
+  | mismatched (3f66ba2's receipt presented for 6927f9b) | exit 1, "mismatched candidate" |
+
+**Follow-ups, outside this phase's record:**
+
+* The windows `TestCommandStructuredContentExact` failure in preflight 4.
+  The test does not keep the child's stderr when the call fails.
+* WSL toolchain crashes on the Windows laptop's WSL distro: `cmd/link` in
+  preflight 3, and a Go 1.27.0 internal compiler error in preflight 4.
+* On the same laptop, a Windows service outside this repository has
+  crash-looped every 30 s, more than 7,000 restarts so far.
+* The fleet tool's silent finish failure and misleading reap message,
+  carried from pass 3.
+* The modern child whose discover reply misses the connect time limit,
+  carried from pass 4.
+* h2c qualification: option A (tests and a guide), not adopted.
