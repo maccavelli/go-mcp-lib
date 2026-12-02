@@ -1205,6 +1205,10 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestAbortAfterFlushNeverPanicsOffHandler"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
         "test": "TestClientLegacyGetStreamReopenUsesClient"
       },
       {

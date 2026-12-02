@@ -1624,3 +1624,47 @@ green, and 13 of 13 plants are caught.
   binds the pushed commit; the owner approved this ("Yes, run it
   directly"). If a receipt is written, the four `verify-receipt`
   demonstrations and `make vuln-evidence` follow.
+
+### 2026-12-02 — GitHub run 5, preflight 4, and pass 5 (deviation)
+
+**GitHub run 5 (6927f9b, run 46812258229).** Nine of ten jobs passed. The
+failure was in native linux/amd64 go1.27.0. Inside A11's nested runtime
+pre-add, the `contracttest` binary died on an unrecovered
+`panic(http.ErrAbortHandler)` at `legacy_post_stream_test.go:40`. The stack
+ran through `httputil.(*maxLatencyWriter).delayedFlush` and
+`time.goFunc`.
+
+* **Cause:** a race in the pass-4 test fixture `abortAfterFlush`. It is
+  not a product defect. With `FlushInterval = -1`,
+  `httputil.ReverseProxy` also calls `Flush` once from a timer goroutine.
+  When the body write lands first, the fixture panics off the handler
+  goroutine, where no server recovers the panic.
+* **Owner decision:** "Land fix; preflight 5 if needed". The fix is
+  test-only: the fixture now aborts only on the handler goroutine, at the
+  next write or right after the proxy returns.
+* **Evidence:**
+  * The new `TestAbortAfterFlushNeverPanicsOffHandler` failed on the old
+    fixture with `net/http: abort Handler`, then passed.
+  * With FA38's stream handling disabled in a scratch clone, the `cut` and
+    `cut-initialize` subtests still fail with "connection terminated", so
+    the fixed fixture still produces a real cut.
+
+**Preflight 4 (6927f9b) refused a receipt.** Run evidence:
+`.git/go-mcp-cicd/runs/2026-12-02T044630Z-8395`.
+
+| Cell | Result |
+| :--- | :--- |
+| darwin | pass |
+| linux standalone | pass |
+| windows | `race.runtime` failed: `TestCommandStructuredContentExact`, where `CallTool` over `transport.Command` returned "connection terminated" after 0.35 s |
+| WSL go1.27.0 | `TestRepairA13Recovery`: the Go 1.27.0 compiler crashed with an internal compiler error (nil dereference) at `iter/iter.go:223` while building for darwin/arm64 |
+| WSL go1.27.4 | `TestRepairA13Recovery/cleanup-restore`: the darwin/arm64 qualification was killed at its time limit after 614 s |
+
+* **The `abortAfterFlush` race did not occur** in preflight 4.
+* **The windows failure** was a first occurrence. It did not appear in
+  preflights 1–3 or in the windows race jobs of GitHub runs 2–5. The test
+  does not keep the child's stderr when the call fails, so the cause is not
+  yet visible.
+* **WSL:** this is the second toolchain crash on this host; preflight 3 had
+  a `cmd/link` crash. The host's event log shows no VM crash and no
+  hardware error during the run.

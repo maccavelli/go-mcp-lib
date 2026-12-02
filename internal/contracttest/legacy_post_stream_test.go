@@ -24,19 +24,45 @@ import (
 // abortAfterFlush passes one flushed body write through, then aborts the
 // connection: the response event has arrived, the stream's end has not. It is
 // the GitHub run-3 reproduction of TestEraClientLegacyHTTP's failure (FA38).
+//
+// The abort happens only on the handler goroutine: at the next Write, or in
+// abort once the proxy returns. httputil.ReverseProxy with FlushInterval -1
+// also calls Flush from a timer goroutine, where a panic is never recovered
+// and ends the test binary (GitHub run 5).
 type abortAfterFlush struct {
 	http.ResponseWriter
-	wrote bool
+
+	mu      sync.Mutex
+	wrote   bool
+	flushed bool
 }
 
 func (w *abortAfterFlush) Write(body []byte) (int, error) {
+	w.mu.Lock()
+	cut := w.flushed
 	w.wrote = w.wrote || len(body) != 0
+	w.mu.Unlock()
+	if cut {
+		panic(http.ErrAbortHandler)
+	}
 	return w.ResponseWriter.Write(body)
 }
 
 func (w *abortAfterFlush) Flush() {
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
-	if w.wrote {
+	w.mu.Lock()
+	w.flushed = w.flushed || w.wrote
+	w.mu.Unlock()
+}
+
+// abort cuts the connection if a body write was flushed. The handler calls it
+// after the proxy returns, so a stream the upstream ended cleanly still ends
+// in a cut.
+func (w *abortAfterFlush) abort() {
+	w.mu.Lock()
+	cut := w.flushed
+	w.mu.Unlock()
+	if cut {
 		panic(http.ErrAbortHandler)
 	}
 }
@@ -234,7 +260,9 @@ func TestClientLegacyPostStreamEndsAfterResponse(t *testing.T) {
 				body, _ := io.ReadAll(request.Body)
 				request.Body = io.NopCloser(bytes.NewReader(body))
 				if cut != "" && request.Method == http.MethodPost && bytes.Contains(body, []byte(cut)) {
-					proxy.ServeHTTP(&abortAfterFlush{ResponseWriter: writer}, request)
+					cutter := &abortAfterFlush{ResponseWriter: writer}
+					proxy.ServeHTTP(cutter, request)
+					cutter.abort()
 					return
 				}
 				proxy.ServeHTTP(writer, request)
