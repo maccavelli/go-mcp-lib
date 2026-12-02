@@ -111,8 +111,7 @@ func (s *Server) liveReceiving() sdk.Middleware {
 			snapshot.observe = nil
 			guarded := func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
 				ctx, request, err := s.checkIngress(ctx, method, request)
-				var violation *inputViolation
-				if errors.As(err, &violation) {
+				if violation, ok := errors.AsType[*inputViolation](err); ok {
 					// FA26: an inputSchema failure is a tool execution error,
 					// visible to the model; the handler never runs.
 					return toolErrorResult(violation.message), nil
@@ -169,8 +168,7 @@ func (s *Server) liveReceiving() sdk.Middleware {
 			}
 			if err != nil {
 				// FA35: every failure reaches the wire with a meaningful code.
-				var classified *TypedError
-				if errors.As(err, &classified) {
+				if classified, ok := errors.AsType[*TypedError](err); ok {
 					return nil, wireError(typed(classified.Kind, classified.Msg, err))
 				}
 				if ctx.Err() != nil {

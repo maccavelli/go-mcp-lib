@@ -28,8 +28,8 @@ func TestOpaqueHandles(t *testing.T) {
 	if typ.NumMethod() != 0 {
 		t.Error("FAIL transport handle exposes extraction methods")
 	}
-	for index := 0; index < typ.NumField(); index++ {
-		if typ.Field(index).IsExported() {
+	for field := range typ.Fields() {
+		if field.IsExported() {
 			t.Error("FAIL transport exposes SDK fields")
 		}
 	}

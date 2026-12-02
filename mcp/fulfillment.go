@@ -103,7 +103,7 @@ func inputIsRoots(request p.InputRequest) bool {
 func rounds[R any](ctx context.Context, s *ClientSession, initialState string, call func(bool, sdk.InputResponseMap, string) (*R, error), inspect func(*R) (bool, sdk.InputRequestMap, string)) (*R, error) {
 	var responses sdk.InputResponseMap
 	state, empty := initialState, 0
-	for attempt := 0; attempt < 10; attempt++ {
+	for attempt := range 10 {
 		if ctx.Err() != nil {
 			return nil, operationError(ctx, ErrCancelled, "request cancelled", ctx.Err())
 		}
@@ -138,17 +138,29 @@ func rounds[R any](ctx context.Context, s *ClientSession, initialState string, c
 
 // requestFailure classifies a failed client request by what the transport
 // reported, so callers can tell transport failures from peer errors: a
-// request over the frame limit (not sent, FA21) is ErrResourceLimit; an
-// interruption such as an HTTP 5xx answer or a broken connection is
-// ErrTransport; anything else keeps the operation's own kind.
+// request over the frame limit (not sent, FA21) is ErrResourceLimit; a
+// request whose own HTTP context ended first, such as by the application
+// client's Timeout, is ErrCancelled with that context's error (FA38d); an
+// interruption such as an HTTP 5xx answer, a broken connection or a response
+// stream cut before its response (FA38a) is ErrTransport; anything else keeps
+// the operation's own kind. Every client request is classified here (FA38e).
 func requestFailure(ctx context.Context, kind error, message string, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return operationError(ctx, kind, message, err)
 	case errors.Is(err, transporthandle.ErrLimit):
 		return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
+	case transporthandle.Cancellation(err) != nil:
+		// FA38d: the request's own context ended during its response stream.
+		return typed(ErrCancelled, "request cancelled", errors.Join(transporthandle.Cancellation(err), err))
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		// FA38d: the request's own context ended before its response arrived.
+		return typed(ErrCancelled, "request cancelled", err)
 	case errors.Is(err, transporthandle.ErrInterrupted):
 		return typed(ErrTransport, "request interrupted; execution outcome may be unknown", err)
+	case transporthandle.Interruption(err) != nil:
+		// FA38a: the request's response stream ended before its response.
+		return typed(ErrTransport, "request interrupted; execution outcome may be unknown", transporthandle.Interruption(err))
 	case missingCapabilityReply(err):
 		// FA35: the server refused a request that needs a capability this
 		// client did not declare; client and server disagree on protocol terms.

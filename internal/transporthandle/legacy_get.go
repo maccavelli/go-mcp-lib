@@ -26,6 +26,10 @@ const (
 	legacyGetMaxRetry  = 30 * time.Second
 )
 
+// legacyGetHeaderTimeout bounds each reopen attempt's wait for response
+// headers (FA37i). A variable only so that tests can shorten it.
+var legacyGetHeaderTimeout = 10 * time.Second
+
 // sseRetry parses an SSE retry field value: ASCII digits, in milliseconds.
 func sseRetry(value []byte) (time.Duration, bool) {
 	if len(value) != 0 && value[0] == ' ' {
@@ -58,11 +62,17 @@ type legacyGetStream struct {
 	// template is the session's GET, without Last-Event-ID; each reopen sends
 	// a clone of it.
 	template *http.Request
-	ctx      context.Context
-	// retry is the server's latest SSE retry; only the reading goroutine
-	// touches it.
-	retry time.Duration
-	done  chan struct{}
+	// ctx is the connection's lifetime without the deadline an
+	// http.Client.Timeout put on the first GET (FA37f); cancel ends it.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// Only the reading goroutine touches retry, the server's latest SSE retry,
+	// failures, the consecutive failed attempts (FA37j), and last, the latest
+	// attempt's failure.
+	retry    time.Duration
+	failures int
+	last     error
+	done     chan struct{}
 
 	mu       sync.Mutex
 	current  *frameReader
@@ -71,9 +81,39 @@ type legacyGetStream struct {
 }
 
 func (t *checkedRoundTripper) openLegacyGet(template *http.Request, body io.ReadCloser) *legacyGetStream {
-	stream := &legacyGetStream{transport: t, template: template, ctx: template.Context(), done: make(chan struct{})}
+	request := template.Context()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(request))
+	// A fresh request, not a clone: the cancel channel a Client.Timeout put
+	// on the first GET belongs to that GET only.
+	fresh := &http.Request{Method: http.MethodGet, URL: template.URL, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: template.Header.Clone(), Host: template.Host}
+	stream := &legacyGetStream{transport: t, template: fresh.WithContext(ctx), ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	// The application's client re-adds its jar's cookies on every reopen.
+	if t.get != nil && t.get.Jar != nil {
+		stream.template.Header.Del("Cookie")
+	}
+	stop := context.AfterFunc(request, func() {
+		// The connection ending cancels the first GET; a Client.Timeout ends
+		// only that response, and the stream is reopened (FA37f).
+		if !errors.Is(request.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	})
+	go stream.watch(stop)
 	stream.current = stream.frames(body)
 	return stream
+}
+
+// watch ends the stream's context once the stream is closed or the session
+// has ended, which a connection context past a Client.Timeout no longer shows.
+func (s *legacyGetStream) watch(stop func() bool) {
+	select {
+	case <-s.ctx.Done():
+	case <-s.done:
+	case <-s.transport.failure.Done():
+	}
+	stop()
+	s.cancel()
 }
 
 // frames checks one GET response's events like any legacy stream.
@@ -113,6 +153,13 @@ func (s *legacyGetStream) Read(body []byte) (int, error) {
 		if current.retried {
 			s.retry = current.retry
 		}
+		if current.delivered {
+			// FA37j: only a stream that delivered an event resets the count.
+			s.failures = 0
+		} else {
+			s.failures++
+			s.last = errors.New("stream ended before any event")
+		}
 		_ = current.Close()
 		s.mu.Lock()
 		if s.current == current {
@@ -129,30 +176,27 @@ func (s *legacyGetStream) Read(body []byte) (int, error) {
 
 // reopen opens the stream again with bounded backoff (FA37). It returns an
 // error only when the stream must not be reopened: the connection is ending
-// (its context's error), the session expired (404, FA37b) or the attempts are
-// exhausted (FA37a); the last two fail the session first.
+// (its context's error), the session expired (404, FA37b), the server refused
+// authorization (401 or 403, FA37g) or the attempts are exhausted (FA37a); the
+// last three fail the session first. The count of consecutive failed attempts
+// carries over from the stream that ended (FA37j).
 func (s *legacyGetStream) reopen() (*frameReader, error) {
-	var last error
-	for failures := range legacyGetAttempts {
-		if err := s.wait(s.delay(failures)); err != nil {
+	for ; s.failures < legacyGetAttempts; s.failures++ {
+		if err := s.wait(s.delay(s.failures)); err != nil {
 			return nil, err
 		}
-		response, err := s.transport.next.RoundTrip(s.template.Clone(s.ctx))
+		response, release, err := s.attempt()
 		if err != nil {
-			if response != nil && response.Body != nil {
-				_ = response.Body.Close()
-			}
-			last = err
+			s.last = err
 			continue
 		}
-		if response.Body != nil && response.StatusCode >= 200 && response.StatusCode < 300 &&
-			mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
-			return s.frames(response.Body), nil
+		success := response.StatusCode >= 200 && response.StatusCode < 300
+		if success && mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
+			return s.frames(&releasingBody{ReadCloser: response.Body, release: release}), nil
 		}
-		if response.Body != nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(s.transport.limits.frame)))
-			_ = response.Body.Close()
-		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(s.transport.limits.frame)))
+		_ = response.Body.Close()
+		release()
 		switch response.StatusCode {
 		case http.StatusNotFound:
 			// FA37b: the server no longer knows the session. As for a legacy
@@ -160,15 +204,64 @@ func (s *legacyGetStream) reopen() (*frameReader, error) {
 			// Close from sending DELETE for it.
 			return nil, s.transport.failure.Fail(&Error{Kind: sdk.ErrSessionMissing,
 				Message: "legacy session expired: the GET stream reopen was answered HTTP 404"})
+		case http.StatusUnauthorized, http.StatusForbidden:
+			// FA37g: an authorization refusal fails the session at once.
+			return nil, s.transport.failure.Fail(unauthorizedGet("the legacy GET stream reopen", response.StatusCode))
 		case http.StatusMethodNotAllowed:
 			// FA37c: the server offers no GET stream; the session goes on
 			// without one, as when the first GET is answered 405.
 			return nil, s.idle()
 		}
-		last = fmt.Errorf("HTTP %d", response.StatusCode)
+		if success {
+			// FA37h: a 2xx without an SSE body is no stream, as go-sdk treats
+			// that answer to the first GET; the session goes on without one.
+			return nil, s.idle()
+		}
+		s.last = fmt.Errorf("HTTP %d", response.StatusCode)
 	}
-	return nil, s.transport.failure.Fail(&Error{Kind: ErrInterrupted, Cause: last,
+	return nil, s.transport.failure.Fail(&Error{Kind: ErrInterrupted, Cause: s.last,
 		Message: fmt.Sprintf("legacy GET stream not reopened after %d attempts", legacyGetAttempts)})
+}
+
+// attempt sends one reopen through the application's client (FA37f), so its
+// redirect policy, cookie jar and Timeout apply. No response headers within
+// legacyGetHeaderTimeout fail the attempt (FA37i). The caller calls release
+// once it is done with the response.
+func (s *legacyGetStream) attempt() (response *http.Response, release context.CancelFunc, err error) {
+	ctx, cancel := context.WithCancel(s.ctx)
+	timer := time.AfterFunc(legacyGetHeaderTimeout, cancel)
+	response, err = s.transport.get.Do(s.template.Clone(ctx))
+	if !timer.Stop() && s.ctx.Err() == nil {
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		cancel()
+		return nil, nil, fmt.Errorf("no response headers within %s", legacyGetHeaderTimeout)
+	}
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return response, cancel, nil
+}
+
+// releasingBody ends a reopened stream's attempt context when the stream is
+// closed.
+type releasingBody struct {
+	io.ReadCloser
+	release context.CancelFunc
+}
+
+func (b *releasingBody) Close() error {
+	defer b.release()
+	return b.ReadCloser.Close()
+}
+
+// unauthorizedGet is the session failure for a GET stream answered 401 or 403
+// (FA37g), following the protocol probe's precedent: a transport interruption
+// that names the status.
+func unauthorizedGet(what string, status int) error {
+	return &Error{Kind: ErrInterrupted, Message: fmt.Sprintf("%s was answered HTTP %d", what, status)}
 }
 
 // delay is the backoff before an attempt that follows the given number of

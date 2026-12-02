@@ -1166,6 +1166,70 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
         "test": "TestClientLegacyGetStreamNoReopenAfterClose"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyPostStreamEndsAfterResponse"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyPostStreamCutBeforeResponse"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyPostJSONBodyCut"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientModernPostCutFailsOnlyThatCall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientOperationsClassifyInterruption"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientCallDeadlineKeepsSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientTimeoutSendsCancelOnce"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopenUsesClient"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopenUnauthorized"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamFirstGetUnauthorized"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopenNonSSE"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientLegacyGetStreamReopenNoProgress"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestLegacyGetBackoff"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClientLegacyGetStreamReopenHeaderTimeout"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestInterruptionOnlyForSynthesisedReply"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerStdioSlowStartup"
       }
     ],
     "generator": [
@@ -1664,6 +1728,26 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen",
         "test": "TestRepairA11LintRunnersSerialize"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
+        "test": "TestCandidateAcceptsAliasedTemporaryDirectory"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
+        "test": "TestCandidateRejectsAliasedAncestor"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
+        "test": "TestCandidateRejectsBadArgumentsBeforeFetching"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
+        "test": "TestFetchFailuresWriteNothing"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
+        "test": "TestRunRefusesUnusableInputsDirectory"
       }
     ],
     "fleet": [

@@ -51,12 +51,13 @@ func schemaErrorLocations(location string, detail *jsonschema.ValidationError) [
 			}
 			return
 		}
-		pointer := base.Fragment
+		var pointer strings.Builder
+		pointer.WriteString(base.Fragment)
 		for _, token := range node.InstanceLocation {
-			pointer += "/" + escapePointer(token)
+			pointer.WriteString("/" + escapePointer(token))
 		}
 		resolved := *base
-		resolved.Fragment, resolved.RawFragment = pointer, ""
+		resolved.Fragment, resolved.RawFragment = pointer.String(), ""
 		locations = append(locations, resolved.String())
 	}
 	visit(detail)

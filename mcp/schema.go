@@ -65,8 +65,8 @@ func checkInference(typ reflect.Type, seen map[reflect.Type]bool) error {
 	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 		return checkInference(typ.Elem(), seen)
 	case reflect.Struct:
-		for index := 0; index < typ.NumField(); index++ {
-			field := typ.Field(index)
+		for field := range typ.Fields() {
+			field := field
 			if !field.IsExported() || field.Tag.Get("json") == "-" {
 				continue
 			}

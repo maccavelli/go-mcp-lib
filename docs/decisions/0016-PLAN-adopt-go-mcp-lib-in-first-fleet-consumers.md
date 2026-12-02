@@ -1558,3 +1558,29 @@ green, and 13 of 13 plants are caught.
   without the owner's approval. Then FA38 and the review fixes land, and
   preflight 4 runs. If the `cmd/link` crash recurs, its panic is captured
   and reported, not retried.
+
+### 2026-12-01 — Pass 4 scope: disk freed, FA37 committed, FA37f–j adopted
+
+* **Disk.** The survey found the standalone Linux host's 100 GB data volume
+  full. The Go build cache held 79 GB, 76.7 GB of it under 6 days old, so the
+  fleet's age-based trim could not have helped. The module cache held 5 GB
+  and the shared temp directory 4 GB. With the owner's approval ("Clear Go
+  build cache"), `go clean -cache` ran through that host's heavy-run queue
+  (48 s, exit 0). The volume is now 22% used. Nothing else was deleted.
+* **FA37 committed** as 0eacc8d, together with the coverage-leaf and
+  acquire fixes. The code review's verdict was commit: no race, leak,
+  unclosed body or hidden failure. GitHub run 4 covers this commit.
+* **Review findings.**
+  * Adopted by the owner as MADR rows FA37f–j:
+    * a reopen goes through the caller's `http.Client`;
+    * 401/403 fails the session at once;
+    * a non-SSE 2xx ends the stream and the session survives;
+    * each attempt has a header timeout;
+    * only a reopen that delivers an event resets the count.
+  * Test gaps fixed in pass 4:
+    * no table test pinned the backoff numbers;
+    * `TestClientLegacyHTTPGetStream` neither drained its signal channels
+      between rounds nor logged its reopen count;
+    * `alias_test.go` shared a plain bool across goroutines.
+* **Pass 4 work:** FA38–FA38c, FA37f–j and the test gaps, red first, then
+  preflight 4, then the `verify-receipt` demonstrations.

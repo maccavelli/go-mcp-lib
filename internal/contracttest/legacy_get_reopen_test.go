@@ -3,16 +3,22 @@ package contracttest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/mcp"
+	"github.com/maccavelli/go-mcp-lib/transport"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -29,11 +35,17 @@ type getAction struct {
 	hold bool
 	// cut then aborts the connection instead of ending the stream cleanly.
 	cut bool
+	// header is added to the answer, whatever it is.
+	header http.Header
+	// contentType replaces text/event-stream on a scripted 200 answer.
+	contentType string
 }
 
 type getArrival struct {
 	at          time.Time
 	lastEventID string
+	cookie      string
+	url         string
 }
 
 // getFront stands in front of the legacy HTTP peer and scripts its GET
@@ -73,7 +85,8 @@ func (f *getFront) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 func (f *getFront) serveGet(writer http.ResponseWriter, request *http.Request) {
 	f.mu.Lock()
 	n := len(f.arrivals)
-	f.arrivals = append(f.arrivals, getArrival{at: time.Now(), lastEventID: request.Header.Get("Last-Event-ID")})
+	f.arrivals = append(f.arrivals, getArrival{at: time.Now(), lastEventID: request.Header.Get("Last-Event-ID"),
+		cookie: request.Header.Get("Cookie"), url: request.URL.String()})
 	f.mu.Unlock()
 	defer func() {
 		f.mu.Lock()
@@ -95,14 +108,22 @@ func (f *getFront) serveGet(writer http.ResponseWriter, request *http.Request) {
 		f.proxy.ServeHTTP(writer, request.WithContext(ctx))
 		return
 	}
+	maps.Copy(writer.Header(), action.header)
 	switch {
 	case action.drop:
 		panic(http.ErrAbortHandler)
+	case action.status == http.StatusNoContent:
+		writer.WriteHeader(http.StatusNoContent)
+		return
 	case action.status != 0:
 		http.Error(writer, http.StatusText(action.status), action.status)
 		return
 	}
-	writer.Header().Set("Content-Type", "text/event-stream")
+	contentType := "text/event-stream"
+	if action.contentType != "" {
+		contentType = action.contentType
+	}
+	writer.Header().Set("Content-Type", contentType)
 	writer.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(writer, action.events)
 	_ = http.NewResponseController(writer).Flush()
@@ -222,14 +243,25 @@ func (c changes) collect(limit time.Duration) []string {
 	return missing
 }
 
+// drain discards signals left from earlier rounds, so a round counts only the
+// notifications its own change caused.
+func (c changes) drain() {
+	for _, channel := range []chan struct{}{c.tools, c.resources, c.prompts} {
+		for len(channel) > 0 {
+			<-channel
+		}
+	}
+}
+
 // mutateAndAwait changes the peer's lists and awaits all three list_changed
 // notifications. Notifications sent while the GET stream is down are lost
 // (FA37), so a round during which the stream was reopened is repeated on the
 // reopened stream, at most three rounds; a round without a reopen must
-// deliver.
+// deliver. Each round starts with drained signal channels.
 func mutateAndAwait(t *testing.T, ctx context.Context, session *mcp.ClientSession, seen changes, log *httpLog) {
 	t.Helper()
 	for round := 1; ; round++ {
+		seen.drain()
 		opened := openGets(log)
 		if _, err := session.CallTool(ctx, "mutate", nil); err != nil {
 			t.Fatalf("FAIL legacy mutate: %v", err)
@@ -276,7 +308,13 @@ func streamGoroutines() int {
 
 func connectLegacy(t *testing.T, ctx context.Context, endpoint string, options *mcp.ClientOptions, log *httpLog) *mcp.ClientSession {
 	t.Helper()
-	session, err := newClient(t, options).Connect(ctx, httpHandle(t, endpoint, recordingClient(log)))
+	return connectLegacyWith(t, ctx, endpoint, options, recordingClient(log))
+}
+
+// connectLegacyWith connects through the application's own http.Client.
+func connectLegacyWith(t *testing.T, ctx context.Context, endpoint string, options *mcp.ClientOptions, client *http.Client) *mcp.ClientSession {
+	t.Helper()
+	session, err := newClient(t, options).Connect(ctx, httpHandle(t, endpoint, client))
 	if err != nil {
 		t.Fatalf("FAIL legacy HTTP connect: %v", err)
 	}
@@ -516,6 +554,247 @@ func TestClientLegacyGetStreamNoReopenAfterClose(t *testing.T) {
 			if gets := len(front.gets()); gets != 1 {
 				t.Errorf("FAIL GET stream reopened while closing: %d GETs", gets)
 			}
+		})
+	}
+}
+
+// FA37f: every reopen goes through the application's http.Client: its cookie
+// jar, its redirect policy and its Timeout apply, and go-sdk's own reconnect
+// never runs, even after Client.Timeout ends a stream.
+func TestClientLegacyGetStreamReopenUsesClient(t *testing.T) {
+	t.Run("cookie-jar", func(t *testing.T) {
+		front, endpoint := startGetFront(t, func(n int) *getAction {
+			cookie := http.Header{"Set-Cookie": []string{fmt.Sprintf("generation=%d; Path=/", n+1)}}
+			if n == 0 {
+				return &getAction{events: "retry: 20\n\n", header: cookie}
+			}
+			return &getAction{events: "retry: 20\n\n", hold: true, header: cookie}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The first GET carries the seeded cookie; its response replaces it,
+		// and only the jar's current cookie may reach the reopen.
+		origin, err := url.Parse(endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jar.SetCookies(origin, []*http.Cookie{{Name: "generation", Value: "0", Path: "/"}})
+		log := &httpLog{}
+		client := recordingClient(log)
+		client.Jar = jar
+		session := connectLegacyWith(t, ctx, endpoint, nil, client)
+		if !waitFor(10*time.Second, func() bool { return len(front.gets()) >= 2 }) {
+			t.Fatalf("FAIL legacy GET stream not reopened: %d GETs, err %v", len(front.gets()), session.Err())
+		}
+		if cookie := front.gets()[0].cookie; cookie != "generation=0" {
+			t.Errorf("FAIL first GET did not carry the seeded cookie: Cookie %q", cookie)
+		}
+		if cookie := front.gets()[1].cookie; cookie != "generation=1" {
+			t.Errorf("FAIL reopen did not carry exactly the jar's cookie from the first GET: Cookie %q", cookie)
+		}
+		callEcho(t, ctx, session, "after-jar-reopen")
+	})
+	t.Run("redirect", func(t *testing.T) {
+		front, endpoint := startGetFront(t, func(n int) *getAction {
+			switch n {
+			case 0:
+				return &getAction{events: "retry: 20\n\n"}
+			case 1:
+				return &getAction{status: http.StatusTemporaryRedirect, header: http.Header{"Location": []string{"/mcp?redirected=1"}}}
+			}
+			return &getAction{events: "retry: 20\n\n", hold: true}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var redirects atomic.Int32
+		log := &httpLog{}
+		client := recordingClient(log)
+		client.CheckRedirect = func(_ *http.Request, via []*http.Request) error {
+			redirects.Add(1)
+			if len(via) >= 10 {
+				return errors.New("too many redirects")
+			}
+			return nil
+		}
+		session := connectLegacyWith(t, ctx, endpoint, nil, client)
+		if !waitFor(10*time.Second, func() bool { return len(front.gets()) >= 3 }) {
+			t.Fatalf("FAIL legacy GET stream not reopened: %d GETs, err %v", len(front.gets()), session.Err())
+		}
+		if target := front.gets()[2].url; !strings.Contains(target, "redirected=1") {
+			t.Errorf("FAIL reopen did not follow the 307: third GET %q", target)
+		}
+		if n := redirects.Load(); n != 1 {
+			t.Errorf("FAIL the application's redirect policy saw %d redirects, want 1", n)
+		}
+		callEcho(t, ctx, session, "after-redirect-reopen")
+		if err := session.Err(); err != nil {
+			t.Errorf("FAIL a redirected reopen failed the session: %v", err)
+		}
+	})
+	t.Run("client-timeout", func(t *testing.T) {
+		// Every stream sends an event and stays open: only the client's 300 ms
+		// Timeout ends it. go-sdk's own reconnect would count these ends as
+		// retries without progress and fail the session after five.
+		front, endpoint := startGetFront(t, func(int) *getAction {
+			return &getAction{events: "retry: 20\n\n", hold: true}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		baseline := streamGoroutines()
+		log := &httpLog{}
+		client := recordingClient(log)
+		client.Timeout = 300 * time.Millisecond
+		session := connectLegacyWith(t, ctx, endpoint, nil, client)
+		const want = 9
+		reached := waitFor(15*time.Second, func() bool { return len(front.gets()) >= want || session.Err() != nil })
+		gets, ends := len(front.gets()), len(front.ended())
+		t.Logf("GETs %d, ended streams %d, sent through the client %d", gets, ends, sentGets(log))
+		if !reached || gets < want {
+			t.Fatalf("FAIL %d GETs, want %d reopens past Client.Timeout: err %v", gets, want, session.Err())
+		}
+		if err := session.Err(); err != nil {
+			t.Errorf("FAIL Client.Timeout on the GET stream failed the session: %v", err)
+		}
+		if ends < want-1 {
+			t.Errorf("FAIL Client.Timeout did not end the reopened streams: %d of %d ended", ends, gets)
+		}
+		// The client logs a GET once its response headers return; the server
+		// counted it on arrival.
+		if !waitFor(2*time.Second, func() bool { return sentGets(log) >= gets }) {
+			t.Errorf("FAIL %d GETs reached the server but only %d went through the application's client", gets, sentGets(log))
+		}
+		noReplay(t, front)
+		// The connection's context no longer reaches a stream past its first
+		// Client.Timeout; closing must still end it (FA37d).
+		if err := session.Close(); err != nil {
+			t.Errorf("FAIL close: %v", err)
+		}
+		if !waitFor(2*time.Second, func() bool { return streamGoroutines() <= baseline }) {
+			t.Errorf("FAIL %d GET stream goroutines left after close, baseline %d", streamGoroutines(), baseline)
+		}
+	})
+}
+
+// sessionFailure waits, bounded, for the session to fail and checks the
+// typed GET stream error whose cause names want.
+func sessionFailure(t *testing.T, ctx context.Context, session *mcp.ClientSession, want string) {
+	t.Helper()
+	waitCtx, waitCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer waitCancel()
+	err := session.Wait(waitCtx)
+	var typed *mcp.TypedError
+	if err == nil || !errors.As(err, &typed) || !errors.Is(err, mcp.ErrTransport) || !errors.Is(err, transport.ErrInterrupted) || errors.Is(err, mcp.ErrCancelled) {
+		t.Fatalf("FAIL the session must fail with a typed transport interruption: %v", err)
+	}
+	if typed.Cause == nil || !strings.Contains(typed.Cause.Error(), want) || !strings.Contains(typed.Cause.Error(), "GET stream") {
+		t.Errorf("FAIL the error does not name %q on the GET stream: %v", want, typed.Cause)
+	}
+}
+
+// FA37g: a reopen answered 401 or 403 fails the session at once, with no
+// further attempt.
+func TestClientLegacyGetStreamReopenUnauthorized(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			front, endpoint := startGetFront(t, func(n int) *getAction {
+				if n == 0 {
+					return &getAction{events: "retry: 20\n\n"}
+				}
+				return &getAction{status: status}
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			session := connectLegacy(t, ctx, endpoint, nil, &httpLog{})
+			sessionFailure(t, ctx, session, fmt.Sprintf("HTTP %d", status))
+			if gets := len(front.gets()); gets != 2 {
+				t.Errorf("FAIL %d GETs after a reopen answered %d, want 2", gets, status)
+			}
+		})
+	}
+}
+
+// FA37g: a first GET answered 401 or 403 fails the session at once.
+func TestClientLegacyGetStreamFirstGetUnauthorized(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			front, endpoint := startGetFront(t, func(int) *getAction { return &getAction{status: status} })
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			session, err := newClient(t, nil).Connect(ctx, httpHandle(t, endpoint, recordingClient(&httpLog{})))
+			if err == nil {
+				t.Cleanup(func() { _ = session.Close() })
+				sessionFailure(t, ctx, session, fmt.Sprintf("HTTP %d", status))
+			} else {
+				var typed *mcp.TypedError
+				if !errors.As(err, &typed) || !errors.Is(err, mcp.ErrTransport) || !errors.Is(err, transport.ErrInterrupted) ||
+					!strings.Contains(fmt.Sprint(typed.Cause), fmt.Sprintf("HTTP %d", status)) {
+					t.Fatalf("FAIL connect must fail with the typed GET stream error: %v", err)
+				}
+			}
+			if gets := len(front.gets()); gets != 1 {
+				t.Errorf("FAIL %d GETs after a first GET answered %d, want 1", gets, status)
+			}
+		})
+	}
+}
+
+// FA37h: a reopen answered 2xx without an SSE body ends the stream as that
+// answer to the first GET does: no further attempt, and the session survives.
+func TestClientLegacyGetStreamReopenNonSSE(t *testing.T) {
+	for name, answer := range map[string]*getAction{
+		"json-200": {events: "{}", contentType: "application/json"},
+		"204":      {status: http.StatusNoContent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			front, endpoint := startGetFront(t, func(n int) *getAction {
+				if n == 0 {
+					return &getAction{events: "retry: 20\n\n"}
+				}
+				return answer
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			session := connectLegacy(t, ctx, endpoint, nil, &httpLog{})
+			if !waitFor(10*time.Second, func() bool { return len(front.gets()) >= 2 }) {
+				t.Fatalf("FAIL legacy GET stream not reopened: %d GETs", len(front.gets()))
+			}
+			// Any further attempt would come within the 20 ms retry and its
+			// doublings; one second spans them all.
+			if waitFor(time.Second, func() bool { return len(front.gets()) > 2 || session.Err() != nil }) {
+				t.Errorf("FAIL a reopen answered %s was retried or failed the session: %d GETs, err %v", name, len(front.gets()), session.Err())
+			}
+			callEcho(t, ctx, session, "after-"+name)
+			if err := session.Close(); err != nil {
+				t.Errorf("FAIL close after a reopen answered %s: %v", name, err)
+			}
+		})
+	}
+}
+
+// FA37j: only a reopen that delivers an event resets the attempt count, so a
+// server that opens the stream and closes it at once exhausts after five.
+func TestClientLegacyGetStreamReopenNoProgress(t *testing.T) {
+	for name, body := range map[string]string{"empty": "", "comment-only": ": keep-alive\n\n"} {
+		t.Run(name, func(t *testing.T) {
+			front, endpoint := startGetFront(t, func(n int) *getAction {
+				if n == 0 {
+					return &getAction{events: "retry: 20\n\n"}
+				}
+				return &getAction{events: body}
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			log := &httpLog{}
+			session := connectLegacy(t, ctx, endpoint, nil, log)
+			sessionFailure(t, ctx, session, "not reopened after 5 attempts")
+			if gets := sentGets(log); gets != 6 {
+				t.Errorf("FAIL %d GETs sent, want the first and five reopens without an event", gets)
+			}
+			noReplay(t, front)
 		})
 	}
 }

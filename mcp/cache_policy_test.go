@@ -17,7 +17,7 @@ func TestForeignResponseCacheDisabled(t *testing.T) {
 	peer := sdk.NewServer(&sdk.Implementation{Name: "foreign", Version: "1"}, &sdk.ServerOptions{Capabilities: &sdk.ServerCapabilities{}})
 	var calls atomic.Int32
 	peer.AddResource(&sdk.Resource{Name: "cache", URI: "file:///cache"}, func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
-		return &sdk.ReadResourceResult{Cacheable: sdk.Cacheable{TTLMs: 60000, CacheScope: "private"}, Contents: []*sdk.ResourceContents{{URI: "file:///cache", Text: strconv.Itoa(int(calls.Add(1)))}}}, nil
+		return &sdk.ReadResourceResult{TTLMs: 60000, CacheScope: "private", Contents: []*sdk.ResourceContents{{URI: "file:///cache", Text: strconv.Itoa(int(calls.Add(1)))}}}, nil
 	})
 	a, b := InMemoryTransport()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

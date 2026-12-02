@@ -28,7 +28,23 @@ import (
 const (
 	childEnv  = "GO_MCP_LIB_CONSUMER_CHILD"
 	legacyEnv = "GO_MCP_LIB_CONSUMER_LEGACY"
+	// startupEnv carries the parent's startup budget to a child that connects
+	// stdio children of its own (magictools).
+	startupEnv = "GO_MCP_LIB_CONSUMER_STARTUP"
 )
+
+// startupBudget is a stdio child's discover budget (ConnectOptions.
+// DiscoverTimeout, EI15), derived from the deadline of ctx: a quarter of what
+// remains, at most two minutes and never below the library's five-second
+// default. A child under -race on a slow runner can outlast that default
+// before it reads stdin, as magictools does while it connects its downstreams.
+func startupBudget(ctx context.Context) time.Duration {
+	budget := 2 * time.Minute
+	if until, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(until)/4)
+	}
+	return max(budget, 5*time.Second)
+}
 
 // The three transports every fixture runs on.
 var transports = []string{"memory", "stdio", "http"}
@@ -41,7 +57,7 @@ func init() {
 
 // fixture builds a consumer's server; stop releases what it holds. legacy is
 // the built legacy peer, which only the magictools proxy spawns.
-func fixture(ctx context.Context, role, legacy string) (*mcp.Server, func(), error) {
+func fixture(ctx context.Context, role, legacy string, startup time.Duration) (*mcp.Server, func(), error) {
 	switch role {
 	case "duckduckgo":
 		server, err := newDuckServer()
@@ -55,8 +71,13 @@ func fixture(ctx context.Context, role, legacy string) (*mcp.Server, func(), err
 	case "native":
 		server, err := newNativeDownstream()
 		return server, func() {}, err
+	case "slow":
+		// Like magictools, it works for seconds before it reads stdin.
+		time.Sleep(slowStartup)
+		server, err := newDuckServer()
+		return server, func() {}, err
 	case "magictools":
-		proxy, err := newMagicProxy(ctx, legacy)
+		proxy, err := newMagicProxy(ctx, legacy, startup)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -66,7 +87,8 @@ func fixture(ctx context.Context, role, legacy string) (*mcp.Server, func(), err
 }
 
 func runChild(role string) int {
-	server, stop, err := fixture(context.Background(), role, os.Getenv(legacyEnv))
+	startup, _ := time.ParseDuration(os.Getenv(startupEnv)) // unset: the library default
+	server, stop, err := fixture(context.Background(), role, os.Getenv(legacyEnv), startup)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "CHILD %s build: %v\n", role, err)
 		return 2
@@ -146,8 +168,9 @@ func open(t *testing.T, kind, role string, options *mcp.ClientOptions) *mcp.Clie
 	t.Helper()
 	ctx := deadline(t)
 	client := newClient(t, options)
+	startup := startupBudget(ctx)
 	if kind == "stdio" {
-		var extra []string
+		extra := []string{startupEnv + "=" + startup.String()}
 		if role == "magictools" {
 			extra = append(extra, legacyEnv+"="+legacyPeerBinary(t))
 		}
@@ -159,7 +182,7 @@ func open(t *testing.T, kind, role string, options *mcp.ClientOptions) *mcp.Clie
 		if err != nil {
 			t.Fatalf("FAIL transport.Command: %v", err)
 		}
-		session, err := client.Connect(ctx, handle)
+		session, err := client.ConnectWithOptions(ctx, handle, &mcp.ConnectOptions{DiscoverTimeout: startup})
 		if err != nil {
 			t.Fatalf("FAIL connect to %s child: %v; stderr:\n%s", role, err, stderr)
 		}
@@ -175,7 +198,7 @@ func open(t *testing.T, kind, role string, options *mcp.ClientOptions) *mcp.Clie
 	if role == "magictools" {
 		legacy = legacyPeerBinary(t)
 	}
-	server, stop, err := fixture(ctx, role, legacy)
+	server, stop, err := fixture(ctx, role, legacy, startup)
 	if err != nil {
 		t.Fatalf("FAIL build %s: %v", role, err)
 	}

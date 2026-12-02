@@ -136,7 +136,7 @@ func TestSDKResultProjection(t *testing.T) {
 	source := &sdk.DiscoverResult{
 		SupportedVersions: []string{"2026-07-28"},
 		Capabilities:      &sdk.ServerCapabilities{},
-		Cacheable:         sdk.Cacheable{CacheScope: "private", TTLMs: 0},
+		CacheScope:        "private", TTLMs: 0,
 	}
 	value, err := middlewareResult("server/discover", source)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/mcp"
@@ -144,7 +145,9 @@ type healthReport struct {
 
 type promptArgument = p.PromptArgument
 
-func newMagicProxy(ctx context.Context, legacyPath string) (*magicProxy, error) {
+// newMagicProxy connects the proxy's downstreams, each within the startup
+// budget; zero keeps the library's discover default.
+func newMagicProxy(ctx context.Context, legacyPath string, startup time.Duration) (*magicProxy, error) {
 	if legacyPath == "" {
 		return nil, errors.New("legacy downstream path missing")
 	}
@@ -165,7 +168,7 @@ func newMagicProxy(ctx context.Context, legacyPath string) (*magicProxy, error) 
 		cmd    *exec.Cmd
 		stderr *syncBuffer
 	}{{"native", native, nativeStderr}, {"legacy", legacy, legacyStderr}} {
-		if err := proxy.attach(ctx, spec.name, spec.cmd, spec.stderr); err != nil {
+		if err := proxy.attach(ctx, spec.name, spec.cmd, spec.stderr, startup); err != nil {
 			proxy.close()
 			return nil, err
 		}
@@ -178,7 +181,7 @@ func newMagicProxy(ctx context.Context, legacyPath string) (*magicProxy, error) 
 }
 
 // attach connects one downstream and registers its tools raw.
-func (m *magicProxy) attach(ctx context.Context, name string, cmd *exec.Cmd, stderr *syncBuffer) error {
+func (m *magicProxy) attach(ctx context.Context, name string, cmd *exec.Cmd, stderr *syncBuffer, startup time.Duration) error {
 	seen := &diagnostics{}
 	client, err := mcp.NewClient(&mcp.ClientOptions{Implementation: &p.Implementation{Name: "magictools-gateway", Version: "1"}, Diagnostics: seen.record})
 	if err != nil {
@@ -188,7 +191,7 @@ func (m *magicProxy) attach(ctx context.Context, name string, cmd *exec.Cmd, std
 	if err != nil {
 		return err
 	}
-	session, err := client.Connect(ctx, handle)
+	session, err := client.ConnectWithOptions(ctx, handle, &mcp.ConnectOptions{DiscoverTimeout: startup})
 	if err != nil {
 		return fmt.Errorf("connect %s: %w; stderr: %s", name, err, stderr)
 	}
@@ -566,7 +569,7 @@ func TestConsumerMagicToolsForeignSchema(t *testing.T) {
 // dead downstream reports down while the other stays ok.
 func TestConsumerMagicToolsProbeDown(t *testing.T) {
 	ctx := deadline(t)
-	proxy, err := newMagicProxy(ctx, legacyPeerBinary(t))
+	proxy, err := newMagicProxy(ctx, legacyPeerBinary(t), startupBudget(ctx))
 	if err != nil {
 		t.Fatalf("FAIL build proxy: %v", err)
 	}

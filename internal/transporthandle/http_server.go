@@ -136,8 +136,7 @@ func HTTPHandler(server *sdk.Server, versions []string, options *HTTPServerOptio
 			var err error
 			body, err = io.ReadAll(http.MaxBytesReader(writer, request.Body, int64(bounds.frame)))
 			if err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
+				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 					writeRejection(writer, nil, &rpcRejection{status: http.StatusRequestEntityTooLarge, code: jsonrpc.CodeInvalidRequest, text: "request too large"})
 					return
 				}
@@ -416,11 +415,11 @@ func (w *responseGuard) oversize(body []byte, sse bool) (int, error) {
 		w.pending, w.oversized = oversizeReply(w.requestID), true
 		return len(body), nil
 	}
-	start := bytes.Index(body, []byte("data:"))
-	if start < 0 {
+	_, after, ok := bytes.Cut(body, []byte("data:"))
+	if !ok {
 		return 0, oversizeLimitError()
 	}
-	prefix := bytes.TrimLeft(body[start+len("data:"):], " ")
+	prefix := bytes.TrimLeft(after, " ")
 	if len(prefix) > w.limits.frame {
 		prefix = prefix[:w.limits.frame]
 	}

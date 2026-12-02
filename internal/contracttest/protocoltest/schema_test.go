@@ -3,6 +3,7 @@ package protocoltest_test
 import (
 	stdjson "encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -36,7 +37,7 @@ func schemaRoot(t testing.TB) map[string]any {
 func resolvePointer(t testing.TB, pointer string) any {
 	t.Helper()
 	var node any = schemaRoot(t)
-	for _, part := range strings.Split(strings.TrimPrefix(pointer, "#/"), "/") {
+	for part := range strings.SplitSeq(strings.TrimPrefix(pointer, "#/"), "/") {
 		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
 		switch current := node.(type) {
 		case map[string]any:
@@ -100,9 +101,7 @@ func synthesize(t testing.TB, node any, depth int) any {
 		merged := map[string]any{}
 		for _, part := range parts {
 			if fields, ok := synthesize(t, part, depth+1).(map[string]any); ok {
-				for key, value := range fields {
-					merged[key] = value
-				}
+				maps.Copy(merged, fields)
 			}
 		}
 		return merged

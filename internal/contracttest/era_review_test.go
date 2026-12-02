@@ -206,6 +206,8 @@ func TestClientLegacyHTTPGetStream(t *testing.T) {
 	if !get {
 		t.Errorf("FAIL no legacy GET stream was opened: %v", log.rpcs())
 	}
+	// A count above one means the stream was cut and reopened (FA37).
+	t.Logf("legacy GET streams opened %d, GETs sent %d, reopens %d", openGets(log), sentGets(log), max(openGets(log)-1, 0))
 	if err := session.Err(); err != nil {
 		t.Errorf("FAIL legacy GET stream failed the session: %v", err)
 	}

@@ -49,7 +49,8 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 	failure := NewFailure()
 	era := NewEra(nil)
 	raw := NewRawResults()
-	client.Transport = &checkedRoundTripper{next: parent, limits: bounds, failure: failure, era: era, raw: raw}
+	checked := &checkedRoundTripper{next: parent, limits: bounds, failure: failure, era: era, raw: raw}
+	client.Transport = checked
 	redirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if !strings.EqualFold(request.URL.Scheme, u.Scheme) || !strings.EqualFold(request.URL.Host, u.Host) {
@@ -63,6 +64,10 @@ func HTTPClient(endpoint string, options *HTTPClientOptions) (Handle, error) {
 		}
 		return nil
 	}
+	// FA37f: a legacy GET stream reopen is the library's own request, sent as
+	// the application's client would send it: same transport, redirect policy,
+	// cookie jar and Timeout.
+	checked.get = &http.Client{Transport: parent, CheckRedirect: client.CheckRedirect, Jar: client.Jar, Timeout: client.Timeout}
 	// The SDK opens the standalone GET stream only on legacy sessions; the
 	// guarded round tripper admits GET only there (FA34).
 	source := &sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &client, MaxEventSize: bounds.event}
@@ -130,6 +135,12 @@ type checkedRoundTripper struct {
 	failure *Failure
 	era     *Era
 	raw     *RawResults
+	// get is the application's client over the application's transport: every
+	// legacy GET stream reopen goes through it (FA37f), as does the library's
+	// own notifications/cancelled (FA38d-1).
+	get *http.Client
+	// cancels names each abandoned request in one notice only (FA38d-1).
+	cancels cancelClaims
 }
 
 func readBody(body io.ReadCloser, limit int) (data []byte, returned error) {
@@ -215,6 +226,13 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 	if err != nil {
 		return nil, t.failure.Fail(err)
 	}
+	if legacy && message.Method == "notifications/cancelled" {
+		if id := cancelledRequest(body); id != nil && !t.cancels.claim(id) {
+			// FA38d-1: the library already named this request; go-sdk's own
+			// notice is not sent a second time.
+			return acceptedLocally(request), nil
+		}
+	}
 	if message.Method == "initialize" {
 		if body, err = t.era.rewriteInitialize(body); err != nil {
 			return nil, t.failure.Fail(err)
@@ -230,8 +248,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 // legacyStream forwards a legacy session's GET stream (FA34). It never asks
 // for a replay: SSE resumption is out of scope (FA12), so Last-Event-ID is
 // dropped. Its events pass the same frame, event and legacy-era checks. An
-// opened stream is reopened by the library when it ends (FA37); a first GET
-// that is refused reaches go-sdk unchanged.
+// opened stream is reopened by the library when it ends (FA37). A first GET
+// answered 401 or 403 fails the session at once (FA37g); any other refusal
+// reaches go-sdk unchanged.
 func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Response, error) {
 	copy := request.Clone(request.Context())
 	copy.Header.Del("Last-Event-ID")
@@ -244,6 +263,13 @@ func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Respons
 	}
 	if response == nil || response.Body == nil {
 		return nil, rejection("HTTP response body missing")
+	}
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		// FA37g: an authorization refusal of the GET stream fails the session
+		// at once, as on the protocol probe.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
+		_ = response.Body.Close()
+		return nil, t.failure.Fail(unauthorizedGet("the legacy GET stream", response.StatusCode))
 	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 && mediaType(response.Header.Get("Content-Type")) == "text/event-stream" {
 		response.Body = t.openLegacyGet(copy, response.Body)
@@ -261,6 +287,13 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 	if err != nil {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
+		}
+		if cause := requestEnded(copy.Context()); cause != nil && !probe && id != nil {
+			// FA38d: the request's own context ended before the response
+			// headers. Only this call ends, with that context's error; the
+			// session goes on, and a legacy server is told (FA38d-1).
+			t.cancelRequest(copy, id, cause)
+			return nil, errors.Join(cause, err)
 		}
 		interrupted := &Error{Kind: ErrInterrupted, Cause: err, Message: "HTTP transport failed", OutcomeUnknown: true}
 		if probe {
@@ -320,6 +353,19 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 	switch mediaType(response.Header.Get("Content-Type")) {
 	case "application/json":
 		body, err := readBody(response.Body, t.limits.frame)
+		if cause := requestEnded(copy.Context()); err != nil && cause != nil && !probe && id != nil && !errors.Is(err, ErrLimit) {
+			// FA38d: the request's own context ended mid-body. Only this call
+			// ends, with that context's error, never as an interruption; a
+			// legacy server is told (FA38d-1).
+			t.cancelRequest(copy, id, cause)
+			return nil, errors.Join(cause, err)
+		}
+		if err != nil && !probe && id != nil && !errors.Is(err, ErrLimit) {
+			// FA38b: a body cut mid-body fails this request only, as an
+			// interruption; the -32005 cause keeps the connection usable.
+			return nil, &Error{Kind: ErrInterrupted, Cause: errors.Join(rejectedByTransport, err),
+				Message: "HTTP response body interrupted; execution outcome may be unknown", OutcomeUnknown: true}
+		}
 		if err != nil {
 			return nil, t.failure.Fail(err)
 		}
@@ -335,6 +381,13 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 	case "text/event-stream":
 		events := newFrameReader(request.Context(), response.Body, t.limits, t.failure, true, true)
 		events.era, events.raw = t.era, t.raw
+		if !probe {
+			// FA38: a request's response stream stands alone, on both eras.
+			events.request = id
+			// FA38d-1: a stream ended by its request's own context tells a
+			// legacy server.
+			events.ended = func(cause error) { t.cancelRequest(copy, id, cause) }
+		}
 		response.Body = events
 	default:
 		if response.StatusCode != http.StatusAccepted {

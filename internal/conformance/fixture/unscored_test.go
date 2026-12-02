@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -149,9 +150,7 @@ func TestUnscoredHTTPHeaderValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params := map[string]any{}
-			for key, value := range tc.params {
-				params[key] = value
-			}
+			maps.Copy(params, tc.params)
 			status, reply := rawExchange(t, url, map[string]any{"method": tc.method, "params": params}, tc.headers)
 			if tc.accept {
 				if status >= 400 || reply["error"] != nil {

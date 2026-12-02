@@ -113,7 +113,7 @@ func TestTransportLimits(t *testing.T) {
 			t.Errorf("FAIL valid event limit %d: %v", size, err)
 		}
 	}
-	for _, options := range []Limits{{FrameBytes: new(int)}, {FrameBytes: integer(-1)}, {FrameBytes: integer(64<<20 + 1), AllowLargeFrames: true}, {FrameBytes: integer(16<<20 + 1)}, {EventBytes: integer(16<<20 + 1), AllowLargeEvents: true}, {EventBytes: integer(8<<20 + 1)}, {Depth: integer(257)}} {
+	for _, options := range []Limits{{FrameBytes: new(int)}, {FrameBytes: new(-1)}, {FrameBytes: new(64<<20 + 1), AllowLargeFrames: true}, {FrameBytes: new(16<<20 + 1)}, {EventBytes: new(16<<20 + 1), AllowLargeEvents: true}, {EventBytes: new(8<<20 + 1)}, {Depth: new(257)}} {
 		if _, err := resolveLimits(options); err == nil {
 			t.Error("FAIL invalid explicit limit accepted")
 		}
@@ -135,7 +135,8 @@ func TestTransportLimits(t *testing.T) {
 	}
 }
 
-func integer(value int) *int { return &value }
+//go:fix inline
+func integer(value int) *int { return new(value) }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

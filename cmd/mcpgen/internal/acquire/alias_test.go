@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -95,8 +96,9 @@ func TestCandidateRejectsAliasedAncestor(t *testing.T) {
 }
 
 func TestCandidateRejectsBadArgumentsBeforeFetching(t *testing.T) {
-	fetched := false
-	opts := pinnedServer(t, func(w http.ResponseWriter, r *http.Request) { fetched = true; servePinned(w, r) })
+	// The server's handler runs on its own goroutine.
+	var fetched atomic.Bool
+	opts := pinnedServer(t, func(w http.ResponseWriter, r *http.Request) { fetched.Store(true); servePinned(w, r) })
 	repo := repoDir(t)
 	parent := filepath.Dir(repo)
 	cases := map[string]struct{ repo, directory string }{
@@ -122,7 +124,7 @@ func TestCandidateRejectsBadArgumentsBeforeFetching(t *testing.T) {
 			}
 		})
 	}
-	if fetched {
+	if fetched.Load() {
 		t.Error("FAIL a rejected argument reached the network")
 	}
 }

@@ -2,10 +2,12 @@ package transporthandle
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -225,4 +227,86 @@ func oversizeReply(id json.RawMessage) []byte {
 		"error":   map[string]any{"code": jsonrpc.CodeInternalError, "message": "result exceeds the transport frame limit"},
 	})
 	return reply
+}
+
+// interruptionMark tags the replies the HTTP client synthesises for a request
+// whose response stream ended before its response (FA38a, FA38d). The reply
+// never leaves this process, so a peer cannot have its own error classified
+// as one.
+var interruptionMark = func() string {
+	var key [16]byte
+	_, _ = rand.Read(key[:]) // crypto/rand.Read never fails
+	return hex.EncodeToString(key[:])
+}()
+
+// endedReply is the SSE event that fails only the request with the given ID:
+// the SDK delivers it to that call alone, and the connection stays usable.
+func endedReply(id json.RawMessage, message string, data map[string]string) []byte {
+	reply, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"error":   map[string]any{"code": jsonrpc.CodeInternalError, "message": message, "data": data},
+	})
+	return append(append([]byte("event: message\ndata: "), reply...), '\n', '\n')
+}
+
+// interruptedReply ends a request whose response stream ended before its
+// response (FA38a).
+func interruptedReply(id json.RawMessage) []byte {
+	return endedReply(id, "response stream interrupted", map[string]string{"interrupted": interruptionMark})
+}
+
+// cancelledReply ends a request whose own context ended before its response
+// (FA38d): the caller's cancel or deadline, or the application client's
+// Timeout.
+func cancelledReply(id json.RawMessage, cause error) []byte {
+	reason := "canceled"
+	if errors.Is(cause, context.DeadlineExceeded) {
+		reason = "deadline"
+	}
+	return endedReply(id, "request context ended", map[string]string{"cancelled": interruptionMark, "reason": reason})
+}
+
+// endedData is the data of a reply the HTTP client synthesised, or nil.
+type endedData struct {
+	Interrupted string `json:"interrupted"`
+	Cancelled   string `json:"cancelled"`
+	Reason      string `json:"reason"`
+}
+
+func synthesised(err error) *endedData {
+	var wire *jsonrpc.Error
+	if !errors.As(err, &wire) {
+		return nil
+	}
+	var data endedData
+	if json.Unmarshal(wire.Data, &data) != nil {
+		return nil
+	}
+	return &data
+}
+
+// Interruption returns the typed interruption of a request whose response
+// stream ended before its response (FA38a), when err carries the reply
+// synthesised for it; otherwise nil.
+func Interruption(err error) error {
+	if data := synthesised(err); data == nil || data.Interrupted != interruptionMark {
+		return nil
+	}
+	return &Error{Kind: ErrInterrupted, Cause: err, OutcomeUnknown: true,
+		Message: "response stream interrupted before the response; execution outcome may be unknown"}
+}
+
+// Cancellation returns the context error of a request whose own context ended
+// before its response (FA38d), when err carries the reply synthesised for it;
+// otherwise nil. It is never an interruption.
+func Cancellation(err error) error {
+	data := synthesised(err)
+	if data == nil || data.Cancelled != interruptionMark {
+		return nil
+	}
+	if data.Reason == "deadline" {
+		return context.DeadlineExceeded
+	}
+	return context.Canceled
 }

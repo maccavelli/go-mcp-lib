@@ -145,7 +145,6 @@ func (m *mrtrServer) url(t *testing.T) string {
 		},
 	}
 	for name, handler := range tools {
-		handler := handler
 		err := mcp.AddTool(server, &mcp.ToolRegistration{Name: name, InputSchema: map[string]any{"type": "object"}},
 			func(_ context.Context, r *mcp.ToolRequest, _ map[string]any) (*p.CallToolResult, any, error) {
 				result, err := handler(r)

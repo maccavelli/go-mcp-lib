@@ -400,6 +400,17 @@ failure and isolating the test proxy's transport.
 | FA37d | The session is closing, or its context is done, while the stream is down or a reopen is pending | No reopen. Close completes without waiting out the backoff, and no goroutine is left behind | `TestClientLegacyGetStreamNoReopenAfterClose` |
 | FA37e | A modern (2026-07-28) connection | Not applicable: GET stays rejected on modern connections (FA34) | `TestClientModernHTTPGetRejected` (existing) |
 
+The code review of FA37 (commit 0eacc8d) found five cases the rows above did
+not decide. The owner adopted all five as recommended.
+
+| Row | Condition | Outcome | Tests |
+| :--- | :--- | :--- | :--- |
+| FA37f | Any reopen | A reopen goes through the caller's `http.Client`, as the first GET does, so redirects, the cookie jar and `Client.Timeout` apply. The library owns every reopen, and go-sdk's own reconnect never runs, including after a `Client.Timeout` deadline | `TestClientLegacyGetStreamReopenUsesClient` |
+| FA37g | A reopen is answered 401 or 403 | No further attempts. The session fails at once with the library's typed authorization error | `TestClientLegacyGetStreamReopenUnauthorized` |
+| FA37h | A reopen is answered 2xx without an SSE body, such as a 200 `application/json` or a 204 | The same as that answer to the first GET: no stream, no further attempts, and the session survives | `TestClientLegacyGetStreamReopenNonSSE` |
+| FA37i | A reopen gets no response headers within the per-attempt bound | That counts as one failed attempt, so the attempt bound (FA37a) still ends a stalled server. No reopen hangs forever | `TestClientLegacyGetStreamReopenHeaderTimeout` |
+| FA37j | A reopen succeeds but the stream ends before it delivers any event | It counts as a failed attempt. Only a reopen that delivers an event resets the count (this refines FA37), so a server that keeps closing at once exhausts after 5 attempts | `TestClientLegacyGetStreamReopenNoProgress` |
+
 GitHub run 3 then failed `TestEraClientLegacyHTTP` on Linux: "echo call" and
 Close returned "connection terminated". The FA37 stream reproduced the
 symptom with FA37 in place: a POST response stream cut just after its
@@ -414,6 +425,34 @@ keeping session failure as a known issue.
 | FA38a | The POST's SSE stream is cut before that request's response arrived | That call fails with a typed transport interruption. There is no replay (FA12). The session survives, and other in-flight and later calls are unaffected | `TestClientLegacyPostStreamCutBeforeResponse` |
 | FA38b | A POST answered `application/json` has its body cut mid-body | The same as FA38a | `TestClientLegacyPostJSONBodyCut` |
 | FA38c | A modern (2026-07-28) connection, with any of the cuts above | Each request stands alone, so a cut fails only that request. The existing behaviour is pinned, and a difference is reported before it is changed | `TestClientModernPostCutFailsOnlyThatCall` |
+
+The pass-4 agent found that FA38c and FA37g could not be built as written:
+
+* **FA38c.** On a modern connection, today a cut ends the whole client
+  session in 6 of 7 cases. The cause is the code both eras share
+  (`stream.go:164-180`, `http_client.go:322-324`).
+* **FA37g.** The library has no typed authorization error. Today:
+  * a 401 on a POST becomes `ErrToolCall`, and the session then dies;
+  * on the first GET it is logged, and the session survives with no stream;
+  * on the protocol probe it is `ErrTransport`, with an `ErrInterrupted`
+    cause.
+
+The owner chose "Both eras, one path" and "Probe precedent, GET too". These
+amended outcomes replace the ones above:
+
+| Row | Amended outcome | Tests |
+| :--- | :--- | :--- |
+| FA38c (amended) | Modern connections get the FA38, FA38a and FA38b outcomes through the same shared code path, with no era guard. A cut after the response is harmless. A cut before it fails only that call, with a typed interruption, and the client stays usable | `TestClientModernPostCutFailsOnlyThatCall` |
+| FA37g (amended) | A 401 or 403 on the first GET or on any reopen fails the session at once. The error is `ErrTransport` with an `ErrInterrupted` cause, and its message names "HTTP 401" or "HTTP 403" on the GET stream, following the probe's precedent. There is no new public API | `TestClientLegacyGetStreamReopenUnauthorized`, `TestClientLegacyGetStreamFirstGetUnauthorized` |
+
+The pass-4 code review then found two client defects, and FA38d's test
+found a third case. These rows are new:
+
+| Row | Condition | Outcome | Tests |
+| :--- | :--- | :--- | :--- |
+| FA38d (new) | Both eras over HTTP: the caller's context for one call is cancelled or reaches its deadline before the response arrives, including a `Client.Timeout` that expires during a POST stream | Decided under the owner's standing ruling "follow the spec": a request cancelled by its sender does not end the session. That call returns the context's error (`context.Canceled` or `context.DeadlineExceeded`) and is never reclassified as an interruption. The session survives, and later calls and Close succeed. A recall client's 30 s call timeout therefore costs one call, not the session (EI14). Found in the pass-4 review; it predates FA38 | `TestClientCallDeadlineKeepsSession` (legacy and modern subcases) |
+| FA38d-1 (new) | Legacy HTTP session: a call ends because only the request's HTTP context ended (`Client.Timeout`), while the caller's own context is still alive. go-sdk sends no `notifications/cancelled`, so the server keeps running the handler, and Close's DELETE waits behind it | The owner chose "Library sends the cancel". On a legacy session, whenever one of the client's own requests ends by its context before the response arrives, the library sends `notifications/cancelled` for that request ID itself. It is sent exactly once: the library claims the ID first and answers go-sdk's duplicate locally with 202. It is never sent for a response the client is returning to a server request, and never on a modern connection, where a closed stream already cancels (EI14). The notice is sent off the caller's path, so it never delays the call's return or Close. The abandoned work stops, and Close succeeds | `TestClientCallDeadlineKeepsSession/legacy/client-timeout`, `TestClientTimeoutSendsCancelOnce` |
+| FA38e (new) | An FA38a or FA38b interruption on any client operation, including `Subscribe`, `Unsubscribe` and the legacy `Probe`/ping | Every operation classifies it the same way: `ErrTransport` with an `ErrInterrupted` cause, never `ErrToolCall` | `TestClientOperationsClassifyInterruption` |
 
 ## More Information
 

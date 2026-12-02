@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,8 +39,8 @@ func (c *serverChain) enforce(inner sdk.MethodHandler) sdk.MethodHandler {
 // wrap builds the full chain around the SDK's final handler.
 func (c *serverChain) wrap(final sdk.MethodHandler) sdk.MethodHandler {
 	next := final
-	for i := len(c.user) - 1; i >= 0; i-- {
-		next = receivingMiddleware(c.user[i])(next)
+	for _, v := range slices.Backward(c.user) {
+		next = receivingMiddleware(v)(next)
 	}
 	if c.admit != nil {
 		next = receivingMiddleware(c.admit)(next)

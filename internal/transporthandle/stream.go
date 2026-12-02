@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -33,8 +34,22 @@ type frameReader struct {
 	reopened bool
 	// retry is the latest SSE retry field the stream sent, and retried
 	// reports whether it sent one.
-	retry     time.Duration
-	retried   bool
+	retry   time.Duration
+	retried bool
+	// request is the ID of the HTTP request whose response stream this is;
+	// nil on every other stream. Such a stream stands alone (FA38): its end
+	// never fails the connection unless the peer broke the wire or a limit.
+	request json.RawMessage
+	// interrupted marks a stream that ended before its response, by a cut
+	// (FA38a) or by its request's context (FA38d); the synthesised reply in
+	// pending is its last frame.
+	interrupted bool
+	// ended, when set, is told the cause once a request's own context ends
+	// its stream before the response (FA38d-1).
+	ended func(error)
+	// delivered reports a complete SSE event with at least one field: a
+	// comment-only block is not one (FA37j).
+	delivered bool
 	ctx       context.Context
 	pending   []byte
 	terminal  error
@@ -101,6 +116,7 @@ func (r *frameReader) frame() ([]byte, error) {
 	var output, data []byte
 	name := ""
 	used := 0
+	fields := false
 	for {
 		line, count, err := r.line(r.limits.event - used)
 		used += count
@@ -113,6 +129,7 @@ func (r *frameReader) frame() ([]byte, error) {
 		output = append(output, line...)
 		output = append(output, '\n')
 		if len(line) == 0 {
+			r.delivered = r.delivered || fields
 			if len(data) != 0 && (name == "" || name == "message") {
 				message, err := r.limits.check(data, r.era, r.outbound)
 				if err != nil {
@@ -126,6 +143,7 @@ func (r *frameReader) frame() ([]byte, error) {
 			return output, nil
 		}
 		key, value, _ := bytes.Cut(line, []byte{':'})
+		fields = fields || len(key) != 0
 		switch string(key) {
 		case "event":
 			name = strings.TrimSpace(string(value))
@@ -150,6 +168,10 @@ func (r *frameReader) Read(body []byte) (int, error) {
 		return 0, r.terminal
 	}
 	if len(r.pending) == 0 {
+		if r.interrupted {
+			r.terminal = io.EOF
+			return 0, io.EOF
+		}
 		frame, err := r.frame()
 		if err != nil {
 			// A probe cut short by the transport never selects legacy (EI11).
@@ -160,6 +182,29 @@ func (r *frameReader) Read(body []byte) (int, error) {
 			if r.failure.LocalClosing() && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrClosed)) {
 				r.terminal = io.EOF
 				return 0, io.EOF
+			}
+			if r.request != nil && !errors.Is(err, ErrWire) && !errors.Is(err, ErrLimit) {
+				_ = r.Close()
+				if r.complete {
+					// FA38: the request's response arrived; however its stream
+					// ends after that, the call has its result.
+					r.terminal = io.EOF
+					return 0, io.EOF
+				}
+				if cause := requestEnded(r.ctx); cause != nil {
+					// FA38d: the request's own context ended (the caller's
+					// cancel or deadline, or the client's Timeout). Only this
+					// call ends, with that context's error; the session goes on.
+					if r.ended != nil {
+						r.ended(cause)
+					}
+					r.pending, r.interrupted = cancelledReply(r.request, cause), true
+					return r.copyPending(body), nil
+				}
+				// FA38a: the stream ended before the response. Only this call
+				// fails, with a typed interruption; nothing is replayed.
+				r.pending, r.interrupted = interruptedReply(r.request), true
+				return r.copyPending(body), nil
 			}
 			if r.ctx.Err() != nil {
 				err = r.ctx.Err()
@@ -181,9 +226,27 @@ func (r *frameReader) Read(body []byte) (int, error) {
 		}
 		r.pending = frame
 	}
+	return r.copyPending(body), nil
+}
+
+// requestEnded returns the error of a request's own context once it has ended
+// (FA38d). An http.Client.Timeout aborts a request through two timers that
+// fire at the context's deadline, so the transport can fail before the context
+// reports it: a passed deadline counts as ended.
+func requestEnded(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (r *frameReader) copyPending(body []byte) int {
 	n := copy(body, r.pending)
 	r.pending = r.pending[n:]
-	return n, nil
+	return n
 }
 
 type frameWriter struct {

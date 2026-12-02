@@ -143,8 +143,7 @@ func missingCapabilityReply(err error) bool {
 // and protocol failures are invalid params (-32602); anything else is an
 // internal error (-32603). The public message is the typed error's.
 func wireError(err *TypedError) error {
-	var explicit *jsonrpc.Error
-	if errors.As(err, &explicit) {
+	if explicit, ok := errors.AsType[*jsonrpc.Error](err); ok {
 		if explicit.Data != nil {
 			// Data reaches the wire only on the SDK's own error type.
 			return &jsonrpc.Error{Code: explicit.Code, Message: err.Error(), Data: explicit.Data}

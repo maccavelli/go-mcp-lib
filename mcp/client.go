@@ -335,7 +335,7 @@ func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
 	}
 	if s.legacy() {
 		if err := s.sdk.Ping(ctx, nil); err != nil {
-			return operationError(ctx, ErrTransport, "probe failed", err)
+			return requestFailure(ctx, ErrTransport, "probe failed", err)
 		}
 		return nil
 	}
@@ -456,7 +456,7 @@ func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr 
 	}
 	err = s.sdk.Subscribe(ctx, &sdk.SubscribeParams{URI: uri})
 	if err != nil {
-		return typed(ErrToolCall, "subscribe", err)
+		return requestFailure(ctx, ErrToolCall, "subscribe", err)
 	}
 	return nil
 }
@@ -472,7 +472,7 @@ func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedEr
 	}
 	err := s.sdk.Unsubscribe(ctx, &sdk.UnsubscribeParams{URI: uri})
 	if err != nil {
-		return typed(ErrToolCall, "unsubscribe", err)
+		return requestFailure(ctx, ErrToolCall, "unsubscribe", err)
 	}
 	return nil
 }

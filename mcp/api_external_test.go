@@ -159,8 +159,8 @@ func walkPublicType(typ reflect.Type, seen map[reflect.Type]bool, visit func(ref
 	}
 	walk := func(value reflect.Type) { walkPublicType(value, seen, visit) }
 	for _, receiver := range []reflect.Type{typ, reflect.PointerTo(typ)} {
-		for index := 0; index < receiver.NumMethod(); index++ {
-			method := receiver.Method(index)
+		for method := range receiver.Methods() {
+			method := method
 			if method.PkgPath == "" {
 				walk(method.Type)
 			}
@@ -173,18 +173,18 @@ func walkPublicType(typ reflect.Type, seen map[reflect.Type]bool, visit func(ref
 		walk(typ.Key())
 		walk(typ.Elem())
 	case reflect.Struct:
-		for index := 0; index < typ.NumField(); index++ {
-			field := typ.Field(index)
+		for field := range typ.Fields() {
+			field := field
 			if field.IsExported() {
 				walk(field.Type)
 			}
 		}
 	case reflect.Func:
-		for index := 0; index < typ.NumIn(); index++ {
-			walk(typ.In(index))
+		for in := range typ.Ins() {
+			walk(in)
 		}
-		for index := 0; index < typ.NumOut(); index++ {
-			walk(typ.Out(index))
+		for out := range typ.Outs() {
+			walk(out)
 		}
 	}
 }

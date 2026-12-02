@@ -27,11 +27,42 @@ The repository holds three modules, each tagged on its own:
   100 ms, or the server's SSE `retry`, doubling after each failed attempt up
   to 5 s. Notifications sent while the stream is down are lost. After five
   consecutive failed attempts the session fails with a transport error that
-  names the GET stream; a successful reopen resets the count. A reopen
-  answered 404 ends the session as expired. A reopen answered 405 stops
-  reopening and the session continues without notifications. Closing the
-  session never reopens the stream or waits out the backoff. Modern
-  connections are unchanged. Previously, a cut stream failed the session.
+  names the GET stream. Only a reopened stream that delivers an event resets
+  the count, so a server that keeps closing the stream at once still
+  exhausts it. Each reopen goes through the application's `http.Client`, so
+  its redirect policy, cookie jar and `Timeout` apply, and a stream ended by
+  `Client.Timeout` is reopened like any other. A reopen that gets no
+  response headers within 10 s is a failed attempt. A reopen answered 404
+  ends the session as expired. A reopen answered 405, or 2xx without an SSE
+  body, stops reopening and the session continues without notifications.
+  Closing the session never reopens the stream or waits out the backoff.
+  Modern connections are unchanged. Previously, a cut stream failed the
+  session.
+- A GET stream answered 401 or 403, on the first GET or on a reopen, fails
+  the legacy session at once with a transport error whose cause names the
+  status, as the protocol probe does. Previously the first GET's refusal
+  left the session running without notifications, and a reopen's was
+  retried.
+- An HTTP response stream that ends after its request's response arrived,
+  cleanly, by a cut or because the caller's context ended, no longer fails
+  the session: the call returns its result. A response stream, or an
+  `application/json` body, cut before the response fails only that call,
+  with a typed transport interruption (`mcp.ErrTransport`, cause
+  `transport.ErrInterrupted`); it is not replayed, and other calls and the
+  session continue. This holds on legacy sessions and modern connections
+  alike. Previously any such cut failed the whole session.
+- `Subscribe`, `Unsubscribe` and `Probe` on a legacy session classify a
+  transport failure as every other client operation does: a cut response is
+  `mcp.ErrTransport` with cause `transport.ErrInterrupted`, never
+  `mcp.ErrToolCall`.
+- An HTTP call whose context is cancelled or reaches its deadline before
+  the response, including the application `http.Client`'s `Timeout`, ends
+  only that call: it returns `mcp.ErrCancelled` with the context's error
+  (`context.Canceled` or `context.DeadlineExceeded`), never an
+  interruption, and later calls and `Close` succeed. Previously it ended the
+  whole session. On a legacy session the server is sent one
+  `notifications/cancelled` for that request; the library sends it itself
+  when only `Client.Timeout` ended the call, and never sends a second.
 
 ## [0.1.0] - 2026-11-30
 
