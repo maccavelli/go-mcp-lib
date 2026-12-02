@@ -242,7 +242,14 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 			return nil, t.failure.Fail(err)
 		}
 	}
-	return t.forward(request, body, message.ID, message.Method == "server/discover")
+	// A message without a method is the client's response to a server
+	// request: its ID is the server's, so it is never named in a cancel
+	// notice (FA38d-1).
+	var own json.RawMessage
+	if message.Method != "" {
+		own = message.ID
+	}
+	return t.forward(request, body, message.ID, own, message.Method == "server/discover")
 }
 
 // legacyStream forwards a legacy session's GET stream (FA34). It never asks
@@ -277,7 +284,10 @@ func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Respons
 	return response, nil
 }
 
-func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id json.RawMessage, probe bool) (*http.Response, error) {
+// forward sends one checked POST. id is the message's JSON-RPC ID; own is
+// that ID only when the message is one of the client's own requests, and nil
+// for a response to a server request.
+func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, own json.RawMessage, probe bool) (*http.Response, error) {
 	copy := request.Clone(request.Context())
 	if body != nil {
 		copy.Body = io.NopCloser(bytes.NewReader(body))
@@ -291,8 +301,9 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 		if cause := requestEnded(copy.Context()); cause != nil && !probe && id != nil {
 			// FA38d: the request's own context ended before the response
 			// headers. Only this call ends, with that context's error; the
-			// session goes on, and a legacy server is told (FA38d-1).
-			t.cancelRequest(copy, id, cause)
+			// session goes on, and a legacy server is told of its own
+			// abandoned request (FA38d-1).
+			t.cancelRequest(copy, own, cause)
 			return nil, errors.Join(cause, err)
 		}
 		interrupted := &Error{Kind: ErrInterrupted, Cause: err, Message: "HTTP transport failed", OutcomeUnknown: true}
@@ -357,7 +368,7 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 			// FA38d: the request's own context ended mid-body. Only this call
 			// ends, with that context's error, never as an interruption; a
 			// legacy server is told (FA38d-1).
-			t.cancelRequest(copy, id, cause)
+			t.cancelRequest(copy, own, cause)
 			return nil, errors.Join(cause, err)
 		}
 		if err != nil && !probe && id != nil && !errors.Is(err, ErrLimit) {
@@ -386,7 +397,7 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id jso
 			events.request = id
 			// FA38d-1: a stream ended by its request's own context tells a
 			// legacy server.
-			events.ended = func(cause error) { t.cancelRequest(copy, id, cause) }
+			events.ended = func(cause error) { t.cancelRequest(copy, own, cause) }
 		}
 		response.Body = events
 	default:

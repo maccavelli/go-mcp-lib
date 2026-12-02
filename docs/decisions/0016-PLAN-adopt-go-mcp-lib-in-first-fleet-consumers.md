@@ -1584,3 +1584,43 @@ green, and 13 of 13 plants are caught.
     * `alias_test.go` shared a plain bool across goroutines.
 * **Pass 4 work:** FA38–FA38c, FA37f–j and the test gaps, red first, then
   preflight 4, then the `verify-receipt` demonstrations.
+
+### 2026-12-01 — Pass 4 results: FA38d, FA38d-1, FA38e and `go fix`
+
+* **Owner rulings during pass 4**, recorded in the MADR before any code:
+  * FA38c: "Both eras, one path".
+  * FA37g: "Probe precedent, GET too".
+  * FA38d-1: "Library sends the cancel".
+* **Code review of pass 4** found two client defects, which the coordinator
+  recorded under the owner's standing "follow the spec" ruling:
+  * FA38d: a caller's deadline or cancel ended the whole HTTP session. This
+    defect predates the 0016 work.
+  * FA38e: `Subscribe`, `Unsubscribe` and the legacy probe skipped the
+    cut-stream classification.
+* **FA38d's own test** then found the `Client.Timeout` case, which became
+  FA38d-1.
+* **The delta review of FA38d-1** found two defects, both fixed red first:
+  * A reply to a server request that ran past `Client.Timeout` sent a
+    cancel notice naming the server's request ID.
+    `TestClientReplyTimeoutSendsNoCancel` pins the fix.
+  * The notice was sent on the caller's path, so a 300 ms call returned
+    after about 5.3 s. `TestClientCancelNoticeOffCallerPath` pins the fix.
+* **Classification question.** A third review question asked whether a
+  session failure could be reported as a cancellation. The agent answered
+  with evidence that it cannot: `requestFailure` checks the session
+  failure first.
+* **Plants:** 17 of 17 were caught in the last round.
+* **`go fix`.** The owner ran `go fix ./...` and committed the tree locally
+  as 5856e12. That commit also carried the pass-4 work as it then stood,
+  including the two red tests above. Those two tests were the failures
+  seen after `go fix`; `go fix` itself broke nothing. It did leave one test
+  helper with no callers (`integer` in `guards_test.go`), and lint's
+  `unused` check flagged it, so it was deleted.
+* **Gates on a quiet tree:** `make pre-add-check` and
+  `make coverage-check` both exit 0. Total coverage is 86.1% for the
+  generator module and 96.5% for the fleet module.
+* **Next:** commit and push, which starts GitHub run 5. Then preflight 4
+  runs directly on that commit in the working repository, so its receipt
+  binds the pushed commit; the owner approved this ("Yes, run it
+  directly"). If a receipt is written, the four `verify-receipt`
+  demonstrations and `make vuln-evidence` follow.

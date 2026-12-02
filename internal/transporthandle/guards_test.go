@@ -135,9 +135,6 @@ func TestTransportLimits(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func integer(value int) *int { return new(value) }
-
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

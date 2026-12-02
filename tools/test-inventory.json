@@ -1197,6 +1197,14 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientReplyTimeoutSendsNoCancel"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
+        "test": "TestClientCancelNoticeOffCallerPath"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest",
         "test": "TestClientLegacyGetStreamReopenUsesClient"
       },
       {

@@ -66,8 +66,14 @@ func cancelledRequest(body []byte) json.RawMessage {
 // its work and a later DELETE does not wait behind it. go-sdk sends this
 // notice only when the caller's context ended, never for the application
 // client's Timeout; the claim keeps the request to one notice either way. A
-// modern connection gets none: a closed stream already cancels (EI14). The
-// notice is best effort, through the application's client, and bounded.
+// nil id, a response to a server request, is never named. A modern connection
+// gets none: a closed stream already cancels (EI14).
+//
+// The ID is claimed on the caller's path, so go-sdk's own notice that follows
+// is answered locally; the POST is sent off it, as go-sdk sends its own, so a
+// slow or stalled server never delays the call's return or Close. The POST is
+// best effort, through the application's client, and bounded: it ends after
+// cancelNoticeTimeout or when the session ends, whichever is first.
 func (t *checkedRoundTripper) cancelRequest(request *http.Request, id json.RawMessage, cause error) {
 	if id == nil || t.get == nil || !t.era.Legacy() || !t.cancels.claim(id) {
 		return
@@ -78,19 +84,33 @@ func (t *checkedRoundTripper) cancelRequest(request *http.Request, id json.RawMe
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), cancelNoticeTimeout)
-	defer cancel()
 	notice, err := http.NewRequestWithContext(ctx, http.MethodPost, request.URL.String(), bytes.NewReader(body))
 	if err != nil {
+		cancel()
 		return
 	}
 	notice.Header = request.Header.Clone()
 	notice.Host = request.Host
-	response, err := t.get.Do(notice)
-	if err != nil {
-		return
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
-	_ = response.Body.Close()
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		response, err := t.get.Do(notice)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
+		_ = response.Body.Close()
+	}()
+	go func() {
+		defer cancel()
+		select {
+		case <-sent:
+		case <-t.failure.Done():
+			// The session ended: the notice is abandoned, not waited for.
+			cancel()
+			<-sent
+		}
+	}()
 }
 
 // acceptedLocally answers a notice the library already sent for that request

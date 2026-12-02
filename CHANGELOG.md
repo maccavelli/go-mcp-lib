@@ -60,9 +60,12 @@ The repository holds three modules, each tagged on its own:
   only that call: it returns `mcp.ErrCancelled` with the context's error
   (`context.Canceled` or `context.DeadlineExceeded`), never an
   interruption, and later calls and `Close` succeed. Previously it ended the
-  whole session. On a legacy session the server is sent one
-  `notifications/cancelled` for that request; the library sends it itself
-  when only `Client.Timeout` ended the call, and never sends a second.
+  whole session. On a legacy session the library sends the server one
+  `notifications/cancelled` for that request, including when only
+  `Client.Timeout` ended it, and go-sdk's own duplicate is not sent. The
+  notice is sent in the background, so it never delays the call's return
+  or `Close`, and it is never sent for a reply the client returns to a
+  server request.
 
 ## [0.1.0] - 2026-11-30
 
