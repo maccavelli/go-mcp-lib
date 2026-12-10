@@ -1772,3 +1772,35 @@ Found while taking in GitHub issue 1, at `d3e08cc` (`main` equal to `origin/main
 Decision: do not open a new record and do not change FA14's outcome. Phase 8 step 6 adds the two tests as a gap fix, test first against unmodified source. Files added to that phase for this gap: a new or existing `mcp` test file for the two tests, and `tools/test-inventory.json` if the inventory gate lists them. No production change unless a test is red for a missing behavior.
 
 Phase 2 step 6 is annotated and not rewritten.
+
+### 2026-12-10 — Phase 8 pass 1
+
+Owner said proceed, commit, and push to main. Execution HEAD `990474f` (`main` equal to `origin/main`, clean). Every line Phase 8 cites was re-read there. No drift: `mcp/session.go` 13-15 and methods 23, 32, 49, 71, 98; `Wait` and `Err` at `mcp/transport_lifecycle.go` 96 and 109; `EndSubscription` and `Shutdown` at `mcp/subscriptions.go` 297 and 364; `mcp/results.go` 11-37 held only `TextResult`, `JSONResult` and `ErrorResult`; protocol types at the cited `protocol/owned.go` lines; `AddResource` 133, `AddResourceTemplate` 187, bridge `ToSDK` 230; `ResourceHandler` at `mcp/request.go` 187; `ReadResource` at `mcp/client.go` 419; `DefaultBounds` at `codec/codec.go` 23-25; `Limits` and `resolveLimits` at `internal/transporthandle/policy.go` 11-18 and 22; the public alias at `transport/transport.go` 29-30; `TestOutboundOversizePerRequest` at `mcp/oversize_test.go` 85. No `hfsc` and no `LegacyLog` in `go.mod` or `*.go`.
+
+Red, green, and plants ran on a scratch clone of that HEAD. Package tests stayed on the session host.
+
+* **FA39 red.** `go test -count=1 -timeout 60s -run 'TestImageResultOneBlock|TestImageResultOversizePerRequest|TestResourceLinkResult' ./mcp/` exited 1: `undefined: mcp.ImageResult` and `undefined: mcp.ResourceLinkResult` (build failed). After `ImageResult` and `ResourceLinkResult` existed, `TestOwnedPublicAPI` exited 1: unreviewed public declarations `ImageResult` and `ResourceLinkResult`. Adding both to that registry made it pass.
+* **FA39 green.** `TestImageResultOneBlock` and `TestImageResultOversizePerRequest` passed on the first run after the helper. The oversize image is rejected by the existing per-request limit (FA21); that path was not broken to manufacture a red run. The helper does not read `FrameBytes` and does not truncate `data`.
+* **FA40.** Same compile failure, then `TestResourceLinkResult` green. The result is one `resource_link` plus the caller's text. The fixture digest stays in the link `_meta` and is not the text.
+* **FA41, FA42 behavior, FA43–FA45, FA14.** Written against unmodified production and already green: blob and template round trips, oversize blob read with the session surviving, part reads concatenating, and the guard tests. No production behavior change for those rows. FA42's production change is the `Limits` comment on `transport.Limits` and `transporthandle.Limits`, in the wording the MADR row requires. No split helper.
+* **FA14 legacy notification.** `TestClientIgnoresLegacyLogNotification` was green on unmodified source: the peer writes `notifications/message`, the owned client does not surface the marker, and `Probe` still succeeds. Not broken to manufacture a red run. The peer is a scripted pipe. The deprecated SDK logging methods are not called: staticcheck SA1019 reports them, and this repository's lint configuration has no exclusion and no nolint directive.
+* **Green, scratch, after the plants were restored.** `go test -count=1 -timeout 180s` of the twelve Phase 8 tests plus `TestOwnedPublicAPI` in `./mcp/` exited 0 (`ok`, 0.959s). `gofmt -l` on the touched files was empty.
+
+Plants, one at a time, each restored before the next. All caught:
+
+| Plant | Failing assertion |
+| :--- | :--- |
+| `ImageResult` keeps only the first 32 data characters | `TestImageResultOneBlock`: `FAIL image block` with data truncated to 32 |
+| oversized image sent on an unlimited stream | `TestImageResultOversizePerRequest/stream`: `FAIL oversized image delivered: 1 blocks` |
+| digest removed from link `_meta` and placed only in the text | `TestResourceLinkResult`: `FAIL digest missing from link meta` |
+| JPEG handler returns text | `TestBlobResourceRoundTrip` and `TestBlobResourceTemplateRoundTrip`: `FAIL jpeg returned as text` |
+| oversized response fails the connection | `TestBlobReadOversizePerRequest/stream`: `FAIL connection did not survive` and `FAIL session after oversized blob read` |
+| both part resources return the first half | `TestBlobPartReadsConcatenate`: `FAIL blob bytes` |
+| `ServerSession.Log` added | `TestNoLoggingSender`: `FAIL *mcp.ServerSession exposes Log`; `TestNoLogHandlerAPI`: `FAIL *mcp.ServerSession.Log` |
+| `ClientOptions.LegacyLog` added | `TestNoLegacyLogOption`: `FAIL ClientOptions.LegacyLog` |
+| ignored file imports an hfsc package | `TestNoHFSCDependency`: `FAIL` dependency naming that file |
+| receiving middleware delivers the marker for `notifications/message` | `TestClientIgnoresLegacyLogNotification`: `FAIL logging notification was delivered` |
+
+Assigning the SDK logging handler did not fail `TestClientIgnoresLegacyLogNotification`: the owned receive middleware runs before that handler. The plant that delivers the marker from that middleware, which is handling the notification instead of dropping it, failed the test at `FAIL logging notification was delivered`. The scripted peer writes the notification and then a ping; it signals only after the client's ping result, so the receive path has run. The fixture's two halves differ, so returning one part twice is visible.
+
+PLAN status stays `in-progress`. Phases 5 and 6 and the architecture, migration guide, and changelog criteria are not done. No decision change. No new dependency.

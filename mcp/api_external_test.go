@@ -51,7 +51,9 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"InputRequired":  reflect.TypeOf(mcp.InputRequired),
 		// Phase 2: result helpers (FA29) and private diagnostics (FA07, GC01, FA30).
 		"TextResult": reflect.TypeOf(mcp.TextResult), "JSONResult": reflect.TypeOf(mcp.JSONResult),
-		"ErrorResult": reflect.TypeOf(mcp.ErrorResult), "Diagnostic": reflect.TypeFor[mcp.Diagnostic](),
+		"ErrorResult": reflect.TypeOf(mcp.ErrorResult),
+		"ImageResult": reflect.TypeOf(mcp.ImageResult), "ResourceLinkResult": reflect.TypeOf(mcp.ResourceLinkResult),
+		"Diagnostic":              reflect.TypeFor[mcp.Diagnostic](),
 		"DiagnosticToolPanic":     reflect.TypeOf(mcp.DiagnosticToolPanic),
 		"DiagnosticHandlerPanic":  reflect.TypeOf(mcp.DiagnosticHandlerPanic),
 		"DiagnosticForeignSchema": reflect.TypeOf(mcp.DiagnosticForeignSchema),

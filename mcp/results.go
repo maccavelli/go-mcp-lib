@@ -36,6 +36,33 @@ func ErrorResult(message string) *p.CallToolResult {
 	return &p.CallToolResult{ResultType: "complete", IsError: p.Present(true), Content: []p.ContentBlock{textBlock(message)}}
 }
 
+// ImageResult returns a complete tool result holding one image block.
+// mimeType is the image media type and data is the base64 payload. The helper
+// builds that block only: it does not read FrameBytes and it does not truncate
+// data. An error here is construction of the block failing, not a frame-limit
+// rejection. A result that does not fit the call's frame is rejected per request
+// when it is sent.
+func ImageResult(mimeType, data string) (*p.CallToolResult, error) {
+	block, err := p.ContentBlockFromImageContent(p.ImageContent{Type: "image", MIMEType: mimeType, Data: data})
+	if err != nil {
+		return nil, typed(ErrProtocol, "image content rejected", err)
+	}
+	return &p.CallToolResult{ResultType: "complete", Content: []p.ContentBlock{block}}, nil
+}
+
+// ResourceLinkResult returns a complete tool result holding one resource_link
+// block and a short text summary. URI, name, media type, size and _meta stay
+// the caller's, including a digest kept in the link's _meta. The summary is
+// used as the text block and is not given that digest or any file bytes.
+func ResourceLinkResult(link p.ResourceLink, summary string) (*p.CallToolResult, error) {
+	link.Type = "resource_link"
+	block, err := p.ContentBlockFromResourceLink(link)
+	if err != nil {
+		return nil, typed(ErrProtocol, "resource link rejected", err)
+	}
+	return &p.CallToolResult{ResultType: "complete", Content: []p.ContentBlock{block, textBlock(summary)}}, nil
+}
+
 // textBlock builds a text content block. Invalid UTF-8 is replaced with
 // U+FFFD, so construction cannot fail for any string.
 func textBlock(text string) p.ContentBlock {

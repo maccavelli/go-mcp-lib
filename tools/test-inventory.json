@@ -953,6 +953,54 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestImageResultOneBlock"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestImageResultOversizePerRequest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestResourceLinkResult"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestBlobResourceRoundTrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestBlobResourceTemplateRoundTrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestBlobReadOversizePerRequest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestBlobPartReadsConcatenate"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNoLoggingSender"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNoLegacyLogOption"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNoHFSCDependency"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNoLogHandlerAPI"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientIgnoresLegacyLogNotification"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestClientStructuredContentExact"
       },
       {

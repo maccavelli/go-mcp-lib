@@ -9,6 +9,19 @@ import (
 )
 
 // Limits distinguish omitted defaults from explicitly invalid zero values.
+//
+// The default frame is 4 MiB (4 << 20 in codec.DefaultBounds and resolveLimits).
+// Base64 expansion is 4/3. An explicit FrameBytes may be set up to 16 MiB
+// without permission, and AllowLargeFrames permits up to the 64 MiB hard cap
+// (resolveLimits). On HTTP server-sent events EventBytes also bounds the
+// payload (4 MiB default, 8 MiB without permission, 16 MiB hard cap with
+// AllowLargeEvents). A 10 MiB image is 10,485,760 bytes and 13,981,016 base64
+// characters. That does not fit in 4 MiB (4,194,304). It is 2,796,200 bytes
+// under 16 MiB before the JSON wrapper, so an explicit 16 MiB frame (and, on
+// HTTP SSE, an AllowLargeEvents event limit) can hold it in one read; a
+// payload above roughly 12 MiB does not fit even there. Part reads stay the
+// supported path: they work at the default limits and at every size. Raising
+// limits is a documented configuration, not a substitute.
 type Limits struct {
 	FrameBytes       *int
 	EventBytes       *int
