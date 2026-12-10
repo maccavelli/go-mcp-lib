@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-11-29
+date: 2026-12-10
 associated-madr: "0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md"
 ---
 
@@ -33,6 +33,9 @@ In scope, this repository only:
   migration guide.
 * The v0.x release candidate. A tag is created only on an explicit owner
   instruction in the same turn.
+* 2026-12-10, GitHub issue 1: FA39–FA45, the FA29 helper extension, and the
+  two FA14 tests absent at `d3e08cc`. Phase 8. No logging sender, no
+  `ClientOptions.LegacyLog`, and no `mcplib/hfsc` dependency.
 
 Out of scope:
 
@@ -171,7 +174,10 @@ Files: `mcp/tools.go`, `mcp/schema.go`, `mcp/server.go`, `mcp/output.go`,
    Moved to Phase 1 (owner ruling 2026-11-29, D06 deviation).
 6. FA14 (option B): confirm the public API has no log-notification handler.
    Add a test showing that a legacy peer's `notifications/message` is dropped
-   and does not disturb the session.
+   and does not disturb the session. Deviation 2026-12-10: `TestNoLogHandlerAPI`
+   and `TestClientIgnoresLegacyLogNotification` are named by FA14 and were
+   absent from every `*_test.go` at `d3e08cc`. Phase 8 adds them. This step's
+   2026-11-29 wording stays. The Phase 2 execution entry is not rewritten.
 7. FA21: an outbound result over `FrameBytes` becomes a per-request error and
    the connection survives; an inbound oversized frame stays a classified
    `ErrLimit`. FA24: a removal leaves in-flight calls running on their
@@ -269,6 +275,45 @@ to at least 1.27.0 where needed (FA18) and pin the exact tag. This repository re
 consumer's acceptance outcome in this PLAN's execution record, and feeds
 defects back as new rows.
 
+### Phase 8 — Large binary delivery without a logging channel (FA39–FA45, FA14 gap)
+
+Owner ruling 2026-12-10, [GitHub issue 1](https://github.com/maccavelli/go-mcp-lib/issues/1). MADR section [Binary delivery amendment 2026-12-10](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md#binary-delivery-amendment-2026-12-10). Same topic as FA14. This PLAN stays `in-progress`. Phase 7 is the CI/CD work already in the execution record and has no heading here, so this phase is 8.
+
+Do not add a logging sender, `ClientOptions.LegacyLog`, or an `mcplib/hfsc` dependency (FA43–FA45). Do not add a function that splits a blob into parts (FA42). Package tests `go test ./mcp` and `go test ./transport` may stay on the session host. A module suite uses `run-heavy` or `run-on-host`, one heavy run per host.
+
+Red-first, as the 2026-11-29 TDD directive. For each new helper or behavior, write the test, run it, and see it fail for the reason the row names before changing production code. The FA14 tests are the gap in the deviation below: write them first against unmodified source. If they already pass, the gap was the missing tests and the behavior was already present; record that and do not break the code to manufacture a red run. If they fail, fix until green. Plants run on a scratch copy, never in the tree, and each must be seen to fail.
+
+1. Re-ground every line this phase cites, at the execution HEAD, before any edit. Record drift in the execution record. Lines read while writing this phase, at `d3e08cc`:
+   * `mcp/session.go:13-15` and `ServerSession` methods at lines 23, 32, 49, 71 and 98. No `Log`. Further methods are `Wait` and `Err` (`mcp/transport_lifecycle.go`) and `EndSubscription` and `Shutdown` (`mcp/subscriptions.go`).
+   * `mcp/results.go:11-37`: `TextResult`, `JSONResult`, `ErrorResult` only.
+   * `protocol/owned.go`: `BlobResourceContents` 50-56, `ContentBlockFromImageContent` 857, `ContentBlockFromResourceLink` 889, `ImageContent` 1728-1735, `LoggingMessageNotification` 2759, `LoggingMessageNotificationParams` 2779, `ResourceLink` 3726-3737 (`Meta` at 3727). Issue 1 cited 2758 and 2778.
+   * `mcp/resources.go`: `AddResource` 133, `AddResourceTemplate` 187, bridge `ToSDK` 215-230.
+   * `mcp/request.go:187` `ResourceHandler`. `mcp/client.go:419` `ReadResource`.
+   * `codec/codec.go:23-25` `DefaultBounds` `MaxFrameBytes` `4 << 20`. `internal/transporthandle/policy.go:11-18` `Limits`, and `resolveLimits` 22-30 (default `4 << 20`, frame ceiling `16 << 20`, hard cap `64 << 20`, `AllowLargeFrames`). `transport/transport.go:29-30` is the public alias.
+   * `mcp/oversize_test.go:85` `TestOutboundOversizePerRequest`.
+   * No `hfsc` and no `LegacyLog` in `go.mod` or `*.go`.
+2. FA39. Write `TestImageResultOneBlock` and see it fail, then add `mcp.ImageResult` in `mcp/results.go`. The helper builds one block and does not take or check a frame limit. Then write `TestImageResultOversizePerRequest` against a small `FrameBytes`, in the shape of `TestOutboundOversizePerRequest`: the image result is a per-request error and a later call on the same session succeeds. Use a small limit, not a 10 MiB fixture. See the oversize test fail before relying on FA21.
+3. FA40. Write `TestResourceLinkResult` and see it fail, then add `mcp.ResourceLinkResult`. The fixture puts a SHA-256 in the link's `_meta` and a summary that does not contain that digest or any file bytes. The result is one `resource_link` plus that text, and `_meta` still holds the digest.
+4. FA41. Write `TestBlobResourceRoundTrip` and `TestBlobResourceTemplateRoundTrip` and see them fail. A handler returns `BlobResourceContents` for a JPEG fixture (bytes beginning `FF D8 FF`). `ReadResource` returns those bytes, the same URI and the same `mimeType`, not a text resource. Cover `AddResource` and `AddResourceTemplate`. The URIs are fixtures. This repository does not choose a consumer URI scheme.
+5. FA42. Write `TestBlobReadOversizePerRequest` and `TestBlobPartReadsConcatenate` and see them fail. The oversize read's encoded form exceeds the test's `FrameBytes`, fails that request (FA21), and the session survives. The same bytes, registered by the test as two part resources, succeed and concatenate to the original. No production split helper. Then document the FA42 arithmetic on the `Limits` comments in `transport/transport.go` and `internal/transporthandle/policy.go`: 4 MiB default, 4/3 base64, explicit `FrameBytes` up to 16 MiB without permission and up to the 64 MiB hard cap with `AllowLargeFrames`, the HTTP SSE `EventBytes` bound (8 MiB without permission, 16 MiB with `AllowLargeEvents`), and the 10 MiB image (10,485,760 bytes, 13,981,016 base64 characters) does not fit in 4 MiB and is 2,796,200 bytes under 16 MiB before the JSON wrapper. State that part reads remain the supported path and raised limits are an optional configuration.
+6. FA43–FA45 and the FA14 gap. Write `TestNoLoggingSender`, `TestNoLegacyLogOption`, `TestNoHFSCDependency`, `TestNoLogHandlerAPI` and `TestClientIgnoresLegacyLogNotification`. The inventory tests fail if a `Log` method, a `LegacyLog` option, a log-notification handler, or an hfsc import appears. The legacy-notification test shows a `notifications/message` from a peer is dropped and the session stays usable.
+7. Plants, each on a scratch copy, each seen to fail:
+   * make `ImageResult` return an error or truncate when `data` is long: `TestImageResultOneBlock` fails;
+   * deliver the oversized image result and keep the session only if the call succeeded: `TestImageResultOversizePerRequest` fails;
+   * drop the link `_meta` and put the digest only in the text: `TestResourceLinkResult` fails;
+   * return `TextResourceContents` for the JPEG: both FA41 tests fail;
+   * accept the oversize blob read, or end the session: `TestBlobReadOversizePerRequest` fails;
+   * return one part twice: `TestBlobPartReadsConcatenate` fails;
+   * add `ServerSession.Log`: `TestNoLoggingSender` and `TestNoLogHandlerAPI` fail;
+   * add `ClientOptions.LegacyLog`: `TestNoLegacyLogOption` fails;
+   * import an hfsc package: `TestNoHFSCDependency` fails;
+   * handle `notifications/message` instead of dropping it: `TestClientIgnoresLegacyLogNotification` fails.
+8. Reconcile the new tests into `tools/test-inventory.json` when that gate still lists them.
+
+Exit: no blocker; FA39–FA45 green; `TestClientIgnoresLegacyLogNotification` and `TestNoLogHandlerAPI` green; every plant caught on its scratch copy.
+
+Out of this phase: `fetch_image` and the magictools artifact store, the numeric HFSC cap, harness scratch directories, and any reversal of FA13 or FA14.
+
 ## Verification
 
 | Phase | Gate | Evidence retained |
@@ -277,6 +322,7 @@ defects back as new rows.
 | 1–4 | Row tests green on three native hosts with `-race`; plants caught | per-pass execution entry with exit codes |
 | 5 | Acceptance suite, conformance subset, floor compile, repository gates | release-candidate entry; conformance report |
 | 6 | Consumer acceptance against the tag | consumer PLAN references |
+| 8 | FA39–FA45 and the two FA14 tests green; plants caught on scratch copies | execution entry with the red runs, the green runs, and each plant's failure |
 
 ## Rollout
 
@@ -301,6 +347,9 @@ mcplib until its own acceptance passes against an exact go-mcp-lib tag.
   the tag in their own repositories.
 * `docs/architecture.md`, the migration guide and the changelog describe what
   was built.
+* Phase 8 (added 2026-12-10) meets its exit: FA39–FA45 and
+  `TestClientIgnoresLegacyLogNotification` and `TestNoLogHandlerAPI` are green,
+  and every Phase 8 plant was seen to fail on a scratch copy.
 
 ## Execution Record
 
@@ -1715,3 +1764,11 @@ ran through `httputil.(*maxLatencyWriter).delayedFlush` and
 * The modern child whose discover reply misses the connect time limit,
   carried from pass 4.
 * h2c qualification: option A (tests and a guide), not adopted.
+
+### 2026-12-10 — Deviation: FA14 tests named and absent
+
+Found while taking in GitHub issue 1, at `d3e08cc` (`main` equal to `origin/main`, clean). FA14 names `TestNoLogHandlerAPI` and `TestClientIgnoresLegacyLogNotification`. A search of every `*_test.go` for those two names plus `TestResultHelpers` and `TestOutboundOversizePerRequest` matched only `TestResultHelpers` (`mcp/consumer_api_test.go:354`) and `TestOutboundOversizePerRequest` (`mcp/oversize_test.go:85`). The two FA14 names are absent. This predates Phase 8. Phase 2's execution entry says FA14 was settled and that the phase exit was met. That entry is left as written.
+
+Decision: do not open a new record and do not change FA14's outcome. Phase 8 step 6 adds the two tests as a gap fix, test first against unmodified source. Files added to that phase for this gap: a new or existing `mcp` test file for the two tests, and `tools/test-inventory.json` if the inventory gate lists them. No production change unless a test is red for a missing behavior.
+
+Phase 2 step 6 is annotated and not rewritten.
