@@ -44,6 +44,8 @@ This tree holds three kinds of document:
 | 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phases 0–5 complete, v0.1.0 released; Phase 8 pass 1 complete; Phase 6 (consumer migrations) remains |
 | 0017 | REPORT | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) | complete — owner ruled: not adopted (0002 OA01) |
 | 0018 | REPORT | [Tasks extension spike](reports/0018-REPORT-tasks-extension-spike.md) | complete — recommend server-side tasks in v0.2.0 |
+| 0019 | MADR | [Accept a legacy ping whose params are absent or null](decisions/0019-MADR-accept-a-legacy-ping-that-carries-no-params.md) | proposed |
+| 0019 | PLAN | [Implement acceptance of a legacy ping with absent or null params](decisions/0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md) | in-progress — Phases 1–3 complete; Phase 4 (S5) awaits design approval |
 
 ## I want to…
 

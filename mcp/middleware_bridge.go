@@ -15,10 +15,26 @@ import (
 )
 
 func ownedMiddlewareRequest[P any](ctx context.Context, source sdk.Request) (Request, error) {
+	return ownedMiddlewareRequestWith[P](ctx, source, false)
+}
+
+// ownedOptionalMiddlewareRequest is ownedMiddlewareRequest for a method whose params the protocol makes
+// optional: absent or null params read as the zero value instead of being rejected (0019-MADR, S1 and S2).
+func ownedOptionalMiddlewareRequest[P any](ctx context.Context, source sdk.Request) (Request, error) {
+	return ownedMiddlewareRequestWith[P](ctx, source, true)
+}
+
+func ownedMiddlewareRequestWith[P any](ctx context.Context, source sdk.Request, optional bool) (Request, error) {
 	params := source.GetParams()
-	value, err := sdkbridge.FromSDK[P](&params)
-	if err != nil {
-		return nil, typed(ErrProtocol, "middleware parameters", err)
+	var value *P
+	if optional && paramsAbsent(params) {
+		value = new(P)
+	} else {
+		var err error
+		value, err = sdkbridge.FromSDK[P](&params)
+		if err != nil {
+			return nil, typed(ErrProtocol, "middleware parameters", err)
+		}
 	}
 	result := &RequestContext[P]{Params: value}
 	if session, ok := source.GetSession().(*sdk.ServerSession); ok {
@@ -29,6 +45,15 @@ func ownedMiddlewareRequest[P any](ctx context.Context, source sdk.Request) (Req
 	}
 	result.headers = copiedRequestHeaders(source)
 	return result, nil
+}
+
+// paramsAbsent reports params that carry no value: a nil interface or a typed nil pointer.
+func paramsAbsent(params sdk.Params) bool {
+	if params == nil {
+		return true
+	}
+	value := reflect.ValueOf(params)
+	return value.Kind() == reflect.Pointer && value.IsNil()
 }
 
 func copiedRequestHeaders(source sdk.Request) http.Header {
@@ -82,6 +107,10 @@ func middlewareRequest(ctx context.Context, method string, source sdk.Request) (
 		return ownedMiddlewareRequest[p.CreateMessageRequestParams](ctx, source)
 	case "roots/list":
 		return ownedMiddlewareRequest[p.ListRootsRequestFieldsParams](ctx, source)
+	case "ping":
+		// The legacy revisions make ping's params optional (PingRequest requires only "method"), and the stock
+		// SDK clients send none. The 2026-07-28 revision removes ping, so this serves legacy sessions only.
+		return ownedOptionalMiddlewareRequest[p.JSONValue](ctx, source)
 	default:
 		// The SDK's auxiliary methods and extension payloads have no canonical
 		// parameter binding in this schema. Keep them opaque and SDK-free.
