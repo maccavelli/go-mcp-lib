@@ -47,7 +47,7 @@ This tree holds three kinds of document:
 | 0019 | MADR | [Accept a legacy ping whose params are absent or null](decisions/0019-MADR-accept-a-legacy-ping-that-carries-no-params.md) | proposed |
 | 0019 | PLAN | [Implement acceptance of a legacy ping with absent or null params](decisions/0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md) | in-progress — Phases 1–3 complete; Phase 4 (S5) awaits design approval |
 | 0020 | MADR | [Move the Go toolchain pin and the floor to 1.27.5](decisions/0020-MADR-move-go-toolchain-pin-to-1-27-5.md) | accepted; amendment 2026-12-12 (A13 budget exhaustion, WSL leg) accepted |
-| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 committed (`9695072`); Phase 2 preflight: three legs pass, WSL blocked by the laptop platform; Phase 4 (A13 fix) built, staged; step 6 repeat-run check pending |
+| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 committed (`9695072`); Phase 2 preflight: three legs pass, WSL blocked by the laptop platform; Phase 4 (A13 fix) complete, repeat-run check passed on both hosts; open only for the WSL leg |
 | 0021 | REPORT | [Owned schema types and SDK bridge options](reports/0021-REPORT-owned-schema-types-and-sdk-bridge.md) | complete |
 
 ## I want to…
