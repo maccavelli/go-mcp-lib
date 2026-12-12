@@ -46,8 +46,8 @@ This tree holds three kinds of document:
 | 0018 | REPORT | [Tasks extension spike](reports/0018-REPORT-tasks-extension-spike.md) | complete — recommend server-side tasks in v0.2.0 |
 | 0019 | MADR | [Accept a legacy ping whose params are absent or null](decisions/0019-MADR-accept-a-legacy-ping-that-carries-no-params.md) | proposed |
 | 0019 | PLAN | [Implement acceptance of a legacy ping with absent or null params](decisions/0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md) | in-progress — Phases 1–3 complete; Phase 4 (S5) awaits design approval |
-| 0020 | MADR | [Move the Go toolchain pin and the floor to 1.27.5](decisions/0020-MADR-move-go-toolchain-pin-to-1-27-5.md) | accepted |
-| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 complete, staged; Phase 2 preflight awaits the owner's commit |
+| 0020 | MADR | [Move the Go toolchain pin and the floor to 1.27.5](decisions/0020-MADR-move-go-toolchain-pin-to-1-27-5.md) | accepted; amendment 2026-12-12 (A13 budget exhaustion, WSL leg) accepted |
+| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 committed (`9695072`); Phase 2 preflight: three legs pass, WSL blocked by the laptop platform; Phase 4 (A13 fix) approved, not started |
 
 ## I want to…
 

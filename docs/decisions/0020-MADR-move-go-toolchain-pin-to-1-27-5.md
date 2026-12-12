@@ -52,6 +52,125 @@ Correction to S24 and the Facts: the `go mod edit -json` key is `GoDebug`, not
 `Godebug`; read it so wherever this record spells the other. Two test
 departures are recorded in the plan's deviation entries (owner, 2026-12-11).
 
+### Amendment, 2026-12-12 (A13 budget exhaustion and the WSL leg; accepted)
+
+Status: accepted by the owner on 2026-12-12, who ruled S31 "Fast tests x50, A13 x3 (Recommended)". Rows S26
+to S32 of the state table are decided. (Originally: proposed, pending the owner's
+approval, with S31 open.) Nothing here is built until the owner
+accepts this amendment, rules S31 and approves the PLAN's Phase 4. The pin
+decision of this record is unchanged. Owner ruling of 2026-12-12 that opened
+it: "Diagnose it as a 0020 amendment (Recommended)".
+
+Trigger. On the Linux machine (4 CPUs), `go test -run TestRepairA13Recovery
+-count=3 -timeout 30m` of `cmd/mcpgen`, no race, failed:
+`TestRepairA13Recovery (584.17s)`, `cleanup-restore (129.01s)`,
+`cli_publication_test.go:456: FAIL actual CLI check: got=1 want=0`, status
+`unqualified`, with `cmd/mcpgen` linux/amd64 "signal: killed / qualification
+command timed out" and windows/amd64 "context deadline exceeded /
+qualification command timed out"; the package line reads `1770.130s`. CI's
+Linux jobs and the Linux leg of `make preflight` on `9695072` passed.
+
+Proven (code, Go source and the coordinator's scratch logs of 2026-12-12):
+
+* One deadline per test binary. `testing.T.Deadline` "reports the time at
+  which the test binary will have exceeded the timeout specified by the
+  -timeout flag" (Go 1.27.5 `src/testing/testing.go:2318-2331`); every test
+  and every `-count` iteration reads the same `tstate.deadline`, and
+  `-timeout 0` returns `ok == false`.
+* Every CLI child's budget is cut from what is left of that deadline.
+  `cliChild` (`cmd/mcpgen/cli_publication_test.go:221-238`) takes
+  `time.Until(deadline)` (`:224-226`); `childBounds` (`:209-216`) returns the
+  kill at `remaining - step`, the child's `-test.timeout` at
+  `remaining - 2*step` and the operation budget at `remaining - 3*step`, with
+  `step = min(10s, remaining/4)`. The child runs the CLI under
+  `context.WithTimeout(budget)` (`:100-107`). While at least 40 s remain,
+  every child's budget therefore ends at the same instant: the binary's
+  deadline minus 30 s.
+* Qualification runs under that context. `OSRunnerContext`
+  (`cmd/mcpgen/internal/qualify/qualify.go:62-66`) bounds each `go build` and
+  `go test -c` by the CLI context and by 10 minutes, and `CompileTree`
+  (`:78-94`) runs the targets one after another. When the CLI context
+  expires, `runCommandContext` (`internal/qualify/runner.go:83-106`) kills the
+  running command ("signal: killed") or never starts the next ("context
+  deadline exceeded"), and reports both as "qualification command timed out"
+  (`:104-105`). That is the logged detail: darwin/arm64 passed, linux/amd64
+  was killed, windows/amd64 never started.
+* The arithmetic matches both logged failures. Under `-timeout 30m` the
+  shared budget ends at 1800 − 30 = 1770 s; the package failed at 1770.130 s,
+  584.17 s into its third iteration. A `-count=5` run under the default
+  10-minute timeout (reported by the coordinator as `-race -count=5`) has its
+  budget end at 570 s; its first iteration failed at 570.33 s with the same
+  qualification detail, every later iteration failed within seconds ("only
+  1.664613114s left before the test deadline; a CLI child needs at least
+  4s", `:211-212`), and the package ended at 599.756 s.
+* Separate processes pass. Three `go test -count=1 -run
+  TestRepairA13Recovery -v` runs on the Linux machine, each with its own
+  default 10-minute deadline, passed 3 of 3 (coordinator's diagnosis of
+  2026-12-12).
+* The gate runs each test binary once: `go test -vet=off -count=1 -json
+  -timeout=<bound − 60>s` (`scripts/gate_common.py:28-30`, `:296`), generator
+  bound 1800 s, so one A13 iteration has a 1740 s deadline. CI and the
+  preflight legs run that gate.
+* The parent cannot tell a cut-short qualification from a refused one.
+  `runFixtureCLI` compares only the exit code (`:253-254`). A CLI whose budget
+  expired exits 1 with `unqualified` or "complete candidate qualification
+  required", as a genuine refusal does, so a child expected to fail (`want`
+  1, at `:375`, `:400` and `:457`) that runs out of budget passes the parent's
+  check. The comment at `:490-493` ("running out of time must not look like a
+  qualification failure") is not met when the time that runs out is the test
+  binary's own deadline.
+
+Inferred (not measured):
+
+* One iteration takes about 570 to 593 s on the Linux machine: under 570 s
+  in each of the three passing runs (each had a 570 s budget ceiling), and
+  about 593 s on average for the first two iterations of the failing run
+  (1770 − 584 = 1186 s for two). 0016 measured 650 to 677 s on a 4-CPU host
+  ([0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md),
+  Phase 7 pass 2). Three iterations need about 1770 s against a 1770 s
+  ceiling, so the run passes or fails on host load. The failing run's host
+  had a one-minute load average of 3.1 when it was claimed, 25 s after the
+  previous A13 run there ended; the passing runs' host had 0.4.
+* 129 s is not the subtest's own length. `cleanup-restore` began about 1641 s
+  into the run, finished its checkpoint child, and was inside its second
+  child (`check`, `:456`) when the shared budget ended. No log records its
+  unconstrained duration.
+* CI passes and the 4-CPU host fails because of the iteration count, not the
+  CPU count: one iteration fits the gate's 1740 s or the default's 570 s at
+  low load; three need about 1770 s.
+
+So the failure is not a race in the product or in the test's logic. It is a
+test that needs about ten minutes of qualification per iteration, run three
+times under a deadline that barely holds three, plus a defect in the test:
+deadline exhaustion is reported as a qualification refusal, and can pass as
+an expected one.
+
+Decision (accepted 2026-12-12). The CLI child marks an expired budget and the parent
+reports it as exhaustion, whatever the exit code (S26, S27); a genuine
+refusal is reported as before (S28). Repeated A13 runs use `-timeout 0`, so
+no shared wall-clock deadline decides them (S29 to S31). The change is
+test-only, in `cmd/mcpgen/cli_publication_test.go`. Alternatives weighed:
+
+* Raise `-timeout` with `-count` (N iterations times the iteration time plus
+  30 s): kept as guidance for a run with a deadline, rejected as the check,
+  because the wall clock still decides on a loaded host.
+* A fixed child budget again: rejected; 0016 Phase 7 pass 3 replaced the
+  fixed 150 s budget after it failed on a loaded host.
+* Faster qualification so iterations fit (for example, build-cache reuse
+  across candidate directories): not proposed; a generator design change
+  outside this record, and unmeasured.
+* Fix only the command: rejected, because an exhausted child expected to fail
+  still passes silently.
+
+Consequences. Good, because a deadline overrun names itself and an
+expected-failure check can no longer pass on exhaustion. Bad, because the
+repeat-run check at `-count=50` costs hours of two hosts' heavy queues
+(S31). Neutral, because the gate's single-iteration bounds do not change.
+
+The WSL leg of `make preflight` on `9695072` failed on the Windows laptop's
+platform fault, not on this change (S32); S18 and the Confirmation are
+annotated.
+
 ### Where the Go version lives (grounding at `53010eb`)
 
 Source of truth: `tools/versions.json:3-7` (`go.floor` `1.27.0` at `:4`,
@@ -250,7 +369,7 @@ move leaves a gate that refuses its own tools.
 | S15 | Changelog | decided (owner, 2026-12-11, ruling 5.4): "go-mcp-lib gets a `Changed` changelog entry (floor raised to Go 1.27.5 for the 2026-12-11 advisories; the development pin is go1.27.5)". A `### Changed` section under `[Unreleased]`, above `### Fixed`, holds that one entry | `make markdownlint`; read the `[Unreleased]` section |
 | S16 | Required status checks that name `go1.27.4` | decided: none; `main` is unprotected and has no rulesets, so renamed or deleted jobs break no required check | the `gh api` branch-protection and rulesets queries re-run at Phase 0 |
 | S17 | CI on Linux, macOS and Windows | decided: the owner's push runs three native, three race and one conformance job, all at go1.27.5, plus `summary`. A job at another Go fails its `Check native identity` step (`scripts/ci_summary.py native --go`) | CI on the owner's push |
-| S18 | Local gate | decided: `make preflight` runs once, from this macOS machine, unwrapped: it refuses to run inside a queued worker (`scripts/make_tasks.py:181-182`) and dispatches its own legs (`scripts/cicd_runtime.py:174-187`). One heavy run per host holds because each leg waits in its host's queue (WSL in the Windows laptop's one native queue) and the coordinator schedules no other heavy run on any fleet host while it runs. `-race` runs on darwin, Linux and native Windows, never WSL | `make preflight` exit 0; its receipt certifies twelve `test` cells (four environments times one compiler times three modules) plus the race, session and every-role leaves |
+| S18 | Local gate | decided: `make preflight` runs once, from this macOS machine, unwrapped: it refuses to run inside a queued worker (`scripts/make_tasks.py:181-182`) and dispatches its own legs (`scripts/cicd_runtime.py:174-187`). One heavy run per host holds because each leg waits in its host's queue (WSL in the Windows laptop's one native queue) and the coordinator schedules no other heavy run on any fleet host while it runs. `-race` runs on darwin, Linux and native Windows, never WSL. Amended 2026-12-12 (accepted): the WSL leg is blocked by the Windows laptop's platform fault (S32) | `make preflight` exit 0; its receipt certifies twelve `test` cells (four environments times one compiler times three modules) plus the race, session and every-role leaves |
 | S19 | Dirty tree at staging | decided: the tree was clean at `53010eb` apart from this pair and its index row; the build stages by path only the files it changed and shows `git diff --cached --stat` before the owner commits | `git status --porcelain` before and after |
 | S20 | Rollback | decided: revert the single change, then re-run `make setup-network` so the tools match the reverted pin; nothing migrates | `git revert` of the commit |
 | S21 | The `go 1.27.0` floor | decided (owner, 2026-12-11, ruling 1): "raise go-mcp-lib's floor to 1.27.5 too": `go 1.27.5` in all three modules and `tools/versions.json:4` | S1, S2 and S22's checks |
@@ -258,6 +377,13 @@ move leaves a gate that refuses its own tools.
 | S23 | The root `go.mod` is untidy at HEAD (pre-existing) | decided (owner, 2026-12-11, ruling 5.6): "go-mcp-lib's already-untidy root `go.mod` is tidied in this change, recorded as a row (the two requirements that move from `// indirect` to direct)": `github.com/yosida95/uritemplate/v3 v3.0.2` and `golang.org/x/sys v0.41.0` move to the direct block, versions unchanged. No gate checked tidiness before; the PLAN adds `go mod tidy -diff` per module | `go mod tidy -diff` exit 1 in the root at HEAD (seen, scratch) and exit 0 in all three modules after; `go mod edit -json` shows the same requirement paths and versions before and after |
 | S24 | `go.mod` and `tools/versions.json` are byte-pinned generator inputs | decided (owner, 2026-12-11, QB): "Accept, tightened (Recommended)": the refresher is the standing route for Go-pin-only changes, and its refusal covers every `go mod edit -json` field other than the `go` and `toolchain` lines and S23's tidy moves, `Godebug`, `Tool` and `Ignore` included (the delta review found step 1 omitted those three, so a `godebug`, `tool` or `ignore` change would have passed as a pin change); derived from rulings 1 and 5.6 and the repository's precedent (`be8bbcf` changed `go.mod` and `tools/versions.json` together with `schema/generation-profile.json`, `schema/sdk-map.json`, `cmd/mcpgen/internal/profile/pins.go`, `protocol/api.json`, `protocol/generated-manifest.json` and `tools/r2-candidate-migration.json`): this change refreshes the same identity chain. A committed script, `scripts/refresh_generation_pins.py`, modelled on `scripts/review_r5_generation.py`, refuses any input change other than the `go` and `toolchain` lines, the tidy moves (S23) and the derived identities, and its step 1 compares every field of `go mod edit -json` other than those, `Godebug`, `Tool` and `Ignore` included, refreshes the chain, archives the previous migration record as `tools/r2-candidate-migration-pre-0020.json`, and publishes through `mcpgen generate`. Its plants are `scripts/test_refresh_generation_pins.py`, added to `SELFTESTS`. Alternatives weighed: a one-off by hand (rejected: every later Go patch repeats it, and "a script worth running twice is a script in the repository"); removing `go.mod` and `tools/versions.json` from the reviewed generator inputs (rejected: a generator design change to 0002's review boundary, outside this record) | `go run . check --repo ../.. --format json` in `cmd/mcpgen` exit 1 before the refresh (seen, scratch) and exit 0 after; `make generate-check`; the `cmd/mcpgen` tests in `make preflight` (`profile_test.go`, `candidate_runtime_test.go:70`); the new test's plants, including a `godebug` change refused; in the build phase a dated pointer note in `0002-MADR-build-schema-driven-mcp-framework.md` records that the refresher is the standing route for Go-pin-only changes |
 | S25 | `scripts/test_r5_review.py` reads its candidate files from the working tree | decided: it reads them from `be8bbcf`, the R5 installation commit (the last commit to write `go.mod`, `tools/versions.json`, `schema/generation-profile.json` and `schema/sdk-map.json`; `go.sum` is unchanged since `d0da741`), so the R5 review stays a fixed record of R5. The delta review found this does not loosen the test: the positive control and all four plants still run against the same reviewer; what stops being asserted ("the working tree still equals R5's candidate") was incidental and is false by design after any later input change, which `mcpgen check` (`profile.go:212-213`) and S24's refresh now hold. The commit is named as a full-SHA constant beside `BASE`, and the positive-control assertion stays first | `python3 -B -m unittest test_r5_review` exit 0 after the change; seen failing (exit 1) after the edits without this fix, scratch clone |
+| S26 | A CLI child's budget expires before the CLI returns (`-count` iterations share one deadline, or earlier tests used it up) | decided (amendment 2026-12-12, accepted): after `runCLIPrinter` returns (`cli_publication_test.go:105-107`), the child writes `CLI_BUDGET_EXHAUSTED budget=<d>` to stderr when its context's error is `context.DeadlineExceeded`; `runFixtureCLI` and the checkpoint path (`:442-446`) fail with "FAIL CLI child budget exhausted: <mode> budget <d> elapsed <d>" plus the envelope's failing targets (`checkpointFailure`), never "got=1 want=0" | new `TestCLIChildBudgetExhaustionIsReported`: case `marker` (a `check` child with `GO_MCP_CLI_BUDGET=1ns` writes the marker; seen failing at HEAD) and case `checkpoint` (a `staged` child with a 1 ns budget is reported as exhausted through the checkpoint path); plants P1 and P3 |
+| S27 | A child expected to fail (`want` 1) exhausts its budget | decided (amendment 2026-12-12, accepted): the marker fails the parent even when the exit code equals `want` | `TestCLIChildBudgetExhaustionIsReported` case `expected-failure` (a `generate` child, `want` 1, 1 ns budget, reported as exhausted and not accepted); plant P2 |
+| S28 | Qualification really fails inside the budget (a compile error; one command past qualify's 10-minute bound, `qualify.go:64`) | decided (amendment 2026-12-12, accepted): unchanged, reported as a qualification failure with its detail; no marker, because the CLI context has not expired | `TestRepairA13Recovery/failed-compilation-diagnostics` and A13's `want` 1 children pass; `TestCLIChildBudgetExhaustionIsReported` case `no-marker` (an `inspect` child with normal bounds writes no marker); plant P4 |
+| S29 | `-count=N` under a finite `-timeout` | decided (amendment 2026-12-12, accepted): outside the test's control, one deadline per binary (`testing.go:2318-2331`); a run whose deadline is too short fails with S26's message. A13 repeated with a deadline needs at least N iterations' time plus 30 s; the repeat check uses `-timeout 0` | S26's checks; S31 runs with `-timeout 0` |
+| S30 | No test deadline (`-timeout 0`) | decided (amendment 2026-12-12, accepted): bounds unchanged: each child gets the 10m10s window of `cli_publication_test.go:223` (kill 10m, child timeout 9m50s, budget 9m40s), a hang guard; `runFixtureCLI` logs each child's mode, exit, elapsed time and budget with `t.Logf`, so the repeat run measures the margin | `TestCLIChildBudgetFollowsDeadline`'s no-deadline branch (`:504-507`) in S31's run; the largest logged child time is recorded in the execution record |
+| S31 | The repeat-run check | decided (owner, 2026-12-12): "Fast tests x50, A13 x3 (Recommended)". On the Linux machine through `run-on-host --need linux --race --timeout 0` (`--race` places the run off WSL; the command has no `-race`) and on this Mac through `run-heavy --timeout 0`, from `cmd/mcpgen`: the fast tests `env GOMAXPROCS=2 go test -run '^(TestCLIChildBudgetFollowsDeadline\|TestCLIChildBudgetExhaustionIsReported\|TestCheckpointFailureKeepsQualificationDetail)$' -count=50 -timeout 0 -v .`, then `env GOMAXPROCS=2 go test -run '^TestRepairA13Recovery$' -count=3 -timeout 0 -v .`; with `-timeout 0` in both `go test` and the queue, no wall-clock deadline decides. About 1.5 to 2 hours of queue per host. A13 failures rarer than one in three iterations are not measured (the cause is proven by the deadline arithmetic). (Originally open, with the full A13 x50 form at about 8 hours per host as the alternative.) | exit 0 for each command on both hosts, no `FAIL` line, the largest logged child time |
+| S32 | The WSL leg of `make preflight` on `9695072` | decided (amendment 2026-12-12, accepted): blocked by the Windows laptop's platform fault, not by this change. In run `2026-12-12T020736Z-16639` the leg failed in `TestRepairA13Recovery` at 42.58 s because the linker panicked inside a qualification build (`cmd/link/internal/ld/dwarf.go:2135`); a separate assessment found the laptop's WSL VM kernel-panicking six times in 26 hours and Go crashing on byte-identical binaries. The darwin, Linux and native Windows legs passed. No receipt is certified; S18's exit 0 and the Confirmation's four green legs wait for a WSL leg on a repaired platform. No change in this repository | the preflight log; a WSL leg after the platform repair |
 
 #### S21 the floor (decided; measured 2026-12-11)
 
@@ -296,6 +422,10 @@ Phase 0 re-grounds the cited lines. The build is confirmed when every row's
 check passes, `make preflight` is green on all four legs, `govulncheck ./...`
 is clean per module, and the CI run on the owner's push shows go1.27.5 in
 every cell.
+
+Amended 2026-12-12 (accepted): the WSL leg is blocked by the Windows laptop's
+platform fault (S32), so the four green legs wait for its repair; Phase 4 is
+confirmed by S26 to S31's checks.
 
 ## Pros and Cons of the Options
 

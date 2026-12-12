@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-12-11
+date: 2026-12-12
 associated-madr: "0020-MADR-move-go-toolchain-pin-to-1-27-5.md"
 ---
 
@@ -257,6 +257,67 @@ conformance, plus `summary`. Each `Check native identity` step must pass at
 reports another Go, stop and report; do not loosen `GOTOOLCHAIN: local` and do
 not restore a floor cell. The fix is a plan deviation first.
 
+## Phase 4: report A13 budget exhaustion as exhaustion (amendment 2026-12-12; approved)
+
+Rows: S26 to S31 of the MADR's amendment of 2026-12-12. Not started. The owner
+accepted the amendment and ruled S31 "Fast tests x50, A13 x3 (Recommended)" on 2026-12-12; it starts
+when the owner says `do phase 4`.
+
+Exit: no blocker; S26 to S30 each pinned by its check; plants P1 to P4
+caught; S31's check exit 0 on both hosts.
+
+| File | Change | Proof |
+| :--- | :--- | :--- |
+| `cmd/mcpgen/cli_publication_test.go` | the child writes `CLI_BUDGET_EXHAUSTED budget=<d>` to stderr when its context expired by the time `runCLIPrinter` returns (`:105-107`); a new `fixtureCLIOutcome`, factored out of `runFixtureCLI` (`:240-266`), returns the failure text instead of calling `t.Fatalf` and checks the marker before the exit code; the checkpoint path (`:442-446`) checks the marker; `runFixtureCLI` logs mode, exit, elapsed time and budget with `t.Logf`; the comment at `:490-493` says a test-deadline overrun is reported as exhaustion; new `TestCLIChildBudgetExhaustionIsReported` with cases `marker`, `checkpoint`, `expected-failure` and `no-marker` | the four cases; plants P1 to P4 |
+| `tools/test-inventory.json` | the new test, beside `TestCLIChildBudgetFollowsDeadline` | `make inventory-check` |
+| `docs/README.md` | the 0020 rows | `make check-records` |
+
+No product code and no `CHANGELOG.md` entry: the change is test-only.
+
+Commands run from `cmd/mcpgen` with `.`. The form `go test ./cmd/mcpgen` from
+the repository root exits 1 on this Mac ("main module
+(github.com/maccavelli/go-mcp-lib) does not contain package
+github.com/maccavelli/go-mcp-lib/cmd/mcpgen"), because `cmd/mcpgen` is its
+own module.
+
+1. Re-ground: the lines the amendment cites, at HEAD. A drift is a dated
+   deviation entry.
+2. Red first, in a scratch clone with full history (`cliScratch` borrows
+   frozen Git objects from the repository, `:168-188`, so `git archive` is not
+   enough). Add only case `marker` of the new test to the unmodified file. It
+   needs no new helper: it calls `cliScratch` and `cliChild`, then appends
+   `GO_MCP_CLI_BUDGET=1ns` to `cmd.Env` (os/exec keeps the last of duplicate
+   keys). `go test -run '^TestCLIChildBudgetExhaustionIsReported$' -count=1 .`
+   must fail with "FAIL budget exhaustion not marked" and the child's
+   `unqualified` envelope. Record the failure.
+3. Apply the file table in the working tree.
+4. Plants, each in a scratch clone of the edited tree, each caught by its case
+   with a `FAIL` line: P1, the child's marker removed (`marker` and
+   `checkpoint` fail); P2, the marker checked only when the exit code differs
+   from `want` (`expected-failure` fails); P3, the checkpoint path's marker
+   check removed (`checkpoint` fails); P4, the marker written unconditionally
+   (`no-marker` fails).
+5. The package once, queued on this Mac:
+   `~/.agents/skills/available-dev-hosts/scripts/run-heavy -- go test -count=1 .`
+   in `cmd/mcpgen`. Then `make inventory-check` and `make pre-add-check`.
+6. The repeat-run check (S31, ruled "Fast tests x50, A13 x3 (Recommended)"), output redirected to scratch
+   files and each `$?` captured, from `cmd/mcpgen`, two commands per host:
+   * the Linux machine, through
+     `~/.agents/skills/available-dev-hosts/scripts/run-on-host --need linux --race --timeout 0 -- <command>`
+     (`--race` is placement only, keeping the run off WSL; the commands have no `-race`);
+   * this Mac, through
+     `~/.agents/skills/available-dev-hosts/scripts/run-heavy --timeout 0 -- <command>`.
+   The commands: `env GOMAXPROCS=2 go test -run '^(TestCLIChildBudgetFollowsDeadline|TestCLIChildBudgetExhaustionIsReported|TestCheckpointFailureKeepsQualificationDetail)$' -count=50 -timeout 0 -v .`,
+   then `env GOMAXPROCS=2 go test -run '^TestRepairA13Recovery$' -count=3 -timeout 0 -v .`.
+   The two hosts may run at once; each host runs one heavy job at a time.
+   Pass: exit 0 for each command on both, no `FAIL` line, and the largest logged
+   child time recorded (S30). Never on the Windows laptop or WSL.
+   *(Originally the full form, all four tests at `-count=50`; replaced by the owner's ruling.)*
+7. The execution record, `make check-records`, `make markdownlint`; stage by
+   path; the owner commits. `make preflight` on that commit runs in its own
+   wave; its WSL leg stays blocked until the laptop platform is repaired
+   (S32).
+
 ## Verification
 
 * The commands of Phases 1 and 2 with their exit codes and log paths, and the
@@ -436,3 +497,37 @@ on it. Resolution: the owner commits the staged change, then `make preflight`
 runs once, unwrapped, on that commit, then Phase 3. Consequence of doing
 nothing: the receipt for the new pins does not exist and the push is unqualified.
 No plan text changes; Phase 2 step 1 waits for the commit.
+
+### Phase 2 step 1, 2026-12-12: `make preflight` on `9695072`
+
+* Log `w4c-gml-preflight.log`: "FAIL preflight: preflight failed", make
+  `Error 1`, "4 jobs", wall 2133 s.
+  darwin-session pass (execution 1342 s), linux-standalone pass (1910 s),
+  windows-native pass (1751 s), wsl-linux fail (237 s): "FAIL preflight:
+  ('wsl-linux', '1.27.5', 'generator', 'test'): fail". Evidence kept under
+  `.git/go-mcp-cicd/runs/2026-12-12T020736Z-16639`; its `logs/wsl-linux.log`
+  shows `TestRepairA13Recovery` failing at 42.58 s on a linker panic
+  (`cmd/link/internal/ld/dwarf.go:2135`) inside a qualification build. No
+  receipt.
+* Recorded as blocked by the Windows laptop's platform fault (MADR S32): a
+  separate assessment found its WSL VM kernel-panicking six times in 26 hours,
+  with Go crashing on byte-identical binaries. Not evidence about this change.
+* CI on the owner's push: the coordinator reports the Linux jobs passed. The
+  full Phase 3 check is not recorded here.
+
+### Deviation, 2026-12-12: A13 fails under `-count=3` on the Linux machine
+
+Evidence: `go test -run TestRepairA13Recovery -count=3 -timeout 30m` of
+`cmd/mcpgen` failed at `cli_publication_test.go:456` ("FAIL actual CLI check:
+got=1 want=0", status `unqualified`, qualification "timed out"), the package at
+1770.130 s; an earlier `-count=5` run under the default timeout failed at
+570.33 s. Pre-existing: the deadline-derived child bounds date from 0016 Phase 7
+pass 3, and 0020 did not touch them. Cause (MADR amendment of 2026-12-12,
+proven and inferred parts kept apart there): every CLI child's budget ends at
+the test binary's single deadline minus 30 s, `-count` iterations share that
+deadline, and an expired budget reads as a qualification refusal. Owner ruling,
+2026-12-12: "Diagnose it as a 0020 amendment (Recommended)". Resolution:
+proposed Phase 4, pending the owner. The bounded diagnostic run allowed for this
+diagnosis was not run: the code and the two logs settle the cause. Consequence
+of doing nothing: a test-deadline overrun keeps reading as a qualification
+refusal, and a child expected to fail can pass on an expired budget.
