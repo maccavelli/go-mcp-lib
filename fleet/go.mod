@@ -1,8 +1,6 @@
 module github.com/maccavelli/go-mcp-lib/fleet
 
-go 1.27.0
-
-toolchain go1.27.4
+go 1.27.5
 
 require github.com/maccavelli/go-mcp-lib v0.1.0
 

@@ -143,7 +143,7 @@ def run_cells(profile: dict, role_name: str, role: dict, tree: str, network: boo
     _, lint_errors = linter(ROOT, pins)
     report["tools"] = {"go": version, "golangci-lint": pins["lint"]["golangci-lint"]["version"] if not lint_errors else "unavailable",
                        "python": platform.python_version()}
-    for go in (floor, preferred):
+    for go in cicd_profile.compiler_versions(floor, preferred):
         try:
             with compiler(go, preferred, network) as identity:
                 report["tools"]["go-" + go] = identity

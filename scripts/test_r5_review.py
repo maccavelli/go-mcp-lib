@@ -3,11 +3,17 @@
 import copy
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import review_r5_generation as review
+
+# The R5 installation commit: the last commit to write go.mod, tools/versions.json,
+# schema/generation-profile.json and schema/sdk-map.json before 0020 (go.sum unchanged since d0da741).
+# The candidate is read from it, not the working tree, so this stays a fixed record of R5 (0020 S25).
+R5_INSTALLATION = "be8bbcf476a54a26c7affb1d7728a6808ec83740"
 
 
 class R5ReviewTests(unittest.TestCase):
@@ -20,7 +26,8 @@ class R5ReviewTests(unittest.TestCase):
             for name in names:
                 path = candidate / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes((root / name).read_bytes())
+                path.write_bytes(subprocess.run(["git", "show", R5_INSTALLATION + ":" + name], cwd=root,
+                                                capture_output=True, check=True).stdout)
             with patch.object(review, "original", side_effect=lambda _, name: originals[name]):
                 baseline = review.reviewed_profile(candidate)
                 self.assertEqual(baseline, json.loads((candidate / "schema/generation-profile.json").read_text()))

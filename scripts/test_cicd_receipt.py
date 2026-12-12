@@ -28,7 +28,7 @@ from test_cicd_contract import (GIT_ENV, ROOT, FakeRunner, commit_files, control
 
 ZERO = "0" * 40
 NOW = 2_000_000_000.0
-TOOLS = {"go": "go version go1.27.4 darwin/arm64", "golangci-lint": "2.15.0"}
+TOOLS = {"go": "go version go1.27.5 darwin/arm64", "golangci-lint": "2.15.0"}
 
 
 def fixture_profile() -> dict:
@@ -123,7 +123,7 @@ class PreflightFake:
         results = [dict(cell, status=status if status in {"pass", "fail"} else status, duration=1.0)
                    for cell in cicd_profile.required_cells(self.profile) if cell["role"] == role]
         return {"role": role, "status": "pass" if status == "pass" else status,
-                "environment": {"platform": spec["platform"], "wsl": spec["environment"] == "wsl", "go": "go1.27.4"},
+                "environment": {"platform": spec["platform"], "wsl": spec["environment"] == "wsl", "go": "go1.27.5"},
                 "tools": dict(TOOLS), "results": results,
                 "timing": {"queue_wait": 1.0, "transfer": 1.0, "execution": 2.0, "wall": 4.0},
                 "launches": [{"leaf": r["leaf"], "key": cicd_runtime.identity(r["leaf"], r), "seconds": 1.0} for r in results],
@@ -260,7 +260,7 @@ class TestCI05LocalSecurityBoundary(unittest.TestCase):
     def test_scan_parser_and_absent_scanner(self):
         stream = "\n".join(json.dumps(item, indent=2) for item in (
             {"config": {"scanner_name": "govulncheck", "scanner_version": "v1.9.0", "db": "https://vuln.example",
-                        "db_last_modified": "2026-11-24T00:00:00Z", "go_version": "go1.27.4"}},
+                        "db_last_modified": "2026-11-24T00:00:00Z", "go_version": "go1.27.5"}},
             {"progress": {"message": "Scanning"}},
             {"finding": {"osv": "GO-0000-0001", "trace": [{"module": "m", "version": "v1"}]}},
             {"finding": {"osv": "GO-0000-0002", "trace": [{"module": "m", "package": "m/p", "function": "F"}]}}))
@@ -334,7 +334,7 @@ class TestLC09EvidenceValidity(unittest.TestCase):
             fresh = copy.deepcopy(good)
             fresh.pop("integrity")
             cicd_receipt.write_receipt(state, fresh, key)
-            code, messages = verify(repo, state, push_line(commit), tools=dict(TOOLS, go="go version go1.27.5 darwin/arm64"))
+            code, messages = verify(repo, state, push_line(commit), tools=dict(TOOLS, go="go version go1.27.6 darwin/arm64"))
             self.assertEqual(code, 1, "FAIL changed local tool accepted")
             control("lc09-changed-tool", messages[-1])
             other_key = os.urandom(32)

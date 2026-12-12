@@ -14,6 +14,11 @@ The repository holds three modules, each tagged on its own:
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum Go version of every module is now 1.27.5, for the Go security
+  advisories of 2026-12-11; the development and CI toolchain is go1.27.5.
+
 ### Fixed
 
 - An operation whose response arrived keeps its result when the transport

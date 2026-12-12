@@ -17,6 +17,8 @@ import re
 import shlex
 import sys
 
+import cicd_profile
+
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ".github/workflows/verify.yml"
 # GitHub-hosted label -> the native tuple the cell must prove (0002 CI02).
@@ -367,7 +369,7 @@ def check_document(document: dict, text: str, pins: dict, targets: set[str], goa
         if not str(job.get("timeout-minutes", "")).isdigit() or int(job["timeout-minutes"]) <= 0:
             errors.append(f"{name}: explicit positive timeout-minutes required")
         if name == "native":
-            errors.extend(check_matrix(name, job, [floor, preferred]))
+            errors.extend(check_matrix(name, job, cicd_profile.compiler_versions(floor, preferred)))
         elif name == "race":
             errors.extend(check_matrix(name, job, [preferred]))
         elif name == "conformance" and (job.get("runs-on") != "ubuntu-latest" or "strategy" in job):

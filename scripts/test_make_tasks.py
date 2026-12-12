@@ -165,11 +165,11 @@ class TestMakeFoundation(unittest.TestCase):
 
     def test_documentation_tool_identity_controls(self):
         pins = json.loads((make_tasks.ROOT / "tools/versions.json").read_text())
-        valid = "fixture: go1.27.4\n\tpath\tgithub.com/mgechev/revive\n\tmod\tgithub.com/mgechev/revive\tv1.17.1\th1:fixture\n"
+        valid = "fixture: go1.27.5\n\tpath\tgithub.com/mgechev/revive\n\tmod\tgithub.com/mgechev/revive\tv1.17.1\th1:fixture\n"
         for name, output, code in (("valid", valid, 0),
                                    ("wrong-version", valid.replace("v1.17.1", "v1.0.0"), 0),
-                                   ("wrong-builder", valid.replace("go1.27.4", "go1.26.0"), 0),
-                                   ("missing-module", "fixture: go1.27.4\n", 0),
+                                   ("wrong-builder", valid.replace("go1.27.5", "go1.26.0"), 0),
+                                   ("missing-module", "fixture: go1.27.5\n", 0),
                                    ("failed-reader", valid, 1)):
             with self.subTest(case=name), patch.object(gate_common, "run", return_value=subprocess.CompletedProcess([], code, output, "")):
                 errors = gate_common.revive(make_tasks.ROOT, pins, "fixture")[1]

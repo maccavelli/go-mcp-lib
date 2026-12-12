@@ -435,10 +435,26 @@ class TestLC08HonestReadiness(unittest.TestCase):
         roles = {cell["role"] for cell in cells}
         self.assertEqual(roles, {"darwin-session", "linux-standalone", "windows-native", "wsl-linux"})
         baseline = [cell for cell in cells if cell["leaf"] == "test"]
-        self.assertEqual(len(baseline), 4 * 2 * 3, "FAIL eight environment/compiler cells times three modules")
+        self.assertEqual(len(baseline), 4 * 1 * 3, "FAIL four environment cells times one compiler times three modules")
         race = [cell for cell in cells if cell["leaf"] == "race"]
         self.assertEqual({(cell["role"], cell["go"]) for cell in race},
-                         {(role, "1.27.4") for role in ("darwin-session", "linux-standalone", "windows-native")})
+                         {(role, "1.27.5") for role in ("darwin-session", "linux-standalone", "windows-native")})
+
+    def test_compiler_versions_collapse_equal_pins(self):
+        """0020 S22: equal floor and preferred are one compiler; unequal are the floor then the preferred."""
+        self.assertEqual(cicd_profile.compiler_versions("1.27.5", "1.27.5"), ["1.27.5"])
+        self.assertEqual(cicd_profile.compiler_versions("1.27.0", "1.27.5"), ["1.27.0", "1.27.5"])
+
+    def test_floor_below_preferred_keeps_two_compilers(self):
+        profile = copy.deepcopy(real_profile())
+        profile["go"]["floor"] = "1.27.0"
+        cells = cicd_profile.required_cells(profile)
+        baseline = [cell for cell in cells if cell["leaf"] == "test"]
+        self.assertEqual(len(baseline), 4 * 2 * 3, "FAIL four environment cells times two compilers times three modules")
+        self.assertEqual({cell["go"] for cell in baseline}, {"1.27.0", "1.27.5"})
+        race = [cell for cell in cells if cell["leaf"] == "race"]
+        self.assertEqual({cell["go"] for cell in race}, {"1.27.5"}, "FAIL race runs at the preferred Go only")
+        self.assertEqual(cicd_profile.certify(profile, passing_results(profile)), [])
 
     def test_every_incomplete_or_wrong_result_prevents_readiness(self):
         profile = real_profile()
@@ -634,7 +650,7 @@ class TestLC11FleetRunners(unittest.TestCase):
 
     def test_wrong_environment_substitution_and_unreachable_host_fail(self):
         profile = real_profile()
-        good = {"platform": "linux/amd64", "wsl": False, "go": "go1.27.4"}
+        good = {"platform": "linux/amd64", "wsl": False, "go": "go1.27.5"}
         self.assertEqual(cicd_runtime.environment_errors(profile["roles"]["linux-standalone"], good), [])
         cases = {
             "wsl-substitutes-linux": ("linux-standalone", dict(good, wsl=True)),
@@ -757,7 +773,7 @@ class TestLC13SharedExecution(unittest.TestCase):
             launches.append(1)
             gate.wait(2)
             return {"status": "pass"}
-        context = {"module": "runtime", "go": "1.27.4", "cgo": "0"}
+        context = {"module": "runtime", "go": "1.27.5", "cgo": "0"}
         threads = [threading.Thread(target=executor.request, args=("generated", context, consumer, action))
                    for consumer in ("generate-check", "build-check", "preflight")]
         for thread in threads:
@@ -843,7 +859,7 @@ class TestLC14CoverageEquivalence(unittest.TestCase):
 class TestLC15ReuseInvalidation(unittest.TestCase):
     def test_every_context_field_changes_identity(self):
         base = {"snapshot": "t1", "inputs": "i1", "tool": "lint-2.15.0", "platform": "linux/amd64", "role": "linux-standalone",
-                "go": "1.27.4", "tags": "", "cgo": "0", "race": False, "workspace": "off", "fixture": "clean",
+                "go": "1.27.5", "tags": "", "cgo": "0", "race": False, "workspace": "off", "fixture": "clean",
                 "history": "c1", "modules": ["runtime", "generator", "fleet"], "count": "1"}
         key = cicd_runtime.identity("test", base)
         for field, value in (("snapshot", "t2"), ("inputs", "i2"), ("tool", "lint-2.16.0"), ("platform", "windows/amd64"),
@@ -872,8 +888,8 @@ class TestLC16CostAccounting(unittest.TestCase):
         recorder = cicd_runtime.CostRecorder()
         executor = cicd_runtime.SharedExecutor(recorder)
         executor.request("test", {"go": "1.27.0"}, "matrix", lambda: {"status": "pass"})
-        executor.request("test", {"go": "1.27.4"}, "matrix", lambda: {"status": "pass"})
-        executor.request("test", {"go": "1.27.4"}, "pre-add-check", lambda: {"status": "pass"})
+        executor.request("test", {"go": "1.27.5"}, "matrix", lambda: {"status": "pass"})
+        executor.request("test", {"go": "1.27.5"}, "pre-add-check", lambda: {"status": "pass"})
         recorder.job("linux-standalone", queue_wait=12.0, transfer=3.0, execution=100.0, wall=115.0, status="pass")
         report = recorder.report()
         self.assertEqual((report["launches"], report["reused"]), (2, 1))

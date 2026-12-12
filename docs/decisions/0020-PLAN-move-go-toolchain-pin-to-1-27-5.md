@@ -1,0 +1,438 @@
+---
+status: in-progress
+date: 2026-12-11
+associated-madr: "0020-MADR-move-go-toolchain-pin-to-1-27-5.md"
+---
+
+# Implement the move of the Go toolchain pin and the floor to 1.27.5
+
+Associated MADR: [0020-MADR-move-go-toolchain-pin-to-1-27-5.md](0020-MADR-move-go-toolchain-pin-to-1-27-5.md)
+
+## Goal
+
+Every Go pin of this repository reads 1.27.5: `go 1.27.5` with no `toolchain`
+line in all three modules, `floor` and `toolchain` in `tools/versions.json`,
+`floor` and `preferred` in the profile, and every CI cell. The contract
+collapses equal pins to one compiler and still tests two. The generator
+identity chain is refreshed, the gate and `govulncheck` are clean, and CI on
+the owner's push runs every cell at go1.27.5.
+
+## Scope
+
+In: the files below, `go mod tidy` per module (with the root's two
+requirement moves, MADR S23), the generator identity refresh (S24), the
+changelog entry (S15) and the records index. Out: dependency versions,
+golangci-lint and Revive versions, the three uncalled `govulncheck` findings,
+any tag or push, any other repository.
+
+Predecessors: none. This repository consumes no fleet library whose pin moves
+in this program. Its `make preflight` occupies every fleet host at once, so the
+coordinator runs it in its own wave (the review's wave 4).
+
+### Files that change together, and the test that proves each
+
+| File | Change | Proof |
+| :--- | :--- | :--- |
+| `go.mod:3,5`, `cmd/mcpgen/go.mod:3,5`, `fleet/go.mod:3,5` | `go 1.27.5`, `toolchain` line removed (`go mod edit -go=1.27.5 -toolchain=none`, root first) | S2's checks |
+| `go.mod:7-22` (root only) | tidy moves `github.com/yosida95/uritemplate/v3 v3.0.2` and `golang.org/x/sys v0.41.0` to the direct block (S23) | `go mod tidy -diff` exit 0; `go mod edit -json` requirement set unchanged |
+| `tools/versions.json:4`, `:5`, `:29` | `floor` `1.27.5`, `toolchain` `go1.27.5`, `built-with-go` `1.27.5` | `test_cicd_contract.py::test_profile_matches_the_executing_owners`; `setup.go` in `make preflight`; `scripts/test_gate.py`; `test_make_tasks.py::test_documentation_tool_identity_controls`; `make lint-selftest` |
+| `tools/cicd-profile.json:15-16`, `:414`, `:416` | `floor` and `preferred` `1.27.5`; context "at Go 1.27.5"; evidence "receipt results: four environment cells times one compiler times three modules" | `cicd_profile.py:184` via `test_real_profile_covers_every_area` |
+| `scripts/cicd_profile.py` | new `compiler_versions(floor: str, preferred: str) -> list[str]`, returning `list(dict.fromkeys((floor, preferred)))`; `required_cells` (`:241`) uses it | the new and changed tests in `test_cicd_contract.py` |
+| `scripts/verify_workflow.py:370` | native: `check_matrix(name, job, cicd_profile.compiler_versions(floor, preferred))`; `:279` and `:313` sets unchanged | `test_verify_workflow.py` (below) |
+| `scripts/cicd_cell.py:146` | `for go in cicd_profile.compiler_versions(floor, preferred):` | `make preflight` receipt certified (a duplicate row is refused, `cicd_profile.py:282-283`) |
+| `scripts/probe_output_retention.py:75` | iterates `compiler_versions(pins["floor"], pins["toolchain"].removeprefix("go"))` | `python3 -B -m py_compile`; the helper's unit test |
+| `.github/workflows/verify.yml` | delete the floor cells `:58-61`, `:66-69`, `:74-77`; `1.27.4` to `1.27.5` at `:65,73,81,99,126,130,134,184,189` and the job name `:164`; header `:7`: native runs "at the floor and preferred Go (one cell per target while they are equal)" | `test_verify_workflow.py::test_repository_workflow_satisfies_the_contract` |
+| `scripts/ci_summary.py:11` | docstring example `--go 1.27.5` | read |
+| `scripts/test_cicd_contract.py:438`, `:441` | `4 * 1 * 3`, message "FAIL four environment cells times one compiler times three modules"; race set at `"1.27.5"` | itself |
+| `scripts/test_cicd_contract.py` (new tests) | `compiler_versions` unit cases (equal pins give one, unequal give floor then preferred); a synthetic profile (`real_profile()` deep-copied, `floor` `1.27.0`) gives `4 * 2 * 3` `test` cells and race at the preferred Go only | seen failing on a scratch copy with deduplication removed |
+| `scripts/test_cicd_contract.py:637,760,846,875-876` | `1.27.5` | itself |
+| `scripts/test_verify_workflow.py:53-57` | `drop-cell` re-anchored on the native Windows cell at `go: "1.27.5"` (its first occurrence is the native job) | the plant case |
+| `scripts/test_verify_workflow.py:76` | `floor-runs-preferred` becomes `cell-go-unpinned`: literal `"1.26.0"`, expected text "not a pinned Go version" (`verify_workflow.py:279`). A literal `"1.27.5"` would equal every cell's Go and pass vacuously | the plant case |
+| `scripts/test_verify_workflow.py` (new tests) | (1) synthetic two-compiler contract: pins with `floor` `1.27.0`, the real workflow with a `1.27.0` cell inserted before each native cell (three insertions, count asserted), `check_document` returns no error; the `floor-runs-preferred` plant (`go-version: "1.27.5"` in place of `${{ matrix.go }}`) on it is caught ("not the cell's Go"). (2) a real workflow with the native linux cell duplicated is refused ("native matrix") | seen failing on a scratch copy with deduplication removed |
+| `scripts/test_ci_summary.py:97-98,125` | fixture `go1.27.5` | itself |
+| `scripts/test_cicd_receipt.py:31,126,263`, `:337` | fixtures `go1.27.5`; the `:337` plant `go1.27.6` | itself; the plant seen failing at the pin |
+| `scripts/test_make_tasks.py:168,171,172` | `go1.27.5` (keep `go1.26.0` as the wrong builder) | itself |
+| `scripts/test_gate.py:269` | `go1.27.5` | itself |
+| `scripts/test_r5_review.py:16-23` | candidate files read with `git show be8bbcf:<name>` instead of the working tree (S25) | itself, exit 0 |
+| `scripts/refresh_generation_pins.py` (new) | the identity refresh of S24, specified below | `scripts/test_refresh_generation_pins.py`; `make generate-check` |
+| `docs/decisions/0002-MADR-build-schema-driven-mcp-framework.md` | dated pointer note (build phase): `scripts/refresh_generation_pins.py` is the standing route for Go-pin-only generator input changes and refuses any other field (0020 S24, owner QB) | `make check-records` |
+| `scripts/test_refresh_generation_pins.py` (new); `scripts/make_tasks.py:36-38` | its plants; added to `SELFTESTS` | `make gate-selftest` |
+| `schema/generation-profile.json`, `schema/sdk-map.json:476`, `cmd/mcpgen/internal/profile/pins.go:9`, `protocol/api.json:9`, `protocol/generated-manifest.json`, `tools/r2-candidate-migration.json`, new `tools/r2-candidate-migration-pre-0020.json` | written by the refresh script and `mcpgen generate`; no hand edit | `go run . check` exit 0 in `cmd/mcpgen`; the `cmd/mcpgen` tests in `make preflight` |
+| `CHANGELOG.md:15-17` | `### Changed` above `### Fixed` under `[Unreleased]`: "The minimum Go version of every module is now 1.27.5, for the Go security advisories of 2026-12-11; the development and CI toolchain is go1.27.5." | `make markdownlint`; read |
+| `docs/README.md:49-50` | the two 0020 rows: title and status | `make check-records` |
+
+### Stays (test data or history, not pins; each verified in Phase 0)
+
+* The `go 1.27.0` scratch modules: `cmd/mcpgen/internal/sdkmap/repair_test.go:137`,
+  `cmd/mcpgen/lint_runner_test.go:41`, `fleet/recall/testdata/legacyrecall/go.mod.txt:3`,
+  `internal/contracttest/legacypeer/go.mod.txt:3`,
+  `internal/contracttest/consumers/legacypeer/go.mod.txt:3`,
+  `scripts/probe_output_retention.py:68`, `scripts/test_gate.py:43,83`,
+  `scripts/test_library_layout.py:19-25,162,184`, `scripts/test_make_tasks.py:333`.
+  The legacy peers require only go-sdk v1.6.1, and the layout consumer replaces
+  a synthetic library at `go 1.27.0`, so none inherits the new floor.
+* `scripts/test_ci_summary.py:115` (a wrong-version case);
+  `scripts/test_cicd_contract.py:850`, `:874` (identity and deduplication data).
+* `scripts/test_refresh_generation_pins.py:36`, `:44`, `:45` (added by this change;
+  amendment 2026-12-11, pass 2): the `go1.27.4` and `1.27.4` strings are the
+  `be8bbcf` fixture the refresher test edits from, correct in the test.
+* `CHANGELOG.md:159` and every record in `docs/decisions/` and `docs/reports/`.
+* `verify.yml`'s native "Set up the cell's Go" step (`:103-107`): with equal
+  pins it reinstalls the same Go; `check_toolchains` walks it and the next Go
+  minor needs it.
+* `scripts/qualify_r5_floor.py` and the other one-off `qualify_*.py` scripts:
+  they read the pins at run time (`qualify_r5_floor.py:35`, `:59`) and are not
+  run by this plan.
+* `tools/versions.json:21-24` (`require-status` prose for `uritemplate`).
+
+### The refresh script (S24)
+
+`scripts/refresh_generation_pins.py --base <commit> --label <NNNN>`, Python 3.12
+standard library, `subprocess` with argument lists, modelled on
+`scripts/review_r5_generation.py:29-164`. It reads base files with
+`git show <base>:<path>` and runs Go with `GOWORK=off`,
+`GOFLAGS=-mod=readonly`. In order, stopping on the first refusal with a
+`report()` FAIL line (`gate_common.report`):
+
+1. Refuse unless the inputs differ from the base only in Go pins:
+   `go mod edit -json` of the base and current root `go.mod` are equal as whole
+   documents once `Go` and `Toolchain` are removed and each `Require`'s
+   `Indirect` flag is normalised (so `Module`, `Require`, `Replace`, `Exclude`,
+   `Retract`, `Godebug`, `Tool` and `Ignore`, and any field added later, are all
+   compared; owner, QB); `go.sum` is byte-equal;
+   `tools/versions.json` is equal with `go.floor`, `go.toolchain` and
+   `lint.golangci-lint.built-with-go` masked.
+2. Refuse unless `schema/generation-profile.json`, `schema/sdk-map.json` and
+   `cmd/mcpgen/internal/profile/pins.go` equal the base, or equal what step 3
+   computes (a re-run is idempotent), and unless re-serialising each JSON file
+   with `json.dumps(..., indent=2) + "\n"` reproduces its base bytes.
+3. Compute and write: the SDK context digest, sha256 of `go.mod`, `go.sum`,
+   then each `*.go` of the SDK `mcp` package in name order as name, NUL, body
+   (`cmd/mcpgen/internal/sdkmap/audit.go:202-219`), with the SDK directory from
+   `go list -m -json <module>`, whose `Version` and `Sum` must equal
+   `sdk-map.json`'s; `sdk-map.json`'s `sdk-context-sha256`; the profile's
+   `bytes` and `sha256` for `go.mod`, `go.sum`, `tools/versions.json` and
+   `schema/sdk-map.json`; and `pins.go`'s `ProfileSHA256`, replacing exactly
+   one occurrence of the base digest. Assert each write landed.
+4. Run `go run . check --repo ../.. --format json` in `cmd/mcpgen`. Refuse
+   unless it exits 1 with drift exactly `{api.json, generated-manifest.json}`,
+   no unowned or interrupted entries, and compile qualification passed for
+   `.` and `cmd/mcpgen` on `windows/amd64`, `linux/amd64` and `darwin/arm64`
+   (as `review_r5_generation.py:131-148`); and unless `go run . inspect`'s
+   `api.json` differs from the base only in `sdk-context-sha256` (as `:80-87`).
+5. Archive the base `tools/r2-candidate-migration.json` as
+   `tools/r2-candidate-migration-pre-<label>.json` (refuse an existing archive
+   with other bytes), write the new migration record, run `go run . generate`,
+   and refuse unless each published file's sha256 equals the migration's
+   proposed digest. Then `go run . check` must exit 0.
+
+`scripts/test_r5_review.py` is the model for its tests. They build a temporary
+candidate from the working tree's files as the base, apply a pure pin edit, and
+patch the base reader and the SDK directory. Each case prints a `CONTROL` line
+and fails with `FAIL <case>`. The control: the pure pin edit is accepted, and
+the computed identities equal the candidate files' sha256. The plants, each
+refused: a requirement version change; a `go.sum` byte change; an extra key in
+`tools/versions.json`; an unrelated edit to `generation-profile.json`; an
+unrelated edit to `sdk-map.json`; a second edit in `pins.go`; an `api.json`
+change beyond `sdk-context-sha256`; a `godebug` directive change in `go.mod`
+(and likewise a `tool` or `ignore` change).
+
+## Command conventions
+
+* Listing and inspection run with `GOFLAGS=-mod=readonly` and `GOWORK=off`:
+  `go list`, `go mod why`, `go mod tidy -diff`, `go mod edit -json`,
+  `govulncheck`. Only `go mod edit -go=... -toolchain=none` and `go mod tidy`
+  in Phase 1 step 3 may write `go.mod` or `go.sum`. A listing that fails for
+  want of a `go.sum` entry is reported, never repaired by switching to
+  `-mod=mod`.
+* Heavy work goes through the queues, one heavy run per host. `make
+  setup-network`, `make gate-selftest`, `make lint-selftest` and `make
+  generate-check` queue themselves under `run-heavy` on this macOS machine
+  (`scripts/make_tasks.py:183-195`); do not wrap them. The refresh script runs
+  as `~/.agents/skills/available-dev-hosts/scripts/run-heavy -- python3 -B
+  scripts/refresh_generation_pins.py ...`. `make preflight` runs alone and
+  unwrapped (Phase 2).
+* Python tests run as `python3 -B -m unittest <module>` from `scripts/`.
+
+## Grounding Reference
+
+The cited lines are in the MADR's "Where the Go version lives (grounding at
+`53010eb`)", its "Facts verified for this record" and its state table. Phase 0
+re-checks them at HEAD; a drift is a dated deviation entry below.
+
+## Prerequisites
+
+* The MADR is `accepted` (no open row) and the owner has approved this plan and
+  said `proceed`.
+* The coordinator has given Phase 2 its own wave: no other heavy run on any
+  fleet host while `make preflight` runs.
+
+## Phase 0: re-ground (read-only, no edit)
+
+Exit: no blocker, every cited line matches HEAD, or the drift is a dated
+deviation entry in this plan.
+
+1. `git rev-parse HEAD` (this is `<base>` for the refresh script),
+   `git status --porcelain` (clean apart from this pair, or apply S19).
+2. `git grep -n -F 1.27.4` and `git grep -n -F 1.27.0` outside
+   `docs/decisions` and `docs/reports`; the hits must equal the file table and
+   "Stays", line for line.
+3. `go version` on this macOS machine is go1.27.5; `go env GOTOOLCHAIN`.
+4. Per module, with the listing flags above: `go list -m all`,
+   `go mod why -m golang.org/x/net golang.org/x/crypto`, `go mod tidy -diff`
+   (root exit 1 with exactly the two S23 moves; `cmd/mcpgen` and `fleet` exit
+   0), and `govulncheck -show verbose ./...`, saved to the scratch directory;
+   attribute GO-2026-6629, -5970 and -5024 to their modules and fixed versions
+   as follow-ups.
+5. Re-run the branch-protection and rulesets queries (S16) and the sibling
+   `go.mod` search for `maccavelli/go-mcp-lib` (S11).
+6. Confirm the S24 chain at HEAD: the sha256 of `go.mod`, `go.sum` and
+   `tools/versions.json` equal `schema/generation-profile.json`'s, and
+   `pins.go:9` equals the profile's own sha256.
+
+## Phase 1: edit, tidy, refresh, test (one change)
+
+Exit: no blocker, every state-table row's check passes, every plant caught.
+
+1. Red first, on a scratch copy (`git archive HEAD` extracted, or a scratch
+   clone where `git show` is needed), never the working tree:
+   1. Edit only `tools/versions.json:5` to `go1.27.5`; `test_cicd_contract` and
+      `test_verify_workflow` must fail (profile and workflow disagree).
+   2. Apply the whole file table except the refresh. Set the
+      `test_cicd_receipt.py:337` plant to `go1.27.5`; that case must fail.
+   3. Make `compiler_versions` return `[floor, preferred]`: the real-profile
+      count test (24 cells, want 12), `test_repository_workflow_satisfies_the_contract`
+      and the duplicate-cell test must fail.
+   4. Revert `test_r5_review.py` to read the working tree; it must fail
+      ("go.mod exceeds the reviewed unchanged-version promotion").
+   5. Run `test_refresh_generation_pins.py` with each refusal disabled in turn;
+      the matching plant must fail. This includes the `godebug` plant with step 1 comparing only the old field set.
+
+   Record each failure, with its message, in the execution record.
+2. Apply the file table's hand edits in the working tree.
+3. `go mod edit -go=1.27.5 -toolchain=none` in the root, then `cmd/mcpgen`,
+   then `fleet`; then `go mod tidy` in each, `GOWORK=off`. Check S2 and S23:
+   `go mod tidy -diff` exit 0 and `go list -m -f '{{.GoVersion}}'` `1.27.5` per
+   module, `git diff -- '*go.sum'` empty, `git grep -n '^toolchain' -- '*go.mod'`
+   empty, the root diff is the `go` line, the removed `toolchain` line and the
+   two moves only.
+4. Run the refresh script under `run-heavy` with `--base <Phase 0 HEAD>
+   --label 0020`; then `make generate-check`.
+5. `make setup-network` on this macOS machine; then `golangci-lint --version`
+   shows `built with go1.27.5`, and `go version -m` on the installed Revive
+   shows go1.27.5. The other hosts rebuild in Phase 2's setup leaves.
+6. Run every Python test named in the table, `test_r5_review` and
+   `test_refresh_generation_pins`; then `make lint-selftest gate-selftest`.
+7. `CHANGELOG.md`, `docs/README.md` and the dated pointer note in `0002-MADR-build-schema-driven-mcp-framework.md` as in the table.
+8. `make check-records`, `make markdownlint`; `git grep -n -F 1.27.4` outside
+   `docs/decisions` and `docs/reports` returns nothing.
+9. Stage by path only (S19); the owner commits.
+
+## Phase 2: the full gate and vulnerability evidence
+
+Exit: no blocker, receipt certified, no advisory above reachable.
+
+1. `make preflight`, once, from this macOS machine, unwrapped, in the
+   coordinator's preflight wave. It refuses a queued worker
+   (`scripts/make_tasks.py:181-182`) and dispatches its own legs: darwin
+   through `run-heavy`, Linux and native Windows through `run-on-host` with
+   `--race`, WSL with `--distro` and no race (`scripts/cicd_runtime.py:174-187`).
+   Each leg waits in its host's queue, and WSL shares the Windows laptop's one
+   native queue. The receipt must certify twelve `test` cells, race on three
+   roles and every session and every-role leaf.
+2. Per module, `govulncheck ./...` reports none of GO-2026-7037, -7038, -7039,
+   -7049, -7051, -7052; `make vuln-evidence` passes.
+3. `go build -o <scratch>/mcpgen .` in `cmd/mcpgen` and `go version -m` on it
+   show go1.27.5 (the one buildable binary; it is not shipped).
+4. Fix nothing outside the plan; a failure that is not this change is a
+   follow-up, reported with evidence.
+
+## Phase 3: CI on the owner's push (the final check)
+
+Exit: every cell reports go1.27.5.
+
+The owner pushes. Check the seven jobs, three native, three race and one
+conformance, plus `summary`. Each `Check native identity` step must pass at
+1.27.5. If `setup-go` cannot resolve `1.27.5` on a runner image, or any cell
+reports another Go, stop and report; do not loosen `GOTOOLCHAIN: local` and do
+not restore a floor cell. The fix is a plan deviation first.
+
+## Verification
+
+* The commands of Phases 1 and 2 with their exit codes and log paths, and the
+  red-first failures of Phase 1 step 1.
+* `git grep --cached -n -F 1.27.4 -- ':!docs/decisions' ':!docs/reports'` returns
+  only the three "Stays" lines of `scripts/test_refresh_generation_pins.py`
+  (`:36`, `:44`, `:45`; amended 2026-12-11, pass 2: the original check said
+  "returns nothing", and `git grep` skips untracked files);
+  `git grep -n '^toolchain' -- '*go.mod'` returns nothing.
+* `go run . check` exit 0 in `cmd/mcpgen`.
+* The `make preflight` receipt for all four legs.
+* `govulncheck` per module, clean of the six advisories.
+* CI on the owner's push, Phase 3.
+
+## Rollback
+
+Rollout is one commit by the owner, then the owner's push. No tag (S14): the
+raised floor reaches consumers with the next root or `fleet` release.
+
+Rollback is a revert of the commit (S20), which also restores the generator
+identity chain and the migration record. Then re-run `make setup-network` so
+the tools match the reverted pin. Nothing migrates.
+
+## Completion Criteria
+
+* Every state-table row of the MADR is checked, none open.
+* The plants of Phase 1 step 1 are caught; the Phase 2 gate and `govulncheck`
+  exit 0 per module; Phase 3 shows go1.27.5 in every cell.
+* The execution record names the commit, each command with its exit code and
+  log path, and what was not done (tags, pushes, the three uncalled findings).
+
+## Execution Record
+
+Pass 1, 2026-12-11. MADR set to `accepted`, this plan to `in-progress`. Logs are
+scratch files prefixed `w4-gml-`; each exit status was captured before any
+filter.
+
+### Phase 0 (read-only)
+
+* HEAD `53010eb8a814dd2dfcbaa835836d60accb81db7c`; tree clean apart from this
+  pair and its index row; `go version` go1.27.5, `GOTOOLCHAIN` go1.27.5.
+* `git grep -F 1.27.4` and `-F 1.27.0` outside `docs/decisions` and
+  `docs/reports` equal the file table and "Stays" line for line.
+* `go mod tidy -diff`: root exit 1 with exactly the two S23 moves,
+  `cmd/mcpgen` exit 0, `fleet` exit 0. `go mod why -m` for `golang.org/x/net`
+  and `golang.org/x/crypto`: "main module does not need module" in all three.
+* `govulncheck -show verbose ./...`: exit 0 in all three; root and `fleet` report
+  GO-2026-6629 and GO-2026-5970 (`golang.org/x/text` v0.14.0, fixed v0.41.0 and
+  v0.39.0) and GO-2026-5024 (`golang.org/x/sys` v0.41.0, fixed v0.44.0), none
+  called; `cmd/mcpgen` reports none. Follow-ups, not in this plan.
+* `main` has no branch protection and there are no rulesets (GitHub API); the
+  only sibling `go.mod` requiring this library is `mcp-server-duckduckgo`.
+* S24 chain at HEAD: sha256 and sizes of `go.mod`, `go.sum` and
+  `tools/versions.json` equal `schema/generation-profile.json`; `pins.go:9`
+  equals the profile's own sha256 (`d92cecaf...`).
+
+### Phase 1
+
+* Red first, on scratch copies: (1) only `tools/versions.json` `toolchain` moved:
+  `test_cicd_contract` fails ("profile Go pins differ from tools/versions.json")
+  and `test_verify_workflow` fails ("native matrix: cells ... != required ...").
+  (2) with the file table applied and the `test_cicd_receipt.py:337` plant at the
+  pin, `AssertionError: 0 != 1 : FAIL changed local tool accepted`; at `go1.27.6`
+  the module passes. (3) `compiler_versions` returning `[floor, preferred]`:
+  `test_compiler_versions_collapse_equal_pins` (`['1.27.5', '1.27.5'] !=
+  ['1.27.5']`), `test_complete_results_certify` ("duplicate result"),
+  `test_repository_workflow_satisfies_the_contract` and the new
+  duplicated-cells test ("FAIL duplicated cells not caught: []") fail. (4) the
+  old `test_r5_review.py` against the edited `go.mod`: `ValueError: go.mod
+  exceeds the reviewed unchanged-version promotion`. (5) the old
+  `test_verify_workflow.py` against the new workflow: `plant anchor missing:
+  drop-cell`. (6) `go run . check` in `cmd/mcpgen` on the scratch copy before
+  the refresh: exit 1, "profile: go.mod: unreviewed-input: input differs from its
+  reviewed identity".
+* Refresher plants (each refusal replaced by `pass` in a scratch clone, the
+  matching case fails): go.mod comparison off fails `requirement-version`,
+  `godebug`, `tool`, `ignore`; the old field set (`IGNORED` extended with
+  `GoDebug`, `Tool`, `Ignore`) fails `godebug`, `tool`, `ignore`; `go.sum` check
+  off fails `go-sum`; versions check off fails `versions-extra-key`; derived-edit
+  check off fails `profile-edit`, `sdk-map-edit`, `pins-second-edit`; `check_api`
+  off fails the API test. The control (a pure pin edit on the R5 base) is accepted
+  with identities equal to the candidate files' sha256.
+* Note: the `go mod edit -json` key for the `godebug` directive is `GoDebug`
+  (not `Godebug`); the refresher compares every key except `Go` and `Toolchain`,
+  so the spelling matters only to the plant that extends the ignored set.
+* Edits as in the file table. `go mod edit -go=1.27.5 -toolchain=none` then
+  `go mod tidy`, root, `cmd/mcpgen`, `fleet`: `go mod tidy -diff` exit 0 and
+  `go list -m -f '{{.GoVersion}}'` `1.27.5` in each, `git diff -- '*go.sum'`
+  empty, `git grep '^toolchain' -- '*go.mod'` empty, `go build ./...` exit 0, root
+  diff is the `go` line, the removed `toolchain` line and the two moves.
+* `scripts/refresh_generation_pins.py --base 53010eb... --label 0020` under
+  `run-heavy`: exit 0, "identities refreshed; six native-target compile reports
+  passed; published and checked"; a second run exits 0, "generation already
+  installed". The only `protocol/api.json` change is `sdk-context-sha256`.
+  `make generate-check` exit 0. `make setup-network` exit 0:
+  `golangci-lint --version` "built with go1.27.5"; `go version -m` of the Revive
+  at `.cache/tools/Darwin-arm64/revive` "go1.27.5".
+* Python tests (`test_ci_summary`, `test_cicd_contract`, `test_cicd_receipt`,
+  `test_make_tasks`, `test_gate`, `test_verify_workflow`, `test_r5_review`,
+  `test_refresh_generation_pins`): 144 tests, OK. `make lint-selftest` exit 0,
+  `make gate-selftest` exit 0 (includes the refresher plants),
+  `make check-records` exit 0, `make markdownlint` exit 0, `make
+  inventory-check` exit 0, `make pre-add-check` exit 0 (390 s). `git grep -F
+  1.27.4` outside `docs/decisions` and `docs/reports` and `git grep '^toolchain'
+  -- '*go.mod'` return nothing. Correction, 2026-12-11 (pass 2): that grep ran
+  while `scripts/test_refresh_generation_pins.py` was untracked, and `git grep`
+  skips untracked files. With the file staged,
+  `git grep --cached -F 1.27.4 -- ':!docs/decisions' ':!docs/reports'` returns
+  its lines `:36`, `:44`, `:45` (the `be8bbcf` fixture strings, now listed under
+  "Stays"); the `^toolchain` grep still returns nothing.
+* Staged by path; the owner commits.
+
+### Phase 2
+
+* Steps 2 and 3 done: `govulncheck -show verbose ./...` exit 0 in all three
+  modules and none of GO-2026-7037, -7038, -7039, -7049, -7051, -7052 appears
+  (the three uncalled findings of Phase 0 remain, root and `fleet`); `make
+  vuln-evidence` exit 0 ("0 called of 3 known vulnerabilities"; its log line
+  "vuln-evidence 53010eb8...: pass" names HEAD but the leaf scanned the edited
+  working tree, so it is evidence for the edited tree, not for a commit;
+  `make preflight` on the owner's commit reruns the leaf and replaces it); `go build` of
+  `cmd/mcpgen` reports go1.27.5.
+* Step 1 (`make preflight`) is not run to completion. One unwrapped run exited 2
+  in the planning stage, before any host job was dispatched: "gate tooling
+  scripts/cicd_cell.py, scripts/cicd_profile.py, scripts/make_tasks.py,
+  tools/cicd-profile.json, tools/versions.json differs from candidate 53010eb8a814;
+  commit it before preflight" (`scripts/preflight.py:36`: the exact-commit
+  qualification runs the committed gates).
+
+### Pass 2, 2026-12-11 (code-review findings)
+
+Logs are scratch files prefixed `w4b-gml-`.
+
+* Finding 1: the three `go1.27.4` lines of `scripts/test_refresh_generation_pins.py`
+  are listed under "Stays"; the Phase 1 grep claim is corrected above and the
+  Verification check is narrowed (dated amendments in this plan and in the MADR's S10).
+* Finding 2: see the deviation entry "two test departures" below.
+* Finding 3: `scripts/test_cicd_contract.py:438`, the `4 * 1 * 3` count, seen
+  failing alone on a scratch copy (log `w4b-gml-plant.log`). Plant:
+  `required_cells` in `scripts/cicd_profile.py` limited to the first two modules
+  for `cell` leaves. Certify at `:433` passed (results are derived from the
+  required cells) and the count failed: `AssertionError: 8 != 12 : FAIL four
+  environment cells times one compiler times three modules`.
+* Finding 4: `windows_floor` renamed `windows_native_cell` in
+  `scripts/test_verify_workflow.py`.
+* Finding 5: the vuln-evidence wording corrected in Phase 2 above.
+* Finding 6: the `go mod edit -json` key is `GoDebug`; see the dated note below
+  and in the MADR (S24).
+
+### Deviation, 2026-12-11: two test departures
+
+Evidence: (a) `scripts/test_verify_workflow.py:127-134` duplicates all three
+native cells; this plan (file table, `test_verify_workflow.py` new tests, item 2)
+said only the native linux cell, which is refused even without deduplication.
+(b) `scripts/test_refresh_generation_pins.py:19` uses the fixed base `be8bbcf`
+and the live module cache, not a temporary candidate built from the working tree
+(Phase 1 "tests build a temporary candidate"). Owner ruling, 2026-12-11, on both:
+"Accept both, record them (Recommended)". Resolution: both stand as built. (a) is
+stronger than planned, since only all three duplicated cells fail without
+deduplication; (b) makes the tests independent of later working-tree edits.
+Consequence of doing nothing: the tests would differ from the plan unrecorded.
+
+### Note, 2026-12-11: `GoDebug`
+
+The `go mod edit -json` key for the `godebug` directive is `GoDebug`; the records
+above and in the MADR (S24) and the plan's step 1 spell it `Godebug`. Read every
+`Godebug` there as `GoDebug`; the refresher compares every key, so behaviour is
+unchanged.
+
+### Deviation, 2026-12-11: preflight needs the commit first
+
+Evidence: `make preflight` refuses while the gate tooling differs from `HEAD`
+(`scripts/preflight.py:36`, log `w4-gml-preflight.log`); this plan's Phase 1 ends
+at staging and Phase 2 starts with preflight, which no ordering of unstaged work
+can satisfy. Pre-existing: the rule is the repository's, and 0016 Phase 7 relies
+on it. Resolution: the owner commits the staged change, then `make preflight`
+runs once, unwrapped, on that commit, then Phase 3. Consequence of doing
+nothing: the receipt for the new pins does not exist and the push is unqualified.
+No plan text changes; Phase 2 step 1 waits for the commit.

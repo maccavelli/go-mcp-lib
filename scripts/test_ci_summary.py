@@ -94,8 +94,8 @@ class TestCI06CISummary(unittest.TestCase):
 
 
 GO_ENV = {"GOOS": "linux", "GOARCH": "amd64", "GOHOSTOS": "linux", "GOHOSTARCH": "amd64",
-          "GOVERSION": "go1.27.4", "CGO_ENABLED": "0"}
-EXPECTED = {"goos": "linux", "goarch": "amd64", "go": "1.27.4", "cgo": "0"}
+          "GOVERSION": "go1.27.5", "CGO_ENABLED": "0"}
+EXPECTED = {"goos": "linux", "goarch": "amd64", "go": "1.27.5", "cgo": "0"}
 
 
 class TestCI02NativeIdentity(unittest.TestCase):
@@ -122,7 +122,7 @@ class TestCI02NativeIdentity(unittest.TestCase):
         print("CONTROL native-emulated: FAIL machine arm64 is not native amd64")
 
     def test_native_command(self):
-        arguments = ["native", "--goos", "linux", "--goarch", "amd64", "--go", "1.27.4", "--cgo", "0"]
+        arguments = ["native", "--goos", "linux", "--goarch", "amd64", "--go", "1.27.5", "--cgo", "0"]
         for returncode, stdout, machine, code in ((0, json.dumps(GO_ENV), "x86_64", 0),
                                                   (0, json.dumps(GO_ENV), "aarch64", 1),
                                                   (2, "", "x86_64", 1),

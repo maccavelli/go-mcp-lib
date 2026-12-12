@@ -2333,6 +2333,19 @@ there against consumer evidence. The root pin stays go-sdk v1.8.0 stable for
 v0.x. This amendment does not certify Stage 7 and does not relax any v1.0
 criterion; it reorders release gates.
 
+### Pointer note 2026-12-11 — Go-pin-only changes to the generator inputs
+
+`go.mod` and `tools/versions.json` stay reviewed generator inputs, so a change
+to them moves the identity chain. For a change that touches only the Go pins,
+`scripts/refresh_generation_pins.py` is the standing route: it refuses every
+`go mod edit -json` field of `go.mod` other than the `go` and `toolchain` lines
+and the tidy moves between the direct and indirect blocks (`GoDebug`, `Tool`
+and `Ignore` included), refreshes the derived identities and publishes through
+`mcpgen generate`. Any other input change keeps the review boundary this record
+sets. Recorded by
+[0020-MADR-move-go-toolchain-pin-to-1-27-5.md](0020-MADR-move-go-toolchain-pin-to-1-27-5.md)
+S24.
+
 ### Source map for review
 
 Local code references are reproducible using repository, revision, path, and

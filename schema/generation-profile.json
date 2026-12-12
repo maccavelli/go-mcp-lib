@@ -1,8 +1,8 @@
 {
   "files": {
     "go.mod": {
-      "bytes": 579,
-      "sha256": "04b3575795604dabc0b7eaf6d4d42dbf0434e3a8d280ac8f6fa84f792fca8e15",
+      "bytes": 535,
+      "sha256": "a1dd59bd6f4d816ed860dd91d9c5fb5985924e8bd05f9a449232f5e144f671a9",
       "version": 0
     },
     "go.sum": {
@@ -22,7 +22,7 @@
     },
     "schema/sdk-map.json": {
       "bytes": 31383,
-      "sha256": "51490b683d0140e258fd61baaab3ebc258324afde229fa3b6882d2d034b04c76",
+      "sha256": "e1cd0b6d4a2d74b0a9230445feb49d461077a193d9a443579f615692dc0e00b9",
       "version": 2
     },
     "schema/semantics.json": {
@@ -32,7 +32,7 @@
     },
     "tools/versions.json": {
       "bytes": 2451,
-      "sha256": "2083260f016c7d507e9cb52f37a43e3fb6fa4471a02916d75ac722c26310093d",
+      "sha256": "a41093ecfb5a821f21152f0b589dd9068018b3df1c0635ebc7268e5bab023c66",
       "version": 0
     }
   },

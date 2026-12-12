@@ -4,9 +4,10 @@
 # implementation. GO_MCP_DEDICATED_RUNNER=1 with CI=true tells scripts/make_tasks.py that this
 # single-tenant runner is its own admitted queue, in place of the fleet's run-heavy.
 #
-# - native: three native targets at the floor and preferred Go, all modules, CGO off. Pinned tools
-#   are prepared with the preferred Go, because setup asserts it and the linters are built with
-#   it. The cell's Go then runs pre-add-check and coverage-check.
+# - native: three native targets at the floor and preferred Go (one cell per target while they are
+#   equal), all modules, CGO off. Pinned tools are prepared with the preferred Go, because setup
+#   asserts it and the linters are built with it. The cell's Go then runs pre-add-check and
+#   coverage-check.
 # - race: preferred Go only, on the three targets. CGO is on for the race step alone.
 # - conformance: once, on linux/amd64 at the preferred Go. The official runner drives protocol
 #   semantics over loopback HTTP and a spawned client adapter, which do not depend on the
@@ -58,27 +59,15 @@ jobs:
           - os: ubuntu-latest
             goos: linux
             goarch: amd64
-            go: "1.27.0"
-          - os: ubuntu-latest
-            goos: linux
-            goarch: amd64
-            go: "1.27.4"
+            go: "1.27.5"
           - os: macos-latest
             goos: darwin
             goarch: arm64
-            go: "1.27.0"
-          - os: macos-latest
-            goos: darwin
-            goarch: arm64
-            go: "1.27.4"
+            go: "1.27.5"
           - os: windows-latest
             goos: windows
             goarch: amd64
-            go: "1.27.0"
-          - os: windows-latest
-            goos: windows
-            goarch: amd64
-            go: "1.27.4"
+            go: "1.27.5"
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +85,7 @@ jobs:
       - name: Set up the preferred Go for tool preparation
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       - name: Prepare pinned tools, dependencies and the conformance runner
         run: make setup-network
@@ -123,15 +112,15 @@ jobs:
           - os: ubuntu-latest
             goos: linux
             goarch: amd64
-            go: "1.27.4"
+            go: "1.27.5"
           - os: macos-latest
             goos: darwin
             goarch: arm64
-            go: "1.27.4"
+            go: "1.27.5"
           - os: windows-latest
             goos: windows
             goarch: amd64
-            go: "1.27.4"
+            go: "1.27.5"
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +150,7 @@ jobs:
           CGO_ENABLED: "1"
 
   conformance:
-    name: conformance linux/amd64 go1.27.4
+    name: conformance linux/amd64 go1.27.5
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -181,12 +170,12 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       - name: Prepare pinned tools, dependencies and the conformance runner
         run: make setup-network
       - name: Check native identity
-        run: python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.4 --cgo 0
+        run: python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.5 --cgo 0
       - name: Conformance
         run: make conformance
 

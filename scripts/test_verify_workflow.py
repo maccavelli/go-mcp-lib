@@ -1,5 +1,6 @@
 """0016 Phase 7B: the GitHub verify workflow is held to CI01, CI02, CI06 and CI08 before any push."""
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -50,11 +51,11 @@ class TestCI02NativeMatrix(unittest.TestCase):
     def test_plants_fail_the_check(self):
         source = WORKFLOW.read_text()
         baseline = set(verify_workflow.check(ROOT, WORKFLOW))
-        windows_floor = ("          - os: windows-latest\n            goos: windows\n            goarch: amd64\n"
-                         "            go: \"1.27.0\"\n")
+        windows_native_cell = ("          - os: windows-latest\n            goos: windows\n            goarch: amd64\n"
+                         "            go: \"1.27.5\"\n")
         pre_add = "      - name: Pre-add check\n        run: make pre-add-check\n"
         plants = (
-            ("drop-cell", windows_floor, "", "native matrix"),
+            ("drop-cell", windows_native_cell, "", "native matrix"),
             ("wrong-tuple", "          - os: macos-latest\n            goos: darwin\n            goarch: arm64\n",
              "          - os: macos-latest\n            goos: darwin\n            goarch: amd64\n", "native matrix"),
             ("cgo-on-non-race", pre_add, pre_add + "        env:\n          CGO_ENABLED: \"1\"\n", "CGO_ENABLED"),
@@ -73,7 +74,8 @@ class TestCI02NativeMatrix(unittest.TestCase):
             ("inline-command", "run: make pre-add-check\n", "run: go test ./...\n", "not a Make gate"),
             ("permissions", "permissions:\n  contents: read\n", "permissions:\n  contents: write\n", "permissions"),
             ("node-pin-drift", "node-version: \"26.13.0\"", "node-version: \"26.12.0\"", "node-version"),
-            ("floor-runs-preferred", "          go-version: ${{ matrix.go }}\n", "          go-version: \"1.27.4\"\n", "Go"),
+            ("cell-go-unpinned", "          go-version: ${{ matrix.go }}\n", "          go-version: \"1.26.0\"\n",
+             "not a pinned Go version"),
             ("trigger", "  push:\n    branches:\n      - main\n", "", "triggers"),
             ("dispatch-switch", "  GO_MCP_DEDICATED_RUNNER: \"1\"\n", "", "GO_MCP_DEDICATED_RUNNER"),
             ("timeout", "    timeout-minutes: 120\n", "", "timeout-minutes"),
@@ -91,6 +93,49 @@ class TestCI02NativeMatrix(unittest.TestCase):
                     self.assertTrue(any(expected in error for error in caught),
                                     f"FAIL plant {name} not caught; new errors: {caught}")
                     print(f"CONTROL workflow-{name}: {next(error for error in caught if expected in error)}")
+
+    @staticmethod
+    def native_cell(os_name: str, goos: str, goarch: str, go: str) -> str:
+        return f"          - os: {os_name}\n            goos: {goos}\n            goarch: {goarch}\n            go: \"{go}\"\n"
+
+    def two_compiler_contract(self, source: str) -> tuple[str, dict]:
+        """0020 S22: pins with a floor below the preferred Go, and the workflow with a floor cell inserted per target."""
+        pins = json.loads((ROOT / "tools/versions.json").read_text())
+        pins["go"]["floor"] = "1.27.0"
+        head, race = source.split("\n  race:\n", 1)
+        for target in (("ubuntu-latest", "linux", "amd64"), ("macos-latest", "darwin", "arm64"),
+                       ("windows-latest", "windows", "amd64")):
+            preferred = self.native_cell(*target, "1.27.5")
+            self.assertEqual(head.count(preferred), 1, f"anchor missing: {target}")
+            head = head.replace(preferred, self.native_cell(*target, "1.27.0") + preferred, 1)
+        self.assertEqual(head.count('go: "1.27.0"'), 3)
+        return head + "\n  race:\n" + race, pins
+
+    def check_text(self, text: str, pins: dict) -> list[str]:
+        return verify_workflow.check_document(verify_workflow.parse(text), text, pins,
+                                              verify_workflow.make_targets(ROOT / "Makefile"), verify_workflow.make_goals())
+
+    def test_two_compiler_contract_is_accepted_and_its_plant_caught(self):
+        text, pins = self.two_compiler_contract(WORKFLOW.read_text())
+        self.assertEqual(self.check_text(text, pins), [], "FAIL six-cell workflow refused at a floor below the preferred Go")
+        old = "          go-version: ${{ matrix.go }}\n"
+        self.assertIn(old, text)
+        caught = self.check_text(text.replace(old, "          go-version: \"1.27.5\"\n", 1), pins)
+        self.assertTrue(any("not the cell's Go" in error for error in caught), f"FAIL floor-runs-preferred not caught: {caught}")
+        print(f"CONTROL workflow-floor-runs-preferred: {next(error for error in caught if 'not the cell' in error)}")
+
+    def test_duplicated_native_cell_is_refused_when_pins_are_equal(self):
+        """Every native cell listed twice is what an equal floor and preferred Go would produce without deduplication."""
+        head, race = WORKFLOW.read_text().split("\n  race:\n", 1)
+        for target in (("ubuntu-latest", "linux", "amd64"), ("macos-latest", "darwin", "arm64"),
+                       ("windows-latest", "windows", "amd64")):
+            cell = self.native_cell(*target, "1.27.5")
+            self.assertEqual(head.count(cell), 1, f"anchor missing: {target}")
+            head = head.replace(cell, cell + cell, 1)
+        text = head + "\n  race:\n" + race
+        caught = self.check_text(text, json.loads((ROOT / "tools/versions.json").read_text()))
+        self.assertTrue(any("native matrix" in error for error in caught), f"FAIL duplicated cells not caught: {caught}")
+        print(f"CONTROL workflow-duplicate-cells: {next(error for error in caught if 'native matrix' in error)[:160]}")
 
     def test_full_history_checkout_is_required_wherever_go_tests_run(self):
         """TestRepairA13Recovery reads pinned historical objects; a depth-1 checkout lacks them."""

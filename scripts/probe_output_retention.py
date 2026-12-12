@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+from cicd_profile import compiler_versions
 from gate_common import environment, report, run, terminate_tree
 
 
@@ -72,7 +73,7 @@ def main() -> int:
             return report("retention.compiler", [selected.stdout + selected.stderr])
         metadata = json.loads(selected.stdout)
         native = metadata["GOOS"] + "/" + metadata["GOARCH"]
-        for version in (pins["floor"], pins["toolchain"].removeprefix("go")):
+        for version in compiler_versions(pins["floor"], pins["toolchain"].removeprefix("go")):
             # Official preparation already acquired the floor. Address the
             # installed executable directly: offline GOTOOLCHAIN selection can
             # demand checksum-database verification even for a cached download.

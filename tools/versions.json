@@ -1,8 +1,8 @@
 {
 	"comment": "Pinned development and build inputs for the go-mcp-lib framework. Hashes marked verified were confirmed against local module cache bytes; hashes marked pinned come from the framework plan's frozen inputs and are re-verified by scripts/gate.py setup on first network use.",
 	"go": {
-		"floor": "1.27.0",
-		"toolchain": "go1.27.4",
+		"floor": "1.27.5",
+		"toolchain": "go1.27.5",
 		"verified": true
 	},
 	"runtime-dependencies": {
@@ -26,7 +26,7 @@
 	"lint": {
 		"golangci-lint": {
 			"version": "2.15.0",
-			"built-with-go": "1.27.4",
+			"built-with-go": "1.27.5",
 			"staticcheck-enabled": true,
 			"sa1019-enabled": true,
 			"exclusions": "none",

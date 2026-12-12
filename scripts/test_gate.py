@@ -266,7 +266,7 @@ class TestRepairA03LintAndPreAdd(unittest.TestCase):
                 self.assertFalse(any(call.args[0][1:2] == ["vet"] for call in commands.call_args_list))
 
     def test_wrong_linter_version_rejected(self):
-        with patch.object(common, "run", return_value=subprocess.CompletedProcess([], 0, "version 2.15.00 built with go1.27.4", "")):
+        with patch.object(common, "run", return_value=subprocess.CompletedProcess([], 0, "version 2.15.00 built with go1.27.5", "")):
             self.assertTrue(common.linter(ROOT, PINS)[1])
 
 

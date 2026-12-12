@@ -12,8 +12,8 @@
     "fleet": "fleet"
   },
   "go": {
-    "floor": "1.27.0",
-    "preferred": "1.27.4",
+    "floor": "1.27.5",
+    "preferred": "1.27.5",
     "pins": "tools/versions.json"
   },
   "roles": {
@@ -411,9 +411,9 @@
       "applicability": "required",
       "leaf": "test",
       "inputs": "exact-commit snapshot",
-      "context": "darwin/arm64 session, standalone linux/amd64, native windows/amd64 and WSL linux/amd64 at Go 1.27.0 and 1.27.4, every module",
+      "context": "darwin/arm64 session, standalone linux/amd64, native windows/amd64 and WSL linux/amd64 at Go 1.27.5, every module",
       "command": "make preflight",
-      "evidence": "receipt results: eight environment/compiler cells times three modules",
+      "evidence": "receipt results: four environment cells times one compiler times three modules",
       "acceptance": "scripts/test_cicd_contract.py::TestLC11FleetRunners",
       "control": "wrong environment, substitution, unreachable host and omitted WSL plants"
     },

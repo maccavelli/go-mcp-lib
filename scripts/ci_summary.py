@@ -8,7 +8,7 @@ native   Each cell's identity (CI02). The Go toolchain on PATH must be the cell'
          native to the runner's OS and architecture (no emulation), with the expected CGO mode.
 
 python scripts/ci_summary.py summary --workflow .github/workflows/verify.yml
-python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.4 --cgo 0
+python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.5 --cgo 0
 """
 
 from __future__ import annotations

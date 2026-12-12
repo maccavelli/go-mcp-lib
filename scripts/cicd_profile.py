@@ -235,10 +235,15 @@ def resolve(doc: dict, goals: list[str]) -> list[str]:
     return sorted(selected)
 
 
+def compiler_versions(floor: str, preferred: str) -> list[str]:
+    """The floor then the preferred Go, once each: equal pins are one compiler (0020 MADR S22)."""
+    return list(dict.fromkeys((floor, preferred)))
+
+
 def required_cells(doc: dict) -> list[dict]:
     """Every result a complete readiness receipt must hold, keyed by role, Go, module and leaf."""
     cells = []
-    versions = (doc["go"]["floor"], doc["go"]["preferred"])
+    versions = compiler_versions(doc["go"]["floor"], doc["go"]["preferred"])
     executed = set(resolve(doc, ["preflight"]))
     for role_name, role in doc["roles"].items():
         if role["applicability"] != "required":

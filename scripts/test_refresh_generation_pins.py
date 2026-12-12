@@ -1,0 +1,133 @@
+"""0020 S24: the generator identity refresh accepts a pure Go-pin change and refuses every other input change.
+
+The base is the R5 installation commit, a fixed fixture whose identity chain is consistent, so the cases do not
+depend on the state of the working tree. Each case prints a CONTROL line; a failure names its case as FAIL <case>.
+"""
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import refresh_generation_pins as refresh
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = "be8bbcf476a54a26c7affb1d7728a6808ec83740"
+NAMES = ("go.mod", "go.sum", refresh.PINS, refresh.PROFILE, refresh.SDK_MAP, refresh.PINS_GO)
+MOVES_REFUSED = "go.mod changes more than the Go pins and the tidy moves"
+
+
+def git_show(name: str) -> bytes:
+    return subprocess.run(["git", "show", BASE + ":" + name], cwd=ROOT, capture_output=True, check=True).stdout
+
+
+def replaced(body: bytes, old: str, new: str) -> bytes:
+    text = body.decode()
+    assert old in text, "edit anchor missing: " + old
+    return text.replace(old, new, 1).encode()
+
+
+def pure_pin_edit(files: dict[str, bytes]) -> None:
+    """The Go-pin change itself: go and toolchain lines, the two tidy moves, and the three tool pins."""
+    mod = replaced(files["go.mod"], "go 1.27.0\n\ntoolchain go1.27.4\n", "go 1.27.5\n")
+    for line in ("\tgithub.com/yosida95/uritemplate/v3 v3.0.2 // indirect\n", "\tgolang.org/x/sys v0.41.0 // indirect\n"):
+        mod = replaced(mod, line, "")
+    mod = replaced(mod, "\tgithub.com/santhosh-tekuri/jsonschema/v6 v6.0.3\n",
+                   "\tgithub.com/santhosh-tekuri/jsonschema/v6 v6.0.3\n\tgithub.com/yosida95/uritemplate/v3 v3.0.2\n"
+                   "\tgolang.org/x/sys v0.41.0\n")
+    files["go.mod"] = mod
+    pins = replaced(files[refresh.PINS], '"floor": "1.27.0"', '"floor": "1.27.5"')
+    pins = replaced(pins, '"toolchain": "go1.27.4"', '"toolchain": "go1.27.5"')
+    files[refresh.PINS] = replaced(pins, '"built-with-go": "1.27.4"', '"built-with-go": "1.27.5"')
+
+
+class RefreshTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = {name: git_show(name) for name in NAMES}
+
+    def plan(self, edit):
+        """Plan the refresh of a candidate: the base files with `edit` applied, read against the fixed base."""
+        files = dict(self.base)
+        edit(files)
+        with tempfile.TemporaryDirectory(prefix="mcp-refresh-") as directory:
+            candidate = Path(directory)
+            for name, body in files.items():
+                path = candidate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+            with patch.object(refresh, "original", side_effect=lambda _root, _base, name: self.base[name]):
+                return refresh.plan(candidate, BASE), files
+
+    def test_pure_pin_edit_is_accepted_and_identities_are_computed(self):
+        expected, files = self.plan(pure_pin_edit)
+        profile = json.loads(expected[refresh.PROFILE])
+        for name, body in (("go.mod", files["go.mod"]), ("go.sum", files["go.sum"]), (refresh.PINS, files[refresh.PINS]),
+                           (refresh.SDK_MAP, expected[refresh.SDK_MAP])):
+            self.assertEqual(profile["files"][name]["sha256"], hashlib.sha256(body).hexdigest(), "FAIL identity " + name)
+            self.assertEqual(profile["files"][name]["bytes"], len(body), "FAIL identity size " + name)
+        self.assertIn(hashlib.sha256(expected[refresh.PROFILE]).hexdigest(), expected[refresh.PINS_GO].decode())
+        self.assertNotEqual(expected[refresh.SDK_MAP], self.base[refresh.SDK_MAP], "FAIL context digest not refreshed")
+        print("CONTROL refresh-pure-pin-edit: accepted; go.mod, versions.json, sdk-map.json and pins.go identities computed")
+
+    def refused(self, case: str, edit, message: str) -> None:
+        def both(files):
+            pure_pin_edit(files)
+            edit(files)
+        with self.assertRaisesRegex(ValueError, message, msg="FAIL " + case + " accepted") as failure:
+            self.plan(both)
+        print(f"CONTROL refresh-{case}: FAIL {failure.exception}")
+
+    def test_every_other_input_change_is_refused(self):
+        def append(name: str, text: str):
+            return lambda files: files.__setitem__(name, files[name] + text.encode())
+
+        def profile_edit(files):
+            document = json.loads(files[refresh.PROFILE])
+            document["unrelated"] = True
+            files[refresh.PROFILE] = refresh.serialised(document)
+
+        def map_edit(files):
+            document = json.loads(files[refresh.SDK_MAP])
+            document["revision"] = "unreviewed"
+            files[refresh.SDK_MAP] = refresh.serialised(document)
+
+        def pins_extra_key(files):
+            document = json.loads(files[refresh.PINS])
+            document["unreviewed"] = True
+            files[refresh.PINS] = json.dumps(document, indent="\t").encode() + b"\n"
+
+        cases = (
+            ("requirement-version", lambda files: files.__setitem__("go.mod", replaced(files["go.mod"], "jsonschema-go v0.4.3",
+                                                                                      "jsonschema-go v0.4.4")), MOVES_REFUSED),
+            ("go-sum", append("go.sum", "example.invalid/x v0.0.0 h1:x\n"), "go.sum differs"),
+            ("versions-extra-key", pins_extra_key, refresh.PINS + " changes more"),
+            ("profile-edit", profile_edit, refresh.PROFILE + " has an edit"),
+            ("sdk-map-edit", map_edit, refresh.SDK_MAP + " has an edit"),
+            ("pins-second-edit", append(refresh.PINS_GO, "// unreviewed\n"), refresh.PINS_GO + " has an edit"),
+            ("godebug", append("go.mod", "\ngodebug default=go1.21\n"), MOVES_REFUSED),
+            ("tool", append("go.mod", "\ntool example.com/tool/cmd\n"), MOVES_REFUSED),
+            ("ignore", append("go.mod", "\nignore ./ignored\n"), MOVES_REFUSED),
+        )
+        for case, edit, message in cases:
+            with self.subTest(case=case):
+                self.refused(case, edit, message)
+
+    def test_api_change_beyond_the_context_digest_is_refused(self):
+        baseline = json.loads(git_show("protocol/api.json"))
+        valid = copy.deepcopy(baseline)
+        valid["sdk-context-sha256"] = "1" * 64
+        refresh.check_api(baseline, valid)
+        candidate = copy.deepcopy(valid)
+        candidate["declarations"][0]["signature"] = "unreviewed signature"
+        with self.assertRaises(ValueError, msg="FAIL api-change accepted") as failure:
+            refresh.check_api(baseline, candidate)
+        print(f"CONTROL refresh-api-change: FAIL {failure.exception}")
+
+
+if __name__ == "__main__":
+    unittest.main()
