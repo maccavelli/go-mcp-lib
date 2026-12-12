@@ -259,7 +259,8 @@ not restore a floor cell. The fix is a plan deviation first.
 
 ## Phase 4: report A13 budget exhaustion as exhaustion (amendment 2026-12-12; approved)
 
-Rows: S26 to S31 of the MADR's amendment of 2026-12-12. Not started. The owner
+Rows: S26 to S31 of the MADR's amendment of 2026-12-12. Steps 1 to 5 and 7's
+record are done (execution record "Phase 4, pass 1"); step 6 is not run yet. The owner
 accepted the amendment and ruled S31 "Fast tests x50, A13 x3 (Recommended)" on 2026-12-12; it starts
 when the owner says `do phase 4`.
 
@@ -300,6 +301,9 @@ own module.
 5. The package once, queued on this Mac:
    `~/.agents/skills/available-dev-hosts/scripts/run-heavy -- go test -count=1 .`
    in `cmd/mcpgen`. Then `make inventory-check` and `make pre-add-check`.
+   *(Deviation, 2026-12-12: the bare `go test -count=1 .` cannot pass; the
+   package run is `make pre-add-check`'s `unit.generator` lane. See the
+   deviation entry "step 5 package run" below.)*
 6. The repeat-run check (S31, ruled "Fast tests x50, A13 x3 (Recommended)"), output redirected to scratch
    files and each `$?` captured, from `cmd/mcpgen`, two commands per host:
    * the Linux machine, through
@@ -531,3 +535,57 @@ proposed Phase 4, pending the owner. The bounded diagnostic run allowed for this
 diagnosis was not run: the code and the two logs settle the cause. Consequence
 of doing nothing: a test-deadline overrun keeps reading as a qualification
 refusal, and a child expected to fail can pass on an expired budget.
+
+### Deviation, 2026-12-12: step 5 package run
+
+Evidence: Phase 4 step 5's bare `go test -count=1 .` in `cmd/mcpgen`, under
+`run-heavy`, exited 1 after 230.9 s (log `gml-p4-package.log`). The only failure
+is `TestRepairA11ActualProduct`, `candidate_runtime_test.go:75-77`: "FAIL actual
+product requires the gate-selected pinned linter", because the test requires
+`GO_MCP_LINTER`. The gate sets it (`scripts/gate_common.py:297`); a bare run does
+not. Pre-existing: the test and the gate predate this change, and the test fails
+on the missing variable before any code of Phase 4 runs. Owner ruling,
+2026-12-12: "Accept the gate's run (Recommended)". Resolution: the package run
+of step 5 is `make pre-add-check`'s `unit.generator` lane, which runs with the
+linter set: 603 tests passed, 12 packages accounted (log `gml-p4-preadd.log`).
+Consequence of doing nothing: step 5 would stay unmet as written. No other plan
+text changes.
+
+### Phase 4, pass 1 (2026-12-12)
+
+Logs are scratch files prefixed `gml-p4-`; each exit status was captured before
+any filter.
+
+* Step 1, re-ground at HEAD `b42289e`, tree clean: the cited lines
+  (`cli_publication_test.go` `:100-107`, `:209-266`, `:442-446`, `:490-493`)
+  match the amendment. No drift.
+* Step 2, red first, in a scratch clone with full history, unmodified file plus
+  case `marker` only (log `gml-p4-red.log`, exit 1): `cli_publication_test.go:612:
+  FAIL budget exhaustion not marked: stdout={ ... "status": "unqualified" ...
+  "context deadline exceeded\nqualification command timed out"`.
+* Step 3, applied: `cmd/mcpgen/cli_publication_test.go` (marker written by the
+  child; `fixtureCLIOutcome` and `checkpointOutcome` check it before the exit
+  code; `runFixtureCLI` logs mode, exit, elapsed time and budget; comment
+  updated; new `TestCLIChildBudgetExhaustionIsReported` with cases `marker`,
+  `checkpoint`, `expected-failure`, `no-marker`, and a check that the fixture is
+  unchanged) and `tools/test-inventory.json`. `gofmt -l` empty, `go vet` exit 0;
+  the new test and its two neighbours pass (`gml-p4-new.log`). No product code.
+* Step 4, plants, each in its own scratch clone of the edited tree
+  (`gml-p4-plant-p1.log` to `-p4.log`), each exit 1, each CAUGHT:
+  * P1, marker never written: `FAIL budget exhaustion not marked` and `FAIL
+    checkpoint path did not report exhaustion` (`expected-failure` fails too).
+  * P2, marker checked only when the exit code differs from `want`: `FAIL
+    expected failure accepted on exhaustion: exit=1 failure=""`.
+  * P3, checkpoint path's marker check removed: `FAIL checkpoint path did not
+    report exhaustion: "FAIL killed CLI checkpoint: ..."`.
+  * P4, marker written unconditionally: `FAIL child with a normal budget
+    reported exhaustion: failure="FAIL CLI child budget exhausted: inspect
+    budget 9m24.784933875s elapsed 894ms ..."`.
+* Step 5, the bare package run: exit 1, only `TestRepairA11ActualProduct`; see the
+  deviation above. `make inventory-check` exit 0 (`gml-p4-inventory.log`; 55
+  obligations, 155 definitions, 21 methods, 89 scenarios). `make pre-add-check`
+  exit 0 (`gml-p4-preadd.log`, 407 s): `unit.generator` 603 tests passed, 12
+  packages accounted; `unit.fleet` 42 tests passed, 5 packages accounted.
+* Step 6, the repeat-run check (S31): not run yet; the coordinator dispatches it.
+* Step 7: `make check-records` and `make markdownlint` below; staged by path; the
+  owner commits.

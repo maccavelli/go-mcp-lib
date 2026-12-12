@@ -47,7 +47,8 @@ This tree holds three kinds of document:
 | 0019 | MADR | [Accept a legacy ping whose params are absent or null](decisions/0019-MADR-accept-a-legacy-ping-that-carries-no-params.md) | proposed |
 | 0019 | PLAN | [Implement acceptance of a legacy ping with absent or null params](decisions/0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md) | in-progress — Phases 1–3 complete; Phase 4 (S5) awaits design approval |
 | 0020 | MADR | [Move the Go toolchain pin and the floor to 1.27.5](decisions/0020-MADR-move-go-toolchain-pin-to-1-27-5.md) | accepted; amendment 2026-12-12 (A13 budget exhaustion, WSL leg) accepted |
-| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 committed (`9695072`); Phase 2 preflight: three legs pass, WSL blocked by the laptop platform; Phase 4 (A13 fix) approved, not started |
+| 0020 | PLAN | [Implement the move of the Go toolchain pin and the floor to 1.27.5](decisions/0020-PLAN-move-go-toolchain-pin-to-1-27-5.md) | in-progress — Phase 1 committed (`9695072`); Phase 2 preflight: three legs pass, WSL blocked by the laptop platform; Phase 4 (A13 fix) built, staged; step 6 repeat-run check pending |
+| 0021 | REPORT | [Owned schema types and SDK bridge options](reports/0021-REPORT-owned-schema-types-and-sdk-bridge.md) | complete |
 
 ## I want to…
 
@@ -59,6 +60,7 @@ This tree holds three kinds of document:
 | review the selected CI/CD policy | [CI/CD standardization assessment](reports/0009-REPORT-cicd-standardization-assessment.md) |
 | understand the audit that required repairs before Stage 7 | [Pre-Stage 7 completion audit](reports/0011-REPORT-pre-stage-7-completion-audit.md) |
 | review the Stage 7 API decisions and forwarding gaps | [Public runtime SDK-forwarding audit](reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md) |
+| review which owned types, pass-through paths and SDK bridge extensions fit the generated schema | [Owned schema types and SDK bridge options](reports/0021-REPORT-owned-schema-types-and-sdk-bridge.md) |
 | review shutdown, cancellation, writer and cleanup ownership | [Subscription lifecycle ownership audit](reports/0002-REPORT-subscription-lifecycle-ownership-audit.md) |
 | review the qualified prerequisite repairs and next stage | [R1–R5 execution record](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#execution-record) |
 | compare repair implementation options | [R1–R5 research, recommendations and required work](decisions/0002-PLAN-build-schema-driven-mcp-framework.md#research-refinement--2026-11-25) |

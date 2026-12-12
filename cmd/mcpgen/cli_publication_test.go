@@ -104,8 +104,18 @@ func cliPublicationChild() int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	return runCLIPrinter(ctx, args, out)
+	code := runCLIPrinter(ctx, args, out)
+	// An expired budget exits like a refusal; the marker lets the parent tell
+	// the two apart.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		fmt.Fprintf(os.Stderr, "%s budget=%s\n", budgetExhaustedMarker, budget)
+	}
+	return code
 }
+
+// budgetExhaustedMarker is written to a CLI child's stderr when its operation
+// budget expired before the CLI returned.
+const budgetExhaustedMarker = "CLI_BUDGET_EXHAUSTED"
 
 func TestCLIPublicationChild(t *testing.T) {
 	if os.Getenv("GO_MCP_CLI_OPERATION") != "" {
@@ -237,32 +247,108 @@ func cliChild(t *testing.T, repo, nonce, mode string) (*exec.Cmd, context.Cancel
 	return cmd, cancel, stderr
 }
 
+// budgetExhausted reports a CLI child whose stderr carries the exhaustion
+// marker: the child ran out of its operation budget, whatever its exit code.
+// It returns "" when the child's budget did not expire. detail, called only
+// then, explains what the child was doing (its failing qualification targets).
+func budgetExhausted(mode string, stderr []byte, elapsed time.Duration, detail func() string) string {
+	_, rest, found := strings.Cut(string(stderr), budgetExhaustedMarker+" budget=")
+	if !found {
+		return ""
+	}
+	budget, _, _ := strings.Cut(rest, "\n")
+	return fmt.Sprintf("FAIL CLI child budget exhausted: %s budget %s elapsed %s\n%s",
+		mode, budget, elapsed.Round(time.Millisecond), detail())
+}
+
+// cliBudget is the operation budget a CLI child was given.
+func cliBudget(cmd *exec.Cmd) string {
+	budget := ""
+	for _, entry := range cmd.Env {
+		if value, ok := strings.CutPrefix(entry, "GO_MCP_CLI_BUDGET="); ok {
+			budget = value
+		}
+	}
+	return budget
+}
+
+// fixtureOutcome is what one CLI child did: its decoded envelope, exit code
+// and run time, the text of a failure that must stop the test, and the text of
+// a failure that does not.
+type fixtureOutcome struct {
+	envelope result
+	code     int
+	elapsed  time.Duration
+	failure  string
+	stray    string
+}
+
+// fixtureCLIOutcome runs cmd and judges it against the exit code want. An
+// expired budget is a failure before the exit code is compared, so a child
+// expected to fail cannot pass on exhaustion.
+func fixtureCLIOutcome(cmd *exec.Cmd, stderr *bytes.Buffer, mode string, want int) fixtureOutcome {
+	started := time.Now()
+	stdout, err := cmd.Output()
+	run := fixtureOutcome{elapsed: time.Since(started)}
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			run.failure = err.Error()
+			return run
+		}
+		run.code = exit.ExitCode()
+	}
+	detail := func() string { return checkpointFailure(string(stdout), strings.NewReader("")) }
+	if message := budgetExhausted(mode, stderr.Bytes(), run.elapsed, detail); message != "" {
+		run.failure = message
+		return run
+	}
+	if run.code != want {
+		run.failure = fmt.Sprintf("FAIL actual CLI %s: got=%d want=%d stdout=%s stderr=%s", mode, run.code, want, stdout, stderr.Bytes())
+		return run
+	}
+	decoder := json.NewDecoder(bytes.NewReader(stdout))
+	if err := decoder.Decode(&run.envelope); err != nil || run.envelope.Version != 1 {
+		run.failure = fmt.Sprintf("FAIL actual CLI result %s: %v %s", mode, err, stdout)
+		return run
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		run.stray = fmt.Sprintf("FAIL actual CLI multiple documents: %v", err)
+	}
+	return run
+}
+
 func runFixtureCLI(t *testing.T, repo, nonce, mode string, want int) result {
 	t.Helper()
 	cmd, cancel, stderr := cliChild(t, repo, nonce, mode)
 	defer cancel()
-	stdout, err := cmd.Output()
-	code := 0
-	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			t.Fatal(err)
-		}
-		code = exit.ExitCode()
+	budget := cliBudget(cmd)
+	run := fixtureCLIOutcome(cmd, stderr, mode, want)
+	t.Logf("CLI child %s: exit=%d elapsed=%s budget=%s", mode, run.code, run.elapsed.Round(time.Millisecond), budget)
+	if run.failure != "" {
+		t.Fatal(run.failure)
 	}
-	if code != want {
-		t.Fatalf("FAIL actual CLI %s: got=%d want=%d stdout=%s stderr=%s", mode, code, want, stdout, stderr.Bytes())
+	if run.stray != "" {
+		t.Error(run.stray)
 	}
-	var envelope result
-	decoder := json.NewDecoder(bytes.NewReader(stdout))
-	if err := decoder.Decode(&envelope); err != nil || envelope.Version != 1 {
-		t.Fatalf("FAIL actual CLI result %s: %v %s", mode, err, stdout)
+	return run.envelope
+}
+
+// checkpointOutcome waits for a started CLI child's checkpoint line. It
+// returns "" when the child reached point, still running. Otherwise it reaps
+// the child and returns why it did not: its budget ran out, or the failing
+// qualification targets of its envelope.
+func checkpointOutcome(cmd *exec.Cmd, reader *bufio.Reader, stderr *bytes.Buffer, point string, started time.Time) string {
+	line, readErr := reader.ReadString('\n')
+	if readErr == nil && strings.TrimSpace(line) == "CLI_CHECKPOINT "+point {
+		return ""
 	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		t.Errorf("FAIL actual CLI multiple documents: %v", err)
+	message := failedCheckpoint(cmd, line, reader, 10*time.Second)
+	if exhausted := budgetExhausted(point, stderr.Bytes(), time.Since(started), func() string { return message }); exhausted != "" {
+		return exhausted
 	}
-	return envelope
+	return fmt.Sprintf("FAIL killed CLI checkpoint: %v %s\nstderr: %s", readErr, message, stderr.Bytes())
 }
 
 // checkpointFailure explains a CLI child that wrote something other than its
@@ -435,14 +521,12 @@ func TestRepairA13Recovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			started := time.Now()
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			reader := bufio.NewReader(stdout)
-			line, readErr := reader.ReadString('\n')
-			if readErr != nil || strings.TrimSpace(line) != "CLI_CHECKPOINT "+test.point {
-				message := failedCheckpoint(cmd, line, reader, 10*time.Second)
-				t.Fatalf("FAIL killed CLI checkpoint: %v %s\nstderr: %s", readErr, message, stderr.Bytes())
+			if message := checkpointOutcome(cmd, bufio.NewReader(stdout), stderr, test.point, started); message != "" {
+				t.Fatal(message)
 			}
 			if err := cmd.Process.Kill(); err != nil {
 				_ = cmd.Wait()
@@ -489,8 +573,10 @@ func TestRepairA13Recovery(t *testing.T) {
 
 // A CLI child's bounds are hang guards derived from the parent test's
 // deadline, never a fixed clock: on a loaded host candidate qualification
-// may need longer than any fixed budget, and running out of time must not
-// look like a qualification failure.
+// may need longer than any fixed budget. A child that runs out of its budget,
+// including because the test binary's own deadline ran out, is reported as
+// budget exhaustion (TestCLIChildBudgetExhaustionIsReported), never as a
+// qualification failure or an expected refusal.
 func TestCLIChildBudgetFollowsDeadline(t *testing.T) {
 	cmd, cancel, _ := cliChild(t, t.TempDir(), "nonce", "check")
 	defer cancel()
@@ -529,6 +615,61 @@ func TestCLIChildBudgetFollowsDeadline(t *testing.T) {
 	}
 	if _, _, _, err := childBounds(3 * time.Second); err == nil || !strings.Contains(err.Error(), "at least 4s") {
 		t.Errorf("FAIL CLI child bounds accepted 3s left: %v", err)
+	}
+}
+
+// A CLI child whose operation budget expires is reported as exhausted. The
+// 1 ns budget expires before any qualification command starts, so these
+// children publish nothing; the fixture is checked unchanged at the end.
+func TestCLIChildBudgetExhaustionIsReported(t *testing.T) {
+	repo, nonce := cliScratch(t)
+	before := protocolSnapshot(t, repo)
+	exhausted := func(t *testing.T, mode string) (*exec.Cmd, *bytes.Buffer) {
+		t.Helper()
+		cmd, cancel, stderr := cliChild(t, repo, nonce, mode)
+		t.Cleanup(cancel)
+		cmd.Env = append(cmd.Env, "GO_MCP_CLI_BUDGET=1ns")
+		return cmd, stderr
+	}
+	t.Run("marker", func(t *testing.T) {
+		cmd, stderr := exhausted(t, "check")
+		stdout, _ := cmd.Output()
+		if !strings.Contains(stderr.String(), budgetExhaustedMarker+" budget=1ns") {
+			t.Fatalf("FAIL budget exhaustion not marked: stdout=%s stderr=%s", stdout, stderr.Bytes())
+		}
+	})
+	t.Run("checkpoint", func(t *testing.T) {
+		cmd, stderr := exhausted(t, "staged")
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		message := checkpointOutcome(cmd, bufio.NewReader(stdout), stderr, "staged", started)
+		if !strings.Contains(message, "FAIL CLI child budget exhausted: staged budget 1ns") {
+			t.Fatalf("FAIL checkpoint path did not report exhaustion: %q", message)
+		}
+	})
+	t.Run("expected-failure", func(t *testing.T) {
+		cmd, stderr := exhausted(t, "generate")
+		run := fixtureCLIOutcome(cmd, stderr, "generate", 1)
+		if run.code != 1 || !strings.Contains(run.failure, "FAIL CLI child budget exhausted: generate budget 1ns") {
+			t.Fatalf("FAIL expected failure accepted on exhaustion: exit=%d failure=%q stderr=%s", run.code, run.failure, stderr.Bytes())
+		}
+	})
+	t.Run("no-marker", func(t *testing.T) {
+		cmd, cancel, stderr := cliChild(t, repo, nonce, "inspect")
+		defer cancel()
+		run := fixtureCLIOutcome(cmd, stderr, "inspect", 0)
+		if run.failure != "" || strings.Contains(stderr.String(), budgetExhaustedMarker) {
+			t.Fatalf("FAIL child with a normal budget reported exhaustion: failure=%q stderr=%s", run.failure, stderr.Bytes())
+		}
+	})
+	if !maps.Equal(before, protocolSnapshot(t, repo)) {
+		t.Error("FAIL exhausted children changed the fixture")
 	}
 }
 
