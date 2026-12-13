@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-12-10
+date: 2026-12-13
 associated-madr: "0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md"
 ---
 
@@ -36,6 +36,8 @@ In scope, this repository only:
 * 2026-12-10, GitHub issue 1: FA39–FA45, the FA29 helper extension, and the
   two FA14 tests absent at `d3e08cc`. Phase 8. No logging sender, no
   `ClientOptions.LegacyLog`, and no `mcplib/hfsc` dependency.
+* 2026-12-13, proposed: removing the fleet module after its move to
+  mcp-server-magictools (FR10–FR58). Phase 9. go-sdk stays (FR04).
 
 Out of scope:
 
@@ -229,6 +231,10 @@ Exit: green on the three native hosts; plants caught.
 FA16 option A (owner, 2026-11-29): a new nested module `fleet/` with its own
 `go.mod`, which imports `mcp` and is never imported by it.
 
+*(Annotation, 2026-12-13: FA16 is superseded by owner ruling. The module moves
+to mcp-server-magictools, and Phase 9 removes it here. This phase's text and
+its execution entries stay as written.)*
+
 1. `fleet/recall`: a recall client over the library client (dual-era),
    replacing `mcplib.RecallClient` / `WaitForRecallServer`. It calls `get`,
    `list`, `search`, `save_to_recall` and `get_metrics` and prefers
@@ -314,6 +320,65 @@ Exit: no blocker; FA39–FA45 green; `TestClientIgnoresLegacyLogNotification` an
 
 Out of this phase: `fetch_image` and the magictools artifact store, the numeric HFSC cap, harness scratch directories, and any reversal of FA13 or FA14.
 
+### Phase 9 — Remove the fleet module after its move to magictools (FR10–FR58)
+
+Proposed 2026-12-13. MADR section [Fleet relocation amendment 2026-12-13](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md#fleet-relocation-amendment-2026-12-13). Owner rulings FR01–FR04. This is the only go-mcp-lib work the owner resumed (FR01).
+
+**Waits on, all of them:** the amendment `accepted`, with FR60 and FR61 ruled; the magictools move landed under magictools record 0048; the tag `fleet/v0.2.0` on magictools' origin and resolvable at the new fleet path (FR50); `fleet/v0.1.1` on origin before step 4 when FR60 selects A or C (FR51); and the owner's `do phase 9`.
+
+**Files.** Deleted: the 22 tracked files under `fleet/` (FR10). Edited: `scripts/gate_common.py`, `scripts/library_layout.py`, `scripts/prepare.py` (FR11, FR25); `tools/test-inventory.json` (FR12); `tools/cicd-profile.json` (FR13); `scripts/test_gate.py`, `scripts/test_make_tasks.py`, `scripts/test_library_layout.py`, `scripts/test_cicd_contract.py` (FR15, FR25); `docs/architecture.md`, `docs/guides/migrate-from-mcplib.md`, `docs/guides/runtime-import-migration.md`, `CHANGELOG.md` (FR16); this pair and `docs/README.md`. Under FR60 A or C, `fleet/go.mod` in its own earlier commit. Under FR61 A, 0020's MADR and PLAN for the S18 annotation. Nothing else: no `.go` file outside `fleet/`, no root or `cmd/mcpgen` `go.mod` or `go.sum` (FR20, FR21).
+
+Not in this phase: any magictools or duckduckgo change (FR30), a root tag (FR40), go-sdk (FR04), the owner's 0021 report (FR43).
+
+Red-first, as the 2026-11-29 TDD directive. Every new or changed gate test is run against the pre-removal tree and seen to fail for the reason its row names before the removal. Plants run on scratch copies, never in the tree. Heavy targets queue through `run-heavy` themselves (`docs/architecture.md`); any other suite run uses `~/.agents/skills/available-dev-hosts/scripts/run-heavy` or `run-on-host`, one heavy run per host. Each command's output goes to a scratch log and its exit status is captured before any filter.
+
+**Step 0 — Re-ground (read-only).** Stop on any failure below and report it; do not work around it.
+
+* Re-read every line the amendment's grounding table cites, at the execution `HEAD`. Record drift.
+* Re-run the removal inventory: `git grep -n -i fleet -- ':!fleet' ':!docs/decisions' ':!docs/reports'`. Classify every hit as the module or the build-host fleet (FR14). A module hit outside the Files list is a deviation that stops for the owner.
+* Tags: `v0.1.0` and `fleet/v0.1.0` resolve to `e63626a`, locally and in `git ls-remote --tags origin` (FR22).
+* `fleet/v0.2.0`: `git ls-remote --tags <magictools origin> refs/tags/fleet/v0.2.0` prints one line, and in a scratch module `go list -m <new fleet path>@v0.2.0` exits 0 (FR50).
+* Order: this amendment's commit date on `origin/main` and magictools' first fleet commit date, both recorded (FR02).
+* `git diff --stat <copy source commit> HEAD -- fleet` is empty, with the source commit taken from magictools 0048 (FR56).
+* The `func Test*` list under `fleet/` equals the 39 inventory entries plus `TestMain` (FR57).
+* No `presentation` package under `fleet/` (FR42). No `go.work` (FR55).
+* `git status --short` is empty, or the owner has said how the listed paths are handled.
+
+1. **Baseline gate (FR52), on the pre-removal `HEAD`.** `make pre-add-check`, `make inventory-check`, `make gate-selftest`, `make coverage-check`, `make docs-check`, `make check-records`, `make markdownlint`. Record each exit status and log path. All exit 0, or stop: a red baseline is a pre-existing defect for the owner, not for this phase.
+2. **Deprecation commit (FR60 A or C only).** Add `// Deprecated: moved to <new fleet path>; use fleet/v0.2.0 or later there.` above the `module` line of `fleet/go.mod`. Nothing else changes. Run the step-1 gate on it. Stage by path; the owner commits. The owner tags `fleet/v0.1.1` and pushes on an explicit instruction in the same turn. Then check: `git ls-remote --tags origin refs/tags/fleet/v0.1.1` prints one line (FR51); `git show fleet/v0.1.1:fleet/go.mod` requires root `v0.1.0` (FR40) and says `go 1.27.5` (FR41); in a scratch module, `go list -m -u -json github.com/maccavelli/go-mcp-lib/fleet@v0.1.0` reports the `Deprecated` text once the proxy serves `v0.1.1`.
+3. **Red first.** Change the script tests for the two-module state, then run them against the unmodified pre-removal tree. Each must fail for the reason named:
+   * `TestModuleSelection` (was `TestFleetModuleSelection`) expects `[("runtime", "."), ("generator", "cmd/mcpgen")]` and rejects `--module fleet`: fails because `fleet` is still selected (FR11).
+   * The layout test expects "module boundary inventory must be root and cmd/mcpgen only": fails while `fleet/go.mod` exists (FR11).
+   * `test_prepare_rejects_every_replacement`: fails because the fleet `replace` is still reviewed (FR11).
+   * The FR25 layout tests: a core package importing the new fleet path, and a `go.mod` requiring either fleet module, each rejected with a named reason. They fail because the gate does not yet check them. The old-path import case already passes at `scripts/library_layout.py:78-79`; record that and do not break the gate to manufacture a red run.
+   * `test_gate.py:400` expects the fixture list without `fleet/recall/testdata/legacyrecall`: fails while the fixture exists.
+   * The `test_cicd_contract.py` cases at the grounded lines, re-expressed for two modules: record which fail and why.
+   * Record each script test file's test-method count before the change (FR15).
+4. **Removal, one change (FR53).** Delete `fleet/` (FR10). Edit the wiring (FR11), add the FR25 checks, delete `modules.fleet` from the inventory (FR12), edit the profile and its acceptance and control names (FR13, FR15), keep the host-fleet wiring (FR14), and edit the docs and `CHANGELOG.md` (FR16).
+5. **Green.** The step-3 tests pass. Then:
+   * the step-1 gate on the candidate, every command exit 0, with no lane ending in `.fleet` (such as `coverage.fleet`) in the logs, where the step-1 logs show one (FR52);
+   * FR54: in root and `cmd/mcpgen`, `GOWORK=off GOFLAGS=-mod=readonly GOPROXY=off go list -deps -test ./...` names no package under either fleet path; `go list -m all` names neither fleet module; `git grep -n -E 'go-mcp-lib/fleet' -- '*.go' '*.mod' '*.sum' '*.txt'` prints nothing, after the same command shows a control match on the pre-removal tree;
+   * FR16: `git grep -n -E 'go-mcp-lib/fleet|fleet/go\.mod' -- ':!docs/decisions' ':!docs/reports' ':!CHANGELOG.md'` prints nothing, after a control match on the pre-removal tree;
+   * FR20, FR21: `git diff --exit-code <pre-removal> -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` and `git diff --exit-code <pre-removal> -- '*.go' ':!fleet'` exit 0; FR04's `go list -m github.com/modelcontextprotocol/go-sdk` exits 0 in the root module;
+   * FR12: the inventory's `modules` keys are `runtime` (322) and `generator` (130);
+   * FR22: both tags still resolve to `e63626a`;
+   * FR15: each script test file's test-method count after the change, beside the step-3 count, with every removed method named with its replacement.
+6. **Plants, each on a scratch copy of the candidate, each seen to fail:**
+   * restore `fleet/` with the wiring removed: the layout gate fails on the module inventory (FR53);
+   * restore the `fleet` key in `MODULES` with the tree gone: the gate fails (FR53);
+   * leave one `modules.fleet` entry in the inventory: `make inventory-check` fails (FR53);
+   * leave `modules.fleet` in the profile: the ledger check fails (FR53);
+   * a core test file importing `github.com/maccavelli/go-mcp-lib/fleet/stdio`: the layout gate fails with "core imports fleet helpers" (FR25);
+   * a core file importing the new fleet path: the layout gate fails (FR25);
+   * a root `go.mod` `require` of either fleet module: the layout gate fails (FR25);
+   * a `replace` in the root `go.mod`: preparation fails (FR11);
+   * delete the go-sdk requirement from the root `go.mod`: FR04's `go list -m` check fails.
+7. **FR61, as ruled.** Under A, add the dated S18 annotation to 0020's MADR and a matching PLAN entry, worded as the owner approved. Under B this phase does not start until 0020 closes. Under C, record in 0020's PLAN which commit its WSL leg must run on.
+8. **Records and staging.** Write the execution entry with every command, exit status and log path, and what was not done. Update the 0016 rows of `docs/README.md`. Run `make check-records` and `make markdownlint`. Stage by path only the Files list; show `git diff --cached --stat`. The owner commits, and pushes on an explicit ask.
+9. **After the owner's push (FR31).** In a scratch clone of duckduckgo at its `HEAD`, with `GOWORK=off`: `go mod download github.com/maccavelli/go-mcp-lib/fleet@v0.1.0` and `go build ./...`, both exit 0. Record the result. Nothing is written to duckduckgo.
+
+Exit: no blocker; every FR row whose outcome Phase 9 owns is checked, none open; every plant in step 6 caught on its scratch copy; the before and after gate runs both exit 0.
+
 ## Verification
 
 | Phase | Gate | Evidence retained |
@@ -323,6 +388,7 @@ Out of this phase: `fetch_image` and the magictools artifact store, the numeric 
 | 5 | Acceptance suite, conformance subset, floor compile, repository gates | release-candidate entry; conformance report |
 | 6 | Consumer acceptance against the tag | consumer PLAN references |
 | 8 | FA39–FA45 and the two FA14 tests green; plants caught on scratch copies | execution entry with the red runs, the green runs, and each plant's failure |
+| 9 | Step-0 re-ground; the gate before and after the removal; FR54's no-import checks; plants caught on scratch copies; duckduckgo's pinned build after the push | execution entry with every command, exit status and log path, the red runs, and each plant's failure |
 
 ## Rollout
 
@@ -336,6 +402,9 @@ mcplib until its own acceptance passes against an exact go-mcp-lib tag.
 * For a consumer: revert its dependency change. mcplib is untouched by this PLAN.
 * For a defective v0.x tag: never move it. A patch tag supersedes it, with
   `retract` in `go.mod` when a version is unsafe.
+* For Phase 9 (FR58): revert the removal commit, which restores the three
+  modules and their gate wiring. Tags stay as they are; a `fleet/v0.1.1` tag is
+  never moved or deleted. Then re-run the step-1 gate.
 
 ## Completion Criteria
 
@@ -350,6 +419,10 @@ mcplib until its own acceptance passes against an exact go-mcp-lib tag.
 * Phase 8 (added 2026-12-10) meets its exit: FA39–FA45 and
   `TestClientIgnoresLegacyLogNotification` and `TestNoLogHandlerAPI` are green,
   and every Phase 8 plant was seen to fail on a scratch copy.
+* Phase 9 (added 2026-12-13, proposed) meets its exit once the amendment is
+  accepted and the phase is approved: the fleet module is gone from this
+  repository, nothing here imports or requires either fleet module, and the
+  gate passes before and after the removal.
 
 ## Execution Record
 
@@ -1804,3 +1877,7 @@ Plants, one at a time, each restored before the next. All caught:
 Assigning the SDK logging handler did not fail `TestClientIgnoresLegacyLogNotification`: the owned receive middleware runs before that handler. The plant that delivers the marker from that middleware, which is handling the notification instead of dropping it, failed the test at `FAIL logging notification was delivered`. The scripted peer writes the notification and then a ping; it signals only after the client's ping result, so the receive path has run. The fixture's two halves differ, so returning one part twice is visible.
 
 PLAN status stays `in-progress`. Phases 5 and 6 and the architecture, migration guide, and changelog criteria are not done. No decision change. No new dependency.
+
+### 2026-12-13 — Fleet relocation amendment drafted; Phase 9 proposed
+
+Records only. Grounded at `8df5892` (`main` equal to `origin/main`, the owner's 0021 report untracked). While drafting, the owner committed that report alone as `4108971`; no line cited here changed. The owner ruled FR01–FR04 on 2026-12-13; the MADR quotes each. The amendment supersedes FA16 and stays `proposed` while FR60 (a final `fleet/v0.1.1` deprecation tag) and FR61 (0020 S18's three-module receipt) are open. Phase 9 is written and not approved. Phase 4's text is annotated, not rewritten. No source, test, gate, tag or push. The grounding was read-only: file reads, `git ls-files`, `git tag`, `git diff --stat fleet/v0.1.0 HEAD -- fleet`, `git grep`, and a Python count of `func Test*` under `fleet/` (40, `TestMain` included) against the inventory (39).
