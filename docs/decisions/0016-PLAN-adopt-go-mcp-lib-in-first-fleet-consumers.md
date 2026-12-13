@@ -322,11 +322,13 @@ Out of this phase: `fetch_image` and the magictools artifact store, the numeric 
 
 ### Phase 9 — Remove the fleet module after its move to magictools (FR10–FR58)
 
-Proposed 2026-12-13. MADR section [Fleet relocation amendment 2026-12-13](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md#fleet-relocation-amendment-2026-12-13). Owner rulings FR01–FR04. This is the only go-mcp-lib work the owner resumed (FR01).
+Proposed 2026-12-13. MADR section [Fleet relocation amendment 2026-12-13](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md#fleet-relocation-amendment-2026-12-13). Owner rulings FR01–FR04, and record pass 2's FR05–FR08, FR60 and FR61. This is the only go-mcp-lib work the owner resumed (FR01).
 
-**Waits on, all of them:** the amendment `accepted`, with FR60 and FR61 ruled; the magictools move landed under magictools record 0048; the tag `fleet/v0.2.0` on magictools' origin and resolvable at the new fleet path (FR50); `fleet/v0.1.1` on origin before step 4 when FR60 selects A or C (FR51); and the owner's `do phase 9`.
+**Waits on, all of them:** the amendment `accepted` and pushed (FR05)~~, with FR60 and FR61 ruled~~ (both ruled in record pass 2); the magictools move landed under magictools record 0048; the tag `fleet/v0.2.0` on magictools' origin and passing the P2 evidence (FR50, FR59); ~~`fleet/v0.1.1` on origin before step 4 when FR60 selects A or C (FR51);~~ and the owner's `do phase 9`.
 
-**Files.** Deleted: the 22 tracked files under `fleet/` (FR10). Edited: `scripts/gate_common.py`, `scripts/library_layout.py`, `scripts/prepare.py` (FR11, FR25); `tools/test-inventory.json` (FR12); `tools/cicd-profile.json` (FR13); `scripts/test_gate.py`, `scripts/test_make_tasks.py`, `scripts/test_library_layout.py`, `scripts/test_cicd_contract.py` (FR15, FR25); `docs/architecture.md`, `docs/guides/migrate-from-mcplib.md`, `docs/guides/runtime-import-migration.md`, `CHANGELOG.md` (FR16); this pair and `docs/README.md`. Under FR60 A or C, `fleet/go.mod` in its own earlier commit. Under FR61 A, 0020's MADR and PLAN for the S18 annotation. Nothing else: no `.go` file outside `fleet/`, no root or `cmd/mcpgen` `go.mod` or `go.sum` (FR20, FR21).
+**Files.** Deleted: the 22 tracked files under `fleet/` (FR10). Edited: `scripts/gate_common.py`, `scripts/library_layout.py`, `scripts/prepare.py` (FR11, FR25); `tools/test-inventory.json` (FR12); `tools/cicd-profile.json` (FR13); `scripts/test_gate.py`, `scripts/test_make_tasks.py`, `scripts/test_library_layout.py`, `scripts/test_cicd_contract.py` (FR15, FR25); `docs/architecture.md`, `docs/guides/migrate-from-mcplib.md`, `docs/guides/runtime-import-migration.md`, `CHANGELOG.md` (FR16); this pair and `docs/README.md`. ~~Under FR60 A or C, `fleet/go.mod` in its own earlier commit. Under FR61 A, 0020's MADR and PLAN for the S18 annotation.~~ (Struck, record pass 2: FR60 ruled no tag; the 0020 annotation was written in record pass 2, so Phase 9 edits no 0020 file.) Nothing else: no `.go` file outside `fleet/`, no root or `cmd/mcpgen` `go.mod` or `go.sum` (FR20, FR21).
+
+**Hosts (FR07).** WSL is out of test rotation. Tests run on this macOS machine, the Linux machine and the Windows laptop in native Windows. Every `run-on-host` call names `--need darwin`, `--need windows` or `--need linux --race` (`--race` keeps placement off WSL), never `--distro`. `make preflight` is not a Phase 9 command (its WSL dispatch is 0020 row S33's question).
 
 Not in this phase: any magictools or duckduckgo change (FR30), a root tag (FR40), go-sdk (FR04), the owner's 0021 report (FR43).
 
@@ -337,15 +339,17 @@ Red-first, as the 2026-11-29 TDD directive. Every new or changed gate test is ru
 * Re-read every line the amendment's grounding table cites, at the execution `HEAD`. Record drift.
 * Re-run the removal inventory: `git grep -n -i fleet -- ':!fleet' ':!docs/decisions' ':!docs/reports'`. Classify every hit as the module or the build-host fleet (FR14). A module hit outside the Files list is a deviation that stops for the owner.
 * Tags: `v0.1.0` and `fleet/v0.1.0` resolve to `e63626a`, locally and in `git ls-remote --tags origin` (FR22).
-* `fleet/v0.2.0`: `git ls-remote --tags <magictools origin> refs/tags/fleet/v0.2.0` prints one line, and in a scratch module `go list -m <new fleet path>@v0.2.0` exits 0 (FR50).
-* Order: this amendment's commit date on `origin/main` and magictools' first fleet commit date, both recorded (FR02).
-* `git diff --stat <copy source commit> HEAD -- fleet` is empty, with the source commit taken from magictools 0048 (FR56).
-* The `func Test*` list under `fleet/` equals the 39 inventory entries plus `TestMain` (FR57).
+* `fleet/v0.2.0`: ~~`git ls-remote --tags <magictools origin> refs/tags/fleet/v0.2.0` prints one line, and in a scratch module `go list -m <new fleet path>@v0.2.0` exits 0 (FR50).~~ the P2 evidence, (1) to (3), in FR50's pinned environment (`GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB` empty, `GOFLAGS=-mod=mod`, `GOWORK=off`), in an empty scratch module; the `ls-remote` SHA equals the one magictools 0048 Phase 3 recorded (FR59).
+* Order: the commit date of the commit that set this amendment `accepted` on `origin/main` (FR05) and magictools' first fleet commit date, both recorded; the first precedes the second (FR02).
+* `git diff --stat <copy source commit> HEAD -- fleet` is empty, with the source commit read from `fleet/CHANGELOG.md` at magictools' `fleet/v0.2.0`, equal to 0048's execution record, and an ancestor of `origin/main` (FR56).
+* The `func Test*` list under `fleet/` equals the 39 inventory entries plus `TestMain`, and magictools' list at `fleet/v0.2.0` equals it minus the five names of FR57 (35 names) (FR57).
+* duckduckgo's `go.mod:3,5` and `:11-12` read and recorded (FR33).
+* 0020's MADR holds the "Amendment, 2026-12-13 (WSL out of test rotation)" section (FR61).
 * No `presentation` package under `fleet/` (FR42). No `go.work` (FR55).
 * `git status --short` is empty, or the owner has said how the listed paths are handled.
 
 1. **Baseline gate (FR52), on the pre-removal `HEAD`.** `make pre-add-check`, `make inventory-check`, `make gate-selftest`, `make coverage-check`, `make docs-check`, `make check-records`, `make markdownlint`. Record each exit status and log path. All exit 0, or stop: a red baseline is a pre-existing defect for the owner, not for this phase.
-2. **Deprecation commit (FR60 A or C only).** Add `// Deprecated: moved to <new fleet path>; use fleet/v0.2.0 or later there.` above the `module` line of `fleet/go.mod`. Nothing else changes. Run the step-1 gate on it. Stage by path; the owner commits. The owner tags `fleet/v0.1.1` and pushes on an explicit instruction in the same turn. Then check: `git ls-remote --tags origin refs/tags/fleet/v0.1.1` prints one line (FR51); `git show fleet/v0.1.1:fleet/go.mod` requires root `v0.1.0` (FR40) and says `go 1.27.5` (FR41); in a scratch module, `go list -m -u -json github.com/maccavelli/go-mcp-lib/fleet@v0.1.0` reports the `Deprecated` text once the proxy serves `v0.1.1`.
+2. ~~**Deprecation commit (FR60 A or C only).** Add `// Deprecated: moved to <new fleet path>; use fleet/v0.2.0 or later there.` above the `module` line of `fleet/go.mod`. Nothing else changes. Run the step-1 gate on it. Stage by path; the owner commits. The owner tags `fleet/v0.1.1` and pushes on an explicit instruction in the same turn. Then check: `git ls-remote --tags origin refs/tags/fleet/v0.1.1` prints one line (FR51); `git show fleet/v0.1.1:fleet/go.mod` requires root `v0.1.0` (FR40) and says `go 1.27.5` (FR41); in a scratch module, `go list -m -u -json github.com/maccavelli/go-mcp-lib/fleet@v0.1.0` reports the `Deprecated` text once the proxy serves `v0.1.1`.~~ *(Struck, record pass 2: FR60 ruled "No tag; remove directly". No deprecation commit, no tag, no wait on the proxy. Step 3 follows step 1.)*
 3. **Red first.** Change the script tests for the two-module state, then run them against the unmodified pre-removal tree. Each must fail for the reason named:
    * `TestModuleSelection` (was `TestFleetModuleSelection`) expects `[("runtime", "."), ("generator", "cmd/mcpgen")]` and rejects `--module fleet`: fails because `fleet` is still selected (FR11).
    * The layout test expects "module boundary inventory must be root and cmd/mcpgen only": fails while `fleet/go.mod` exists (FR11).
@@ -372,8 +376,9 @@ Red-first, as the 2026-11-29 TDD directive. Every new or changed gate test is ru
    * a core file importing the new fleet path: the layout gate fails (FR25);
    * a root `go.mod` `require` of either fleet module: the layout gate fails (FR25);
    * a `replace` in the root `go.mod`: preparation fails (FR11);
-   * delete the go-sdk requirement from the root `go.mod`: FR04's `go list -m` check fails.
-7. **FR61, as ruled.** Under A, add the dated S18 annotation to 0020's MADR and a matching PLAN entry, worded as the owner approved. Under B this phase does not start until 0020 closes. Under C, record in 0020's PLAN which commit its WSL leg must run on.
+   * delete the go-sdk requirement from the root `go.mod`: FR04's `go list -m` check fails;
+   * step 0's checks, each run once against a planted input in scratch (added in record pass 2): the P2 evidence at `v0.9.9` fails at resolution, naming `v0.9.9` (FR50); an altered recorded SHA fails the tag comparison (FR59); a scratch clone with one `fleet/` `.go` line changed after the copy source commit gives a non-empty diff (FR56); magictools' test list with one carried name removed prints `FAIL` naming it (FR57); the acceptance read of FR05 at `3bb7dcd` fails (FR05).
+7. **FR61, as ruled.** ~~Under A, add the dated S18 annotation to 0020's MADR and a matching PLAN entry, worded as the owner approved. Under B this phase does not start until 0020 closes. Under C, record in 0020's PLAN which commit its WSL leg must run on.~~ *(Struck, record pass 2: the owner ruled WSL out of test rotation and Phase 9 does not wait. The 0020 annotation was written in record pass 2. This step only confirms, in step 0, that it exists.)*
 8. **Records and staging.** Write the execution entry with every command, exit status and log path, and what was not done. Update the 0016 rows of `docs/README.md`. Run `make check-records` and `make markdownlint`. Stage by path only the Files list; show `git diff --cached --stat`. The owner commits, and pushes on an explicit ask.
 9. **After the owner's push (FR31).** In a scratch clone of duckduckgo at its `HEAD`, with `GOWORK=off`: `go mod download github.com/maccavelli/go-mcp-lib/fleet@v0.1.0` and `go build ./...`, both exit 0. Record the result. Nothing is written to duckduckgo.
 
@@ -403,8 +408,9 @@ mcplib until its own acceptance passes against an exact go-mcp-lib tag.
 * For a defective v0.x tag: never move it. A patch tag supersedes it, with
   `retract` in `go.mod` when a version is unsafe.
 * For Phase 9 (FR58): revert the removal commit, which restores the three
-  modules and their gate wiring. Tags stay as they are; a `fleet/v0.1.1` tag is
-  never moved or deleted. Then re-run the step-1 gate.
+  modules and their gate wiring. Tags stay as they are~~; a `fleet/v0.1.1` tag is
+  never moved or deleted~~ (struck, record pass 2: FR60 ruled no tag). Then
+  re-run the step-1 gate.
 
 ## Completion Criteria
 
@@ -1881,3 +1887,7 @@ PLAN status stays `in-progress`. Phases 5 and 6 and the architecture, migration 
 ### 2026-12-13 — Fleet relocation amendment drafted; Phase 9 proposed
 
 Records only. Grounded at `8df5892` (`main` equal to `origin/main`, the owner's 0021 report untracked). While drafting, the owner committed that report alone as `4108971`; no line cited here changed. The owner ruled FR01–FR04 on 2026-12-13; the MADR quotes each. The amendment supersedes FA16 and stays `proposed` while FR60 (a final `fleet/v0.1.1` deprecation tag) and FR61 (0020 S18's three-module receipt) are open. Phase 9 is written and not approved. Phase 4's text is annotated, not rewritten. No source, test, gate, tag or push. The grounding was read-only: file reads, `git ls-files`, `git tag`, `git diff --stat fleet/v0.1.0 HEAD -- fleet`, `git grep`, and a Python count of `func Test*` under `fleet/` (40, `TestMain` included) against the inventory (39).
+
+### 2026-12-13 — Record pass 2: owner rulings and the missing-case review
+
+Records only, at `3bb7dcd` (pass 1, pushed; `main` equal to `origin/main`, tree clean). The owner ruled six questions on 2026-12-13; the MADR quotes each in "Owner rulings (record pass 2), 2026-12-13" (FR05–FR08, FR60) and in FR61. Effects here: FR60 "No tag; remove directly" strikes step 2, FR51 and every `fleet/v0.1.1` text; FR05 makes the gate "accepted and pushed"; FR06 (greenfield) drops the recall legacy tests and fixture from what magictools carries, so FR57 counts 35 carried tests; FR07 takes WSL out of test rotation, Phase 9 no longer waits on 0020 (FR61), and the 0020 pair is annotated in this same pass, with an open row S33 for `make preflight`'s own WSL dispatch; FR08 is magictools'. Review findings resolved as rows: FR33 (X13), FR50 (X8, K3), FR56 (X5, X7, K4), FR57 (X6), FR59 (X12); step 0 gains their checks and step 6 their plants. The consistency table against magictools 0048 is in the MADR. Facts re-verified for this pass, read-only: `fleet/recall/legacy_test.go:31-37` (`TestMain` only removes the fixture directory), the recall test list (extract 1, legacy 3, `recall_test.go` 14), duckduckgo `go.mod:3,5,11-12`, `scripts/cicd_runtime.py:174-187,222-224`, `scripts/cicd_profile.py:90-91,243-249` and `tools/cicd-profile.json:50-60`. The amendment stays `proposed`; no row is open. Phase 9 is not approved. No source, test, gate, tag or push.

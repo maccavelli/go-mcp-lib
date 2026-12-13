@@ -240,6 +240,12 @@ Exit: no blocker, receipt certified, no advisory above reachable.
    Each leg waits in its host's queue, and WSL shares the Windows laptop's one
    native queue. The receipt must certify twelve `test` cells, race on three
    roles and every session and every-role leaf.
+   *(Annotation, 2026-12-13, owner ruling: WSL is out of test rotation, and
+   the WSL-capability analysis is a future record. The WSL leg leaves the
+   required evidence. `make preflight` still dispatches it by design, so how
+   S18 is evidenced on the three hosts is MADR row S33, open; no `make
+   preflight` run is made until S33 is ruled. See the MADR's amendment of
+   2026-12-13 and "State, 2026-12-13" below.)*
 2. Per module, `govulncheck ./...` reports none of GO-2026-7037, -7038, -7039,
    -7049, -7051, -7052; `make vuln-evidence` passes.
 3. `go build -o <scratch>/mcpgen .` in `cmd/mcpgen` and `go version -m` on it
@@ -320,7 +326,8 @@ own module.
 7. The execution record, `make check-records`, `make markdownlint`; stage by
    path; the owner commits. `make preflight` on that commit runs in its own
    wave; its WSL leg stays blocked until the laptop platform is repaired
-   (S32).
+   (S32). *(Annotation, 2026-12-13: no repair is awaited; WSL is out of test
+   rotation, and whether and how `make preflight` runs is S33's.)*
 
 ## Verification
 
@@ -332,7 +339,9 @@ own module.
   "returns nothing", and `git grep` skips untracked files);
   `git grep -n '^toolchain' -- '*go.mod'` returns nothing.
 * `go run . check` exit 0 in `cmd/mcpgen`.
-* The `make preflight` receipt for all four legs.
+* The `make preflight` receipt for all four legs. *(Annotation, 2026-12-13:
+  three legs, darwin, Linux and native Windows, in the form MADR row S33
+  decides; WSL is out of test rotation.)*
 * `govulncheck` per module, clean of the six advisories.
 * CI on the owner's push, Phase 3.
 
@@ -597,10 +606,10 @@ Ruled form (S31, "Fast tests x50, A13 x3 (Recommended)"), from `cmd/mcpgen`, eac
 
 | Host | Command | Result | Log |
 | :--- | :--- | :--- | :--- |
-| this Mac (`run-heavy --timeout 0`) | the three fast tests, `GOMAXPROCS=2`, `-count=50` | exit 0; 400 `--- PASS`, 0 `--- FAIL`; `ok` in 321.940 s | `/private/tmp/claude-503/s/397804254749/scratchpad/gml-s31-mac-fast.log` |
-| this Mac | `TestRepairA13Recovery`, `GOMAXPROCS=2`, `-count=3` | exit 0; 15 `--- PASS`, 0 `--- FAIL`; `ok` in 1014.424 s | `/private/tmp/claude-503/s/397804254749/scratchpad/gml-s31-mac-a13.log` |
-| the Linux machine (`run-on-host --need linux --race --with-git --timeout 0`, `target=wonder`) | the three fast tests, `-count=50` | exit 0; 150 top-level `--- PASS`, 0 `--- FAIL`; `ok` in 397.013 s | `/private/tmp/claude-503/s/397804254749/scratchpad/gml-s31-wonder-fast2.log` |
-| the Linux machine | `TestRepairA13Recovery`, `-count=3` | exit 0; 15 `--- PASS`, 0 `--- FAIL`; `ok` in 2261.193 s | `/private/tmp/claude-503/s/397804254749/scratchpad/gml-s31-wonder-a13.log` |
+| this Mac (`run-heavy --timeout 0`) | the three fast tests, `GOMAXPROCS=2`, `-count=50` | exit 0; 400 `--- PASS`, 0 `--- FAIL`; `ok` in 321.940 s | `<scratch>/gml-s31-mac-fast.log` |
+| this Mac | `TestRepairA13Recovery`, `GOMAXPROCS=2`, `-count=3` | exit 0; 15 `--- PASS`, 0 `--- FAIL`; `ok` in 1014.424 s | `<scratch>/gml-s31-mac-a13.log` |
+| the Linux machine (`run-on-host --need linux --race --with-git --timeout 0`, `target=` the Linux machine) | the three fast tests, `-count=50` | exit 0; 150 top-level `--- PASS`, 0 `--- FAIL`; `ok` in 397.013 s | `<scratch>/gml-s31-linux-fast2.log` |
+| the Linux machine | `TestRepairA13Recovery`, `-count=3` | exit 0; 15 `--- PASS`, 0 `--- FAIL`; `ok` in 2261.193 s | `<scratch>/gml-s31-linux-a13.log` |
 
 S30's largest logged CLI child time: this Mac `bootstrap` 40.223 s; the Linux machine `check` 1m29.826 s, against a
 9m40s budget. Three iterations of A13 in one binary, the case that failed before, pass on both hosts with no deadline.
@@ -609,7 +618,7 @@ S30's largest logged CLI child time: this Mac `bootstrap` 40.223 s; the Linux ma
 
 1. **Refused for memory (nothing ran).** `--race` is used for placement only (it keeps the run off WSL), but it also
    raises the RAM floor to 4 GiB; the Linux machine had 3.7 GiB available for 1,800 s and `run-heavy` removed the
-   ticket, exit 75 (`run-heavy: memory below the floor for 1800.59s`). The owner ruled: "ssh to wonder, run
+   ticket, exit 75 (`run-heavy: memory below the floor for 1800.59s`). The owner ruled: "ssh to [host], run
    mcp-server-magictools service stop, then kill the kilo process. then re-run". The coordinator ran
    `mcp-server-magictools service stop` ("Service stopped") and sent SIGTERM to the `kilo serve` process; available
    memory was then 5.5 GiB. The owner restarts MagicTools; both stay stopped until then.
@@ -625,3 +634,14 @@ Phase 4 is complete: no blocker, S26 to S31 pinned, plants P1 to P4 caught, S31'
 stays `in-progress` only for S32: the WSL leg of `make preflight` waits for a repaired laptop platform (the owner has
 ruled the laptop a hardware fault; no WSL work is planned), so S18's certified receipt and the Confirmation's four
 green legs are not yet shown.
+
+### State, 2026-12-13
+
+Records only, no run. The owner ruled WSL out of test rotation (MADR, "Amendment, 2026-12-13", quoted there): tests run
+on this macOS machine, the Linux machine and the Windows laptop in native Windows, and the WSL-capability analysis is a
+future record. The WSL leg leaves S18's and the Confirmation's evidence; S32's repair wait ends. Fact recorded as row
+S33, open: `make preflight` plans every `required` role (`scripts/cicd_runtime.py:222-224`) and the profile marks
+`wsl-linux` required (`tools/cicd-profile.json:50-60`), so a run sends work to WSL or certifies no receipt. No tooling
+changes here. The PLAN stays `in-progress`. To close: S18 evidenced on the three hosts in the form S33 decides; Phase
+3's CI run recorded (seven jobs plus `summary` at go1.27.5); then every row checked, none open. go-mcp-lib 0016's Phase
+9 does not wait for this record (0016 FR61).

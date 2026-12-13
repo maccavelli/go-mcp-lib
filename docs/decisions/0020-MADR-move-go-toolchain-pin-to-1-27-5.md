@@ -171,6 +171,55 @@ The WSL leg of `make preflight` on `9695072` failed on the Windows laptop's
 platform fault, not on this change (S32); S18 and the Confirmation are
 annotated.
 
+### Amendment, 2026-12-13 (WSL out of test rotation; proposed while S33 is open)
+
+Trigger: record pass 2 of the fleet relocation amendment in
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md)
+asked how its Phase 9 meets S18 (row FR61). Owner ruling, 2026-12-13, quoted
+verbatim except that two host names are replaced by `[host]`, because this
+repository commits no host name: "we need to figure out what we can test on the
+wsl, since race obviously is not going to work. i am not going to keep fixing
+that laptop's hardware in scope of anything, it is what it is, so we will need
+to figure out what we can use the wsl to test vs what to avoid running on it.
+this is a different scope of work, requires its own analysis and research, and
+until that happens just run tests on the windows laptop [host] in native
+windows, the linux [host] host, and this macos laptop."
+
+Decided by the ruling:
+
+* The WSL leg leaves this record's required evidence. It is not awaited, and
+  it is not part of S18's or the Confirmation's evidence. S32's wait for a
+  repaired platform ends: no repair is awaited.
+* What WSL may run is a future record, the WSL-capability analysis the ruling
+  names. This record decides nothing about it.
+* Tests run on this macOS machine, the Linux machine and the Windows laptop in
+  native Windows.
+* 0016's Phase 9 does not wait for this record (0016 FR61).
+
+A fact the ruling meets: `make preflight` dispatches a WSL leg by its own
+design. `scripts/cicd_runtime.py:222-224` plans one job per role whose
+`applicability` is `required`; `tools/cicd-profile.json:50-60` marks
+`wsl-linux` `required`; `scripts/cicd_profile.py:243-249` makes a receipt
+require every required role's cells, and `scripts/test_cicd_contract.py:436-438`
+pins four roles and `4 * 1 * 3` `test` cells; `scripts/preflight.py:224-231`
+takes no option that selects roles. As built, a `make preflight` run therefore
+either sends work to WSL or certifies no receipt. This amendment changes no
+tooling; the choice is row S33, open, for the owner.
+
+What this record needs to close now, on the three hosts:
+
+1. **S18**, in the form S33 decides. Held already: in run
+   `2026-12-12T020736Z-16639` on `9695072` the darwin, Linux and native-Windows
+   legs passed (PLAN, "Phase 2 step 1"); Phase 4's test-only commit `69a9b9c`
+   passed `make pre-add-check` on this Mac and S31's repeat-run check on this
+   Mac and the Linux machine (PLAN, "Phase 4, pass 1" and "Phase 4 step 6").
+   Not held: any native-Windows run at `69a9b9c` or later, and a certified
+   receipt.
+2. **Phase 3's record**: the CI run of the owner's push, seven jobs plus
+   `summary`, each at go1.27.5. The PLAN says "The full Phase 3 check is not
+   recorded here"; a read-only `gh run view` of that run closes it.
+3. **S33 ruled**, then the Completion Criteria: every row checked, none open.
+
 ### Where the Go version lives (grounding at `53010eb`)
 
 Source of truth: `tools/versions.json:3-7` (`go.floor` `1.27.0` at `:4`,
@@ -369,7 +418,7 @@ move leaves a gate that refuses its own tools.
 | S15 | Changelog | decided (owner, 2026-12-11, ruling 5.4): "go-mcp-lib gets a `Changed` changelog entry (floor raised to Go 1.27.5 for the 2026-12-11 advisories; the development pin is go1.27.5)". A `### Changed` section under `[Unreleased]`, above `### Fixed`, holds that one entry | `make markdownlint`; read the `[Unreleased]` section |
 | S16 | Required status checks that name `go1.27.4` | decided: none; `main` is unprotected and has no rulesets, so renamed or deleted jobs break no required check | the `gh api` branch-protection and rulesets queries re-run at Phase 0 |
 | S17 | CI on Linux, macOS and Windows | decided: the owner's push runs three native, three race and one conformance job, all at go1.27.5, plus `summary`. A job at another Go fails its `Check native identity` step (`scripts/ci_summary.py native --go`) | CI on the owner's push |
-| S18 | Local gate | decided: `make preflight` runs once, from this macOS machine, unwrapped: it refuses to run inside a queued worker (`scripts/make_tasks.py:181-182`) and dispatches its own legs (`scripts/cicd_runtime.py:174-187`). One heavy run per host holds because each leg waits in its host's queue (WSL in the Windows laptop's one native queue) and the coordinator schedules no other heavy run on any fleet host while it runs. `-race` runs on darwin, Linux and native Windows, never WSL. Amended 2026-12-12 (accepted): the WSL leg is blocked by the Windows laptop's platform fault (S32) | `make preflight` exit 0; its receipt certifies twelve `test` cells (four environments times one compiler times three modules) plus the race, session and every-role leaves |
+| S18 | Local gate | decided: `make preflight` runs once, from this macOS machine, unwrapped: it refuses to run inside a queued worker (`scripts/make_tasks.py:181-182`) and dispatches its own legs (`scripts/cicd_runtime.py:174-187`). One heavy run per host holds because each leg waits in its host's queue (WSL in the Windows laptop's one native queue) and the coordinator schedules no other heavy run on any fleet host while it runs. `-race` runs on darwin, Linux and native Windows, never WSL. Amended 2026-12-12 (accepted): the WSL leg is blocked by the Windows laptop's platform fault (S32). Amended 2026-12-13 (owner ruling, amendment of that date): WSL is out of test rotation; the WSL leg leaves the required evidence, and the WSL-capability analysis is a future record. The evidence on this macOS machine, the Linux machine and the Windows laptop in native Windows takes the form S33 decides | ~~`make preflight` exit 0; its receipt certifies twelve `test` cells (four environments times one compiler times three modules) plus the race, session and every-role leaves~~ (pass 1 check, kept until S33 is ruled; it cannot pass with WSL out of rotation) S33's ruled check |
 | S19 | Dirty tree at staging | decided: the tree was clean at `53010eb` apart from this pair and its index row; the build stages by path only the files it changed and shows `git diff --cached --stat` before the owner commits | `git status --porcelain` before and after |
 | S20 | Rollback | decided: revert the single change, then re-run `make setup-network` so the tools match the reverted pin; nothing migrates | `git revert` of the commit |
 | S21 | The `go 1.27.0` floor | decided (owner, 2026-12-11, ruling 1): "raise go-mcp-lib's floor to 1.27.5 too": `go 1.27.5` in all three modules and `tools/versions.json:4` | S1, S2 and S22's checks |
@@ -383,7 +432,8 @@ move leaves a gate that refuses its own tools.
 | S29 | `-count=N` under a finite `-timeout` | decided (amendment 2026-12-12, accepted): outside the test's control, one deadline per binary (`testing.go:2318-2331`); a run whose deadline is too short fails with S26's message. A13 repeated with a deadline needs at least N iterations' time plus 30 s; the repeat check uses `-timeout 0` | S26's checks; S31 runs with `-timeout 0` |
 | S30 | No test deadline (`-timeout 0`) | decided (amendment 2026-12-12, accepted): bounds unchanged: each child gets the 10m10s window of `cli_publication_test.go:223` (kill 10m, child timeout 9m50s, budget 9m40s), a hang guard; `runFixtureCLI` logs each child's mode, exit, elapsed time and budget with `t.Logf`, so the repeat run measures the margin | `TestCLIChildBudgetFollowsDeadline`'s no-deadline branch (`:504-507`) in S31's run; the largest logged child time is recorded in the execution record |
 | S31 | The repeat-run check | decided (owner, 2026-12-12): "Fast tests x50, A13 x3 (Recommended)". On the Linux machine through `run-on-host --need linux --race --timeout 0` (`--race` places the run off WSL; the command has no `-race`) and on this Mac through `run-heavy --timeout 0`, from `cmd/mcpgen`: the fast tests `env GOMAXPROCS=2 go test -run '^(TestCLIChildBudgetFollowsDeadline\|TestCLIChildBudgetExhaustionIsReported\|TestCheckpointFailureKeepsQualificationDetail)$' -count=50 -timeout 0 -v .`, then `env GOMAXPROCS=2 go test -run '^TestRepairA13Recovery$' -count=3 -timeout 0 -v .`; with `-timeout 0` in both `go test` and the queue, no wall-clock deadline decides. About 1.5 to 2 hours of queue per host. A13 failures rarer than one in three iterations are not measured (the cause is proven by the deadline arithmetic). (Originally open, with the full A13 x50 form at about 8 hours per host as the alternative.) | exit 0 for each command on both hosts, no `FAIL` line, the largest logged child time |
-| S32 | The WSL leg of `make preflight` on `9695072` | decided (amendment 2026-12-12, accepted): blocked by the Windows laptop's platform fault, not by this change. In run `2026-12-12T020736Z-16639` the leg failed in `TestRepairA13Recovery` at 42.58 s because the linker panicked inside a qualification build (`cmd/link/internal/ld/dwarf.go:2135`); a separate assessment found the laptop's WSL VM kernel-panicking six times in 26 hours and Go crashing on byte-identical binaries. The darwin, Linux and native Windows legs passed. No receipt is certified; S18's exit 0 and the Confirmation's four green legs wait for a WSL leg on a repaired platform. No change in this repository | the preflight log; a WSL leg after the platform repair |
+| S32 | The WSL leg of `make preflight` on `9695072` | decided (amendment 2026-12-12, accepted): blocked by the Windows laptop's platform fault, not by this change. In run `2026-12-12T020736Z-16639` the leg failed in `TestRepairA13Recovery` at 42.58 s because the linker panicked inside a qualification build (`cmd/link/internal/ld/dwarf.go:2135`); a separate assessment found the laptop's WSL VM kernel-panicking six times in 26 hours and Go crashing on byte-identical binaries. The darwin, Linux and native Windows legs passed. No receipt is certified; S18's exit 0 and the Confirmation's four green legs wait for a WSL leg on a repaired platform. No change in this repository. Amended 2026-12-13 (owner ruling): no repair is awaited; WSL is out of test rotation, and no WSL leg is part of this record's evidence (S18, S33) | the preflight log; ~~a WSL leg after the platform repair~~ none further (amended 2026-12-13) |
+| S33 | `make preflight` dispatches the WSL leg by its own design, while WSL is out of test rotation (amendment 2026-12-13) | **open**, the owner's: (a) *Recommended:* a separate go-mcp-lib record, scoped in by the owner, sets the `wsl-linux` role to a non-required `applicability` with the ruling as its `reason` (`scripts/cicd_profile.py:90-91` accepts that), so `make preflight` plans three legs and a receipt needs three environments' cells (nine `test` cells with three modules, six after 0016 Phase 9); one run at `HEAD` then closes S18 with a certified receipt. Cost: a tooling change and its own record pair in a repository paused except for the fleet move (0016 FR01); `scripts/test_cicd_contract.py:436-438` changes with it; the WSL-capability record may later restore the role. (b) Close on evidence already held, without a receipt: S18's check becomes "the darwin, Linux and native-Windows legs of a `make preflight` run at a commit carrying the pin change passed" (held for `9695072`), with Phase 4's commit covered by S31 on this Mac and the Linux machine and by the hosted Windows jobs of Phase 3's CI run; no new `make preflight` run while WSL stays required. Cost: no receipt certifies this record; Phase 4's test-only change gets no run on the Windows laptop (heavy gate leaves need session-host state, `scripts/make_tasks.py:186-188`, so a remote `make` lane is not a substitute); and `make preflight` cannot exit 0 for any record here until the profile changes. (c) Keep S18's receipt check and leave this record `in-progress` until the WSL-capability record decides the profile. Cost: the record stays open with no date, and no `make preflight` run is possible meanwhile without sending work to WSL | after the ruling: (a) that record's receipt for `HEAD`; (b) the run log of `9695072`, S31's logs and Phase 3's CI run; (c) none until then |
 
 #### S21 the floor (decided; measured 2026-12-11)
 
@@ -426,6 +476,10 @@ every cell.
 Amended 2026-12-12 (accepted): the WSL leg is blocked by the Windows laptop's
 platform fault (S32), so the four green legs wait for its repair; Phase 4 is
 confirmed by S26 to S31's checks.
+
+Amended 2026-12-13 (owner ruling; amendment of that date): WSL is out of test
+rotation, so "four legs" reads "the darwin, Linux and native-Windows legs", in
+the form S33 decides. No repair is awaited.
 
 ## Pros and Cons of the Options
 
