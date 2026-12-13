@@ -635,6 +635,17 @@ stays `in-progress` only for S32: the WSL leg of `make preflight` waits for a re
 ruled the laptop a hardware fault; no WSL work is planned), so S18's certified receipt and the Confirmation's four
 green legs are not yet shown.
 
+### State, 2026-12-13 (addendum: S33 ruled)
+
+Owner ruling: "Small record: WSL role non-required (Recommended)". S33 is decided as
+option (a), carried by
+[0022-MADR-make-wsl-linux-preflight-role-non-required.md](0022-MADR-make-wsl-linux-preflight-role-non-required.md)
+and
+[0022-PLAN-make-wsl-linux-preflight-role-non-required.md](0022-PLAN-make-wsl-linux-preflight-role-non-required.md)
+(proposed). This PLAN closes after that record's build and one `make preflight`
+receipt on the three hosts (S18), plus Phase 3's CI record. No `make preflight` run
+is made here before then.
+
 ### State, 2026-12-13
 
 Records only, no run. The owner ruled WSL out of test rotation (MADR, "Amendment, 2026-12-13", quoted there): tests run
