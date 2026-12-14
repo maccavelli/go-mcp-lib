@@ -51,6 +51,8 @@ This tree holds three kinds of document:
 | 0021 | REPORT | [Owned schema types and SDK bridge options](reports/0021-REPORT-owned-schema-types-and-sdk-bridge.md) | complete |
 | 0022 | MADR | [Make the wsl-linux preflight role non-required so one preflight certifies three hosts](decisions/0022-MADR-make-wsl-linux-preflight-role-non-required.md) | proposed — no row open (W12 ruled 2026-12-13); closes 0020 S33 |
 | 0022 | PLAN | [Implement making the wsl-linux preflight role non-required](decisions/0022-PLAN-make-wsl-linux-preflight-role-non-required.md) | proposed — Phases 0 to 2 written; nothing run |
+| 0023 | MADR | [Repair the coverage-check failure in the native CI gate](decisions/0023-MADR-coverage-check-generator-failure.md) | proposed — not accepted; six inner-gate cases unidentified; reproduction required on Windows |
+| 0023 | PLAN | [Repair the coverage-check failure in the native CI gate](decisions/0023-PLAN-coverage-check-generator-failure.md) | proposed — awaiting owner approval; Phase 1 lands the coverage-failure log retention fix first, then Windows reproduction (bounded to 10 attempts) |
 
 ## I want to…
 
