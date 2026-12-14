@@ -28,3 +28,4 @@ node_modules/
 
 # Scratch qualification copies live outside the repository; nothing under
 # /tmp is ever committed.
+.gobble/
