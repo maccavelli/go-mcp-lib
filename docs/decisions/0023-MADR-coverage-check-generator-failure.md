@@ -302,6 +302,28 @@ PLAN's execution section.
 * The sibling PLAN is `0023-PLAN-coverage-check-generator-failure.md`,
   written after this record was accepted.
 
+## Amendment (2026-12-14, Phase 2 outcome)
+
+Rows G03 and G04 are resolved. The failing case is a single test,
+`mcp/TestAdmittedToolDispatchedExactly`; the six accounted "cases" are the
+test's failure reported through the accounting (unexpected fail, package
+fail, missing terminal result, missing required passing test, retained
+detail, `go test exit 1`). The mechanism is an interleaving race, not a
+budget: the SDK (`go-sdk v1.8.0`, `mcp/server.go` `notifySessions`) delivers
+`notifications/tools/list_changed` ~10 ms after `RemoveTools` to sessions
+whose `InitializeParams` are nil (the test's raw stdio session never
+initializes), and the raw reader in the test (`rawStdio.exchange`) assumed
+the first frame after a request is the response. On 4-vCPU runners the
+notification can precede the `-32602` error response; the test then reads
+`reply` with neither `error` nor `result`, which prints as "got null null".
+Reproduced on the Windows host under `GOMAXPROCS=4` (two of six runs) and on
+GitHub's 4-vCPU runners (two red `verify` runs, both with the identical
+signature). The fix adopted is test-only: the raw reader skips frames
+without an `id` (bounded) until the response arrives; assertions on the
+response are unchanged. The A13 budget hypothesis (G04) is refuted; the
+budget-repair line of the decision text is therefore moot for this defect.
+Phase 2 rulings stand otherwise unchanged.
+
 ## Owner rulings (2026-12-14)
 
 The owner reviewed the open questions and ruled, per question:

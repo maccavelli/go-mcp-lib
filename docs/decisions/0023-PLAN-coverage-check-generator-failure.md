@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 date: 2026-12-14
 associated-madr: "0023-MADR-coverage-check-generator-failure.md"
 ---
@@ -230,5 +230,150 @@ and revert cleanly with the same commit.
 
 ## Execution record
 
-(empty — filled in as phases run; each phase logs what it actually did,
-including failed attempts 1–10 in Phase 2)
+### Phase 0 — re-ground — 2026-12-14
+
+* HEAD `bfbda26` (records commit); scripts re-read at HEAD match the grounding
+  list (`make_tasks.py` lines 30, 79–101; `gate_common.py:28,31`).
+* Failing runs still fetchable: `gh run view 49197502266` (windows), `49005608655` (darwin).
+* Windows host reachable; probed before each attempt.
+
+### Phase 1 — evidence retention (ruling Q7) — 2026-12-14
+
+* `scripts/test_make_tasks.py`: new `test_coverage_failure_reports_the_whole_module_output`
+  asserts the failing module's marker line (placed > 2000 bytes before the end)
+  appears in the failure report. Seen failing pre-fix with
+  `AssertionError: 'MARKER-AT-START-OF-FAILURE output' not found` (the old
+  2000-byte slice dropped it), passing post-fix.
+* `scripts/make_tasks.py:93`: dropped `[-2000:]`; the failing module's complete
+  combined output is reported (bounded only by `gate_common.run`'s 32 MiB
+  retention and its `command log limit exceeded` failure).
+* Deliberate noise: during the edit, the new test briefly swallowed the
+  trailing two lines of the pre-existing
+  `test_coverage_check_fails_when_a_module_is_below_the_floor_or_its_tests_fail`
+  via a bad anchor; repaired; the full suite passes (`Ran 26 tests ... OK`).
+* Success-path behaviour unchanged; `make_tasks.py` diff is one line plus a comment.
+* Not committed: the owner commits and pushes (PLAN header). Awaiting Phase 1 commit.
+
+### Phase 2 — reproduction
+
+Mechanics (2026-12-14, ruling Q5): each attempt is a one-shot Windows
+scheduled task on mac420-laptop running `mcp-0023/run_attempt.py` (host-side,
+not committed): clone the bundled `main` snapshot at the desired ref, `make
+setup-network`, then the CI invocation of `TestRepairA11ActualProduct`
+(`-coverpkg=./...`, exact CI flags) with full output teed to
+`attempt-N.log` plus an `attempt-N.result.json` status file. The job runs with
+`CI=true GO_MCP_DEDICATED_RUNNER=1` (the single-tenant carve-out the CI
+environment itself uses), because the host has no `run-heavy` at
+`~/.agents/skills/...` and the Makefile refuses heavy leaves without a ticket
+or that flag. Target ref is `cd69f75` (the exact failing commit); the host's
+local clone is stale, so the tree ships as a bundle built from this machine.
+
+* attempt 1 (12:37Z, superseded): the scheduled task fired twice (explicit
+  `/run` plus the `/st` trigger), the second instance exited 2 on the lock;
+  the surviving instance died before its first log line. Attempt abandoned and
+  reset. Cost: one empty log, no host changes kept.
+* attempt 1 (retry, 12:44Z): `make setup-network` failed with "fleet runner
+  unavailable" — the host has no `~/.agents/skills/available-dev-hosts`, and
+  the Makefile requires either a run-heavy ticket or `CI=true` +
+  `GO_MCP_DEDICATED_RUNNER=1` for heavy leaves. Fixed by running the job with
+  `CI=true GO_MCP_DEDICATED_RUNNER=1`, matching the CI environment (and the
+  documented single-tenant carve-out, `gate_common` not involved).
+* attempt 1 (retry, 12:52Z): cloned fine, then died on a stale scratch
+  directory (`work-1` from the 12:44 run could not be removed because git
+  marks pack files read-only and `shutil.rmtree(ignore_errors=True)` hid it).
+  Job hardened: read-only-aware recursive delete, result file always rewritten,
+  stale result removed at start. These three runs never reached the test and
+  are not counted as reproduction attempts.
+* attempt 2 (12:56Z): first genuine attempt. Clone, checkout `cd69f75`,
+  `make setup-network` all pass, `go test` ran; FAILED but not the target
+  signature — `pre-add.linter` and `lint.runtime` (2 cases): my job pointed
+  `GO_MCP_LINTER` at a prepared path that does not exist on this host (the
+  pinned golangci-lint lives at the user's `go\bin`, found via PATH by the
+  gate). Note: the repo's own runtime suite passed inside the candidate here;
+  only the linter resolution failed. Not counted as a reproduction of the six
+  CI cases.
+* attempt 3 (13:04Z): `GO_MCP_LINTER` fixed to the host's pinned
+  `golangci-lint` (2.15.0 / go1.27.5, verified). Single test passed in 96.5 s.
+  No reproduction under single-test load. Both early missteps (attempts
+  counted only when the test executes) noted; no CI conclusion drawn from
+  them.
+* attempt 4 (13:11Z, `--full`): full generator `coverage-check` on the host:
+  PASS, 6 m 6 s; coverage tables printed, floor evaluated, all packages
+  (cmd/mcpgen 80.8%-class, TOTAL 86.4%). No reproduction under full load.
+* attempt 5 (13:25Z, `--full --gomaxprocs 4`): REPRODUCED. `go test` exit 1
+  with the CI signature verbatim: `gate pre-add: 6 FAIL case(s)`; 366 s for the
+  package; failing assertions in `mcp/admission_dispatch_test.go:91` (want
+  -32602 "Unknown tool: x", got null null) visible once a full-output attempt
+  was made. (The inner gate output here is still subject to the pre-Phase-1
+  2000-byte truncation; the case names come from the single-test attempt 6.)
+* attempt 6 (13:40Z, single test, `--gomaxprocs 4`): REPRODUCED, 161.6 s. The
+  complete inner-gate output, now untruncated, names the six cases — one root
+  cause surfaced six times by the accounting:
+  1. unit.runtime `mcp/TestAdmittedToolDispatchedExactly`: unexpected fail
+  2. unit.runtime `mcp`: unexpected package fail
+  3. unit.runtime `mcp`: missing successful terminal package result
+  4. unit.runtime `.../TestAdmittedToolDispatchedExactly`: missing required passing test
+  5. unit.runtime `.../TestAdmittedToolDispatchedExactly`: retained failure detail
+     (`admission_dispatch_test.go:91: FAIL tool removed after admission:
+     want -32602 "Unknown tool: x", got null null`)
+  6. unit.runtime `go test exit 1; complete logs: ...`
+  Linter/gofmt/vet all passed; only this one test fails.
+* attempt 7 (13:52Z, probe build logging the raw first frame, `--gomaxprocs 4`):
+  PASS. attempt 8 (14:10Z, same probe): PASS. Not every run reproduces;
+  attempts 5 and 6 did.
+* Root cause confirmed from source, not luck: SDK `go-sdk v1.8.0`,
+  `mcp/server.go` — `RemoveTools` -> `changeAndNotify` arms a 10 ms
+  `time.AfterFunc(notificationDelay)`; `notifySessions` delivers
+  `notifications/tools/list_changed` to every session with nil
+  `InitializeParams` ("legacy" sessions). The test's raw stdio session never
+  initializes, so the notification is legally on the wire during the in-flight
+  `tools/call`; whichever of the response and the notification reaches the
+  raw reader first wins. `rawStdio.exchange` assumed the first frame is the
+  response; under 4-vCPU contention the notification wins often enough
+  (2 of 6 GOMAXPROCS=4 runs), producing `reply["error"] == nil,
+  reply["result"] == nil`, printed as "got null null".
+* Fix (owner-approved 2026-12-14, recommended option A): test-only change —
+  `rawStdio.readResponse` skips frames without an `id` (logging them as
+  notifications) until the response arrives, bounded at 32 frames; used by
+  both `call` and `exchange`. Assertions on the final frame are unchanged.
+  No product, gate, workflow, or inventory changes.
+* attempt 9 (14:51Z, fix, single test, `--gomaxprocs 4`): PASS in 162.6 s;
+  inner gate output: `unit.runtime: 2998 tests passed; 13 packages
+  accounted`, `gate pre-add: all cases pass`.
+* attempt 10 (15:00Z, full `coverage-check`, `--gomaxprocs 4`): PASS,
+  420 s. Generator module: `cmd/mcpgen 399/494 = 80.8%`, floor 80, `pass
+  coverage.generator`. Same numbers as the green CI runs. The previously
+  failing case cannot fire anymore (the fixed raw reader cannot mistake an
+  interleaved notification for the response).
+
+### Phase 2 — exit met
+
+Six failing cases named (one root cause), mechanism established from the
+SDK source (`go-sdk v1.8.0` `notifySessions` sends
+`notifications/tools/list_changed` to uninitialized sessions 10 ms after
+`RemoveTools`), reproduction demonstrated (attempts 5 and 6), and the fix
+verified on the host (attempts 9 and 10).
+
+### Phase 3 — root-cause fix (test-only)
+
+`mcp/era_http_external_test.go`: `rawStdio.readResponse` skips frames without
+an `id` (logged as notifications) until the response arrives; bounded at 32
+skips. `call` and `exchange` use it (`era_http_external_test.go`,
+`consumer_server_test.go`). No product code, gate, workflow or inventory
+changes. Local: `go vet ./mcp` clean, `go test ./mcp` ok (1.7s-5.8s). Host:
+attempts 9 and 10 green under `GOMAXPROCS=4`. Owner commits.
+* Root-cause mechanism (SDK `go-sdk v1.8.0`, `mcp/server.go`): `RemoveTools`
+  arms `changeAndNotify` with a 10 ms `notificationDelay` timer; `notifySessions`
+  deliberately delivers `notifications/tools/list_changed` to sessions whose
+  `InitializeParams()` is nil — the test's raw stdio session never initializes,
+  so it is a legacy recipient. The notification is therefore legally on the
+  wire while the in-flight `tools/call` is being answered; whether the raw
+  reader sees the notification or the `-32602` response first is a scheduling
+  race, decided on 4-vCPU runners by load (GitHub hosted runners; reproduced
+  with GOMAXPROCS=4 on the Windows laptop).
+* The test's `rawStdio.exchange` reads exactly one frame and assumes it is the
+  response; an interleaved notification produces `reply` with neither
+  `error` nor `result` — exactly the reported "got null null".
+* No production defect identified; the server correctly answers -32602.
+  Probe commit `1836761` exists only in a scratch bundle on the host
+  (`mcp-0023/mcp-probe.bundle`), never in this repository.

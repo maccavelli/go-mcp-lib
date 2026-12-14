@@ -299,21 +299,14 @@ func TestMalformedCallToolProtocolError(t *testing.T) {
 	}
 }
 
-// exchange writes one raw frame and returns the next frame read.
+// exchange writes one raw frame and returns the response frame, skipping any
+// notifications the server interposes ahead of it.
 func (r *rawStdio) exchange(t *testing.T, frame string) map[string]json.RawMessage {
 	t.Helper()
 	if _, err := r.writer.Write([]byte(frame + "\n")); err != nil {
 		t.Fatal(err)
 	}
-	line, err := r.reader.ReadBytes('\n')
-	if err != nil {
-		t.Fatalf("FAIL no reply to %s: %v", frame, err)
-	}
-	var reply map[string]json.RawMessage
-	if err := json.Unmarshal(line, &reply); err != nil {
-		t.Fatal(err)
-	}
-	return reply
+	return r.readResponse(t)
 }
 
 // FA04: an input schema whose root is not type object is rejected at

@@ -90,7 +90,8 @@ def coverage(module: str) -> int:
                           f"-coverprofile={profile}", "./..."],
                          ROOT / relative, timeout=bound, env_updates=tools)
             if result.returncode:
-                failures += report(f"coverage.{name}.test", [f"go test exit {result.returncode}: {(result.stdout + result.stderr)[-2000:]}"])
+                # Report the module's complete output: a fixed tail slice hides the failing cases it exists to name (0023 Q7).
+                failures += report(f"coverage.{name}.test", [f"go test exit {result.returncode}: {result.stdout}{result.stderr}"])
                 continue
             failures += command(f"coverage.{name}", [sys.executable, "-B", "scripts/coverage_report.py",
                                                      "--min", str(COVERAGE_FLOOR), str(profile)])

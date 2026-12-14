@@ -286,21 +286,45 @@ func rawServer(t *testing.T, server *mcp.Server) *rawStdio {
 	return &rawStdio{reader: bufio.NewReader(clientReader), writer: clientWriter}
 }
 
+// readResponse reads frames until the response to an outstanding request
+// arrives, skipping server-initiated notifications. A server may legally
+// deliver notifications (for example notifications/tools/list_changed after
+// a tool is removed mid-call) ahead of, or interleaved with, a response; a
+// raw client that assumes the first frame is the response reads the wrong
+// frame under contention. Frames with an "id" are responses; frames with a
+// "method" but no "id" are notifications and are logged and skipped.
+func (r *rawStdio) readResponse(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	for skipped := 0; ; skipped++ {
+		if skipped >= 32 {
+			t.Fatalf("FAIL no response frame after %d consecutive notifications", skipped)
+		}
+		line, err := r.reader.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("FAIL no response: %v", err)
+		}
+		var reply map[string]json.RawMessage
+		if err := json.Unmarshal(bytes.TrimSpace(line), &reply); err != nil {
+			t.Fatalf("FAIL unreadable frame %q: %v", bytes.TrimSpace(line), err)
+		}
+		if _, hasID := reply["id"]; hasID {
+			return reply
+		}
+		method, isNotification := reply["method"]
+		if !isNotification {
+			t.Fatalf("FAIL frame is neither a response nor a notification: %s", bytes.TrimSpace(line))
+		}
+		t.Logf("skipping interleaved notification: %s", method)
+	}
+}
+
 func (r *rawStdio) call(t *testing.T, method string) map[string]json.RawMessage {
 	t.Helper()
 	request := `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":{` + modernMeta + `}}` + "\n"
 	if _, err := io.WriteString(r.writer, request); err != nil {
 		t.Fatal(err)
 	}
-	line, err := r.reader.ReadBytes('\n')
-	if err != nil {
-		t.Fatalf("FAIL %s: no response: %v", method, err)
-	}
-	var reply map[string]json.RawMessage
-	if err := json.Unmarshal(bytes.TrimSpace(line), &reply); err != nil {
-		t.Fatal(err)
-	}
-	return reply
+	return r.readResponse(t)
 }
 
 var listMethods = map[string]string{"tools/list": "tools", "prompts/list": "prompts", "resources/list": "resources", "resources/templates/list": "resourceTemplates"}

@@ -151,6 +151,20 @@ class TestMakeFoundation(unittest.TestCase):
         self.assertIn("go test exit 2", output.getvalue())
         print("CONTROL coverage-test-failure: FAIL go test exit 2")
 
+    def test_coverage_failure_reports_the_whole_module_output(self):
+        """A failing module's combined output reaches the report in full, so a CI failure
+        names every failing case and not just the trailing 2000 bytes."""
+        marker = "MARKER-AT-START-OF-FAILURE output"
+        body = marker + "\n" + "\n".join(f"noise {index} padding to push the marker out of any tail window" for index in range(120)) + "\nfinally: 6 FAIL case(s)"
+        self.assertGreater(len(body), 2000)
+        completed = subprocess.CompletedProcess([], 1, body, "")
+        with patch.object(make_tasks, "run", return_value=completed), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(make_tasks.coverage("generator"), 1)
+        self.assertIn(marker, output.getvalue())
+        self.assertIn("finally: 6 FAIL case(s)", output.getvalue())
+        print("CONTROL coverage-failure-full-output: FAIL truncated module output reported")
+
     def test_heavy_goal_without_runner_fails_and_ticket_runs_locally(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=False), \
                 patch.object(make_tasks.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as output:
