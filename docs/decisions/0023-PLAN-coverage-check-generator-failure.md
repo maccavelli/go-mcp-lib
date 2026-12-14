@@ -12,7 +12,7 @@ Associated MADR: [0023-MADR-coverage-check-generator-failure.md](0023-MADR-cover
 
 Make `make coverage-check` green on all three native CI cells for a reason
 that is reproduced, named and fixed — not by rerunning and hoping — and raise
-`cmd/mcpgen` coverage to ≥ 85% per native OS so the 80% floor stops being a
+`cmd/mcpgen` coverage to ≥ 82% per native OS so the 80% floor stops being a
 cliff edge.
 
 ## Scope
@@ -167,17 +167,23 @@ Verification for this phase (all three, on the PR branch):
 3. Full `make coverage-check` green on the Windows host (and linux/darwin via
    the fleet or CI) for the fix commit.
 
-## Phase 4: coverage headroom to ≥ 85%
+## Phase 4: coverage headroom to ≥ 82% — done on darwin 2026-12-14
 
-1. Measure per-package `cmd/mcpgen` coverage on each native OS with
-   `coverage_report.py`; record the table.
-2. Add tests for uncovered paths in `cmd/mcpgen` (prior art: the existing
-   `candidate_runtime_test.go` / `internal/qualify` tests). Targeted at real
-   behaviour, not line-count games; tests must pass on all three OSes.
-3. Verify with the unmodified gate that all three OSes show ≥ 85% for
-   `cmd/mcpgen`. Floor remains `--min 80`.
-4. If 85% proves disproportionate on any OS, stop and take the owner's ruling
-   on the final number; do not lower the recorded target silently.
+* `cmd/mcpgen/cli_unit_test.go` (new): in-process tests for the previously
+  uncovered CLI paths — `helpText`, `printer.emit` (map/scalar/nil data;
+  text and JSON), `selectFormat`, `newPrinter` default, `requireNoPositional`,
+  `runCLIPrinter` exit-code mapping including the JSON `failed` envelope when
+  a command returns a plain error, and `diffChanges.data`. No product code
+  changed; tests use only in-memory pipes and a swapped `commands` map.
+* Measured with the gate's own commands (`go test -coverpkg=./...` then
+  `scripts/coverage_report.py`): `cmd/mcpgen` went **399/494 = 80.8% →
+  427/494 = 86.4%** (+28 statements); module TOTAL 2854/3280 = 87.0%;
+  subpackages unchanged. Per-OS confirmation lands via CI (darwin measured
+  here; linux and windows verify in the verify run).
+* `go vet`, `gofmt`, and the pinned `golangci-lint` (2.15.0 / go1.27.5) are
+  clean; `go test ./mcp` passes; no OS-specific constructs used.
+* Target stands at 82% per the 2026-12-14 amendment; the true number is
+  above it, so nothing here needed the owner's "disproportionate" ruling.
 
 ## Phase 5: close-out
 
@@ -196,7 +202,7 @@ Verification for this phase (all three, on the PR branch):
 * G01/G04: six cases named and explained; budget hypothesis confirmed or
   refuted on evidence.
 * G03: fix verified green on Windows ×3 plus full CI ×2.
-* G05: per-OS `coverage_report.py` table showing ≥ 85% for `cmd/mcpgen`.
+* G05: per-OS `coverage_report.py` table showing ≥ 82% for `cmd/mcpgen`.
 * G06: `git diff` shows no deletion or weakening of gate assertions.
 * G07: `scripts/verify_workflow.py` unchanged and passing.
 
@@ -222,13 +228,20 @@ and revert cleanly with the same commit.
       three consecutive runs on Windows, and `make coverage-check` is green on
       the fix commit on Windows (linux and darwin via their native cells).
 * [ ] Phase 4 exit criterion met: `coverage_report.py` shows `cmd/mcpgen` at
-      or above 85% on each of linux, darwin and windows (or an owner ruling
+      or above 82% on each of linux, darwin and windows (or an owner ruling
       on the final number is recorded here).
 * [ ] Phase 5 exit criterion met: two consecutive green `verify` runs on
       `main`, recorded in the execution record; PLAN status set to complete.
 * [ ] G06 held: no assertion, floor or gate was weakened at any point.
 
 ## Execution record
+
+### Phase 5 (first green of two)
+
+* `a9c2cb7` (Phase 1 + Phase 3 fix): `verify` run 49396783830 — all lanes
+  green including `native darwin/arm64` (rerun of a runner-cancelled leg; the
+  cancellation was infrastructure, not the code) and the previously failing
+  `native windows/amd64` coverage-check. **(1/2 consecutive greens)**
 
 ### Phase 0 — re-ground — 2026-12-14
 
@@ -362,6 +375,12 @@ skips. `call` and `exchange` use it (`era_http_external_test.go`,
 `consumer_server_test.go`). No product code, gate, workflow or inventory
 changes. Local: `go vet ./mcp` clean, `go test ./mcp` ok (1.7s-5.8s). Host:
 attempts 9 and 10 green under `GOMAXPROCS=4`. Owner commits.
+
+### Target amendment (2026-12-14, owner ruling Q8)
+
+Phase 4 headroom target reduced from ≥ 85% to **≥ 82%** per native OS
+("amend phase 4. hit 82%"). The 80% floor, the verification method and
+the per-OS measurement are unchanged. Phase 4 not started.
 * Root-cause mechanism (SDK `go-sdk v1.8.0`, `mcp/server.go`): `RemoveTools`
   arms `changeAndNotify` with a 10 ms `notificationDelay` timer; `notifySessions`
   deliberately delivers `notifications/tools/list_changed` to sessions whose

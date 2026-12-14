@@ -188,9 +188,9 @@ numbers. The record decides:
    the binary's remaining budget; exhaustion reported as exhaustion), not a
    skip (ruling Q3).
 4. **Coverage headroom, ruled.** After the root-cause fix, the generator
-   module reaches **≥ 85% on each of linux/amd64, darwin/arm64 and
-   windows/amd64** (currently 80.8% on linux and windows, 0.8 above the
-   floor), by adding tests; the floor itself stays 80 (ruling Q4). If 85%
+   module reaches **≥ 82% on each of linux/amd64, darwin/arm64 and
+   windows/amd64** (currently 80.8% on linux and windows), by adding tests;
+   the floor itself stays 80 (ruling Q4 as amended by Q8, 2026-12-14). If 82%
    proves disproportionate on an OS, the PLAN records why and the owner rules
    on the final number.
 5. **Close-out evidence.** The gate is green on all three native cells on
@@ -212,7 +212,7 @@ until the owner approves the PLAN.
 | G02 | Evidence available on failure | decided (rulings Q2 and Q7, 2026-12-14): the retention fix ships as part of this record's scope, lands before the reproduction attempts, and is self-tested; reproduction still needs no repo change | `scripts/test_make_tasks.py` proves a failing module's full output reaches the report; reproduction log names all six cases |
 | G03 | The six failing pre-add cases | open — to be identified by direct reproduction (max 10 attempts, ruling Q5); reproduction or ten failed attempts both stop for an owner checkpoint before code changes | Phase 1 (reproduction) report naming the six cases |
 | G04 | Timing-budget hypothesis (A13-class) | open — plausible (two slowest runs failed; 0020 S26-S32 precedent); not asserted | Phase 1 confirms or refutes by naming the six cases |
-| G05 | `cmd/mcpgen` coverage vs 80% floor | decided (rulings Q4, 2026-12-14): floor unchanged at 80; add tests to reach ≥ 85% on each native OS, or record why not and take an owner ruling | `coverage_report.py` table on linux, darwin, windows |
+| G05 | `cmd/mcpgen` coverage vs 80% floor | decided (rulings Q4 then Q8, 2026-12-14): floor unchanged at 80; add tests to reach ≥ 82% on each native OS (was 85%, amended by the owner), or record why not and take an owner ruling | `coverage_report.py` table on linux, darwin, windows |
 | G06 | The inner candidate pre-add and all assertions in `TestRepairA11ActualProduct` | decided: unchanged; no skips, no env kill-switches, no assertion weakening without a new owner ruling | diff review; PLAN verification list |
 | G07 | `.github/workflows/verify.yml` | decided: unchanged in this record (no job removal, no floor or matrix edits, no retries-on-failure) | `scripts/verify_workflow.py` passes unchanged |
 | G08 | Truncation-only fix without a root-cause fix | rejected: logs alone do not make CI green; listed so the option is not revived silently | this record |
@@ -228,11 +228,11 @@ until the owner approves the PLAN.
 * Good, because the fix, whatever it is, is forced through a reproduction, so
   it cannot be a rerun-and-forget.
 * Good, because the generator package gains real coverage headroom (target
-  ≥ 85% per OS) instead of one green run at 80.8% and a prayer.
+  ≥ 82% per OS) instead of one green run at 80.8% and a prayer.
 * Bad, because reproduction may need up to ten Windows runs (the failure rate
   is unknown, observed twice in a week) and may block the fix for days; the
   owner accepted that cost with the attempt cap.
-* Bad, because raising `cmd/mcpgen` coverage to ≥ 85% may require reaching
+* Bad, because raising `cmd/mcpgen` coverage to ≥ 82% may require reaching
   into the publication and qualification paths whose tests are the most
   expensive in the repository (one full run is ~13 minutes on two native OSes).
 * Neutral, because nothing here changes the gate's contract; the gate starts
@@ -243,7 +243,7 @@ until the owner approves the PLAN.
 Accepted as of 2026-12-14 (owner rulings below). Execution is confirmed when
 the retention fix is merged with its self-test, the reproduction is done (at
 most ten attempts) and reported, the six cases are named and repaired with
-G06 intact, `cmd/mcpgen` measures ≥ 85% on each native OS, and two
+G06 intact, `cmd/mcpgen` measures ≥ 82% on each native OS, and two
 consecutive green `verify` runs on all three native cells are recorded in the
 PLAN's execution section.
 
@@ -302,6 +302,15 @@ PLAN's execution section.
 * The sibling PLAN is `0023-PLAN-coverage-check-generator-failure.md`,
   written after this record was accepted.
 
+## Amendment (2026-12-14, owner ruling Q8 — coverage target)
+
+The owner amended the Phase 4 coverage target from ≥ 85% to **≥ 82%** per
+native OS ("amend phase 4. hit 82%"). Rationale recorded as given; no other
+decision changes. The floor stays 80; the verification remains the per-OS
+`coverage_report.py` table; the close-out still requires two consecutive
+green `verify` runs. G05, the Decision Outcome, the Consequences, and this
+section were updated in place to the 82% figure; the PLAN mirrors this.
+
 ## Amendment (2026-12-14, Phase 2 outcome)
 
 Rows G03 and G04 are resolved. The failing case is a single test,
@@ -344,6 +353,10 @@ The owner reviewed the open questions and ruled, per question:
   the 0020 S26–S32 pattern; a skip or quarantine requires a new owner ruling.
 * **Q4 (coverage headroom)** — target ≥ 85% for `cmd/mcpgen` on each native
   OS, after the root-cause fix; floor unchanged at 80.
+* **Q8 (coverage headroom, 2026-12-14)** — the owner reduced the target:
+  "amend phase 4. hit 82%". The headroom goal is now ≥ 82% per native OS.
+  Q4's 85% is superseded; floor, ruling mechanism and verification are
+  unchanged.
 * **Q5 (reproduction budget)** — up to ten attempts on the Windows host;
   after attempt ten without a reproduction, stop and report before any code
   change. (The question offered three; the owner set ten.)
