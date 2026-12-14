@@ -87,7 +87,7 @@ FA14, FA15, FA16 and FA20. No row is open. The owner accepted the record and
 approved its PLAN the same day: "accept the madr/approve the plan, proceed".
 The 2026-12-10 amendment adds FA39–FA45 and extends FA29. Those rows are
 decided. Status stays `accepted`. The 2026-12-13 fleet relocation amendment
-supersedes FA16 by owner ruling. It is `proposed` while FR60 and FR61 are open.
+supersedes FA16 by owner ruling. ~~It is `proposed` while FR60 and FR61 are open.~~ It was accepted on 2026-12-13.
 
 ### Release tracks
 
@@ -485,7 +485,7 @@ Checked at `d3e08cc` before this amendment: `ServerSession` has no `Log` (`mcp/s
 
 ## Fleet relocation amendment 2026-12-13
 
-Status: **proposed**. No row is open. ~~FR60 and FR61 are open.~~ (Pass 1, 2026-12-13.) Record pass 2 (2026-12-13)
+Status: **accepted** (2026-12-13). The owner, verbatim: "accept these". ~~**proposed**.~~ No row is open. ~~FR60 and FR61 are open.~~ (Pass 1, 2026-12-13.) Record pass 2 (2026-12-13)
 records the owner's rulings on FR60 and FR61 and four more (section "Owner rulings (record pass 2), 2026-12-13"), and
 resolves the missing-case review's findings as decided rows. The amendment becomes `accepted` only when the owner
 accepts it; by FR05 it is accepted and pushed before magictools 0048 Phase 1. The record's other rows keep their

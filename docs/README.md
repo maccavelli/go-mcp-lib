@@ -40,7 +40,7 @@ This tree holds three kinds of document:
 | 0014 | MADR | [Organize MCP packages by capability and dependency ownership](decisions/0014-MADR-organize-mcp-runtime-package.md) | accepted |
 | 0014 | PLAN | [Implement functional MCP packages and scoped internals](decisions/0014-PLAN-organize-mcp-runtime-package.md) | complete — qualified migration committed as c28f603 |
 | 0015 | REPORT | [MagicTools adoption assessment](reports/0015-REPORT-magictools-adoption-assessment.md) | complete — critical path identified; no adoption work authorized |
-| 0016 | MADR | [Adopt go-mcp-lib in the first fleet consumers](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) | accepted; amendment 2026-12-13 (fleet moves to mcp-server-magictools, FA16 superseded) proposed, FR60 and FR61 open |
+| 0016 | MADR | [Adopt go-mcp-lib in the first fleet consumers](decisions/0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md) | accepted; amendment 2026-12-13 (fleet moves to mcp-server-magictools, FA16 superseded) accepted 2026-12-13 |
 | 0016 | PLAN | [Implement go-mcp-lib adoption in the first fleet consumers](decisions/0016-PLAN-adopt-go-mcp-lib-in-first-fleet-consumers.md) | in-progress — Phases 0–5 complete, v0.1.0 released; Phase 8 pass 1 complete; Phase 6 (consumer migrations) remains; Phase 9 (fleet removal) proposed, waits on magictools `fleet/v0.2.0` |
 | 0017 | REPORT | [OpenAPI adoption assessment](reports/0017-REPORT-openapi-adoption-assessment.md) | complete — owner ruled: not adopted (0002 OA01) |
 | 0018 | REPORT | [Tasks extension spike](reports/0018-REPORT-tasks-extension-spike.md) | complete — recommend server-side tasks in v0.2.0 |
