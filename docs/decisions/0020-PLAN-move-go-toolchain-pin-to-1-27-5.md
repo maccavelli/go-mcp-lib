@@ -646,6 +646,19 @@ and
 receipt on the three hosts (S18), plus Phase 3's CI record. No `make preflight` run
 is made here before then.
 
+### State, 2026-12-15 (S18 and S33 closed by the three-host receipt)
+
+[0022-PLAN-make-wsl-linux-preflight-role-non-required.md](0022-PLAN-make-wsl-linux-preflight-role-non-required.md)
+Phase 1 is committed (`c070de7`), and Phase 2 step 1 ran `make preflight` once at that commit from this macOS machine,
+unwrapped: exit 0, final line `pass preflight`, three legs (this macOS machine, the Linux machine, the Windows laptop in
+native Windows), no line containing `wsl` or `--distro`. The receipt `.git/go-mcp-cicd/receipts/c070de7b0330769fd279097cd16c024cbc831441.json`
+(candidate tree `faf0e52c52a64931107b796a88ed42e3955c1646`, Go 1.27.5, completed 2026-12-15T16:01:46Z) holds 47
+results, all `pass`: nine `test` cells, nine `race` cells, three `setup` rows, no `wsl-linux` row. S18 closes on that
+receipt in the form S33 decided (a); S33 closes with the 0022 build. The Phase 2 step 1 criterion above (twelve `test`
+cells, four roles) is superseded by the three-host form, as annotated there. Still open: Phase 3's CI run record
+(seven jobs plus `summary` at go1.27.5), and with it the Completion Criteria's "every state-table row checked". The
+PLAN stays `in-progress`.
+
 ### State, 2026-12-13
 
 Records only, no run. The owner ruled WSL out of test rotation (MADR, "Amendment, 2026-12-13", quoted there): tests run

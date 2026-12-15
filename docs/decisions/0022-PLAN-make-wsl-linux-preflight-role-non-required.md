@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: implemented
 date: 2026-12-13
 associated-madr: "0022-MADR-make-wsl-linux-preflight-role-non-required.md"
 ---
@@ -152,11 +152,11 @@ the role returns (W10).
 
 ## Completion Criteria
 
-* [ ] Phase 0 exit criterion met.
-* [ ] Phase 1 exit criterion met: W01 to W11 tested, P1 to P4 caught.
-* [ ] Phase 2 exit criterion met: three-leg receipt, exit 0, nothing on WSL.
-* [ ] W12 applied to all five places as ruled; no row open.
-* [ ] 0020 S18 and S33 closed by that receipt; annotation read back.
+* [x] Phase 0 exit criterion met.
+* [x] Phase 1 exit criterion met: W01 to W11 tested, P1 to P4 caught (commit `c070de7`).
+* [x] Phase 2 exit criterion met: three-leg receipt, exit 0, nothing on WSL.
+* [x] W12 applied as ruled: four places, not five (deviation 4 and the owner's "architecture.md only (Recommended)"; the MADR's annotation of deviation 4 records it); no row open.
+* [x] 0020 S18 and S33 closed by that receipt; annotation read back (0020 MADR rows S18 and S33, 0020 PLAN "State, 2026-12-15").
 
 ## Execution record
 
@@ -198,3 +198,22 @@ Run from `scripts/` (`python3 -B -m unittest ...`); logs are in the session scra
 Deviation 4 (2026-12-15), stop at step 5: see Phase 0 deviation 3. `tools/acceptance-inventory.json:3020` is the generated copy of the 0002 PLAN LC11 row (`docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md:1654`); `make inventory-check` fails if only the JSON changes, and the 0002 PLAN is outside this PLAN's Scope. `docs/architecture.md:176` is independent of that check and also not yet edited, so the five places stay as one owner ruling. Resolutions for the owner: (1) recommended, widen W12 and Scope by the 0002 PLAN row `:1654` (a historical record; an annotation or an edit of that row), then regenerate the inventory with `python3 scripts/acceptance_inventory.py --write` and edit `architecture.md:176`; (2) edit `architecture.md:176` only and leave the LC11 text, which describes the 0002 original obligation and not the current profile, with the inventory-check coupling recorded in the MADR; (3) neither, leaving both claims. Doing nothing leaves `architecture.md` stating that WSL qualifies, and the commit of steps 1-4 can still proceed.
 
 Resolution (2026-12-15, owner, verbatim): "architecture.md only (Recommended)". Option 2 applied: `docs/architecture.md:176` now says qualification is the three-host set with WSL deferred; LC11 in the 0002 PLAN and `tools/acceptance-inventory.json` stay unchanged (0002's historical obligation, which holds when the role is restored, plant P4). Four places corrected; Scope's `tools/acceptance-inventory.json:3020` is not edited.
+
+### Phase 1 commit
+
+Committed by the owner as `c070de7` (`chore(cicd): defer wsl-linux preflight role per 0022`).
+
+### Phase 2, pass 1 (2026-12-15)
+
+Step 1: `make preflight` at `c070de7`, from this macOS machine, unwrapped, output to a scratch log. Exit 0, final line `pass preflight`. 3 jobs, 38 leaf launches, 3 reused, wall 2055 s. Legs: this macOS machine (queue 0.0 s, setup 0.541 s, execution 1414 s), the Linux machine (setup 9.431 s, execution 2042 s), the Windows laptop in native Windows (setup 28.178 s, execution 1571 s). Zero log lines containing `wsl` or `--distro`. Evidence directory `.git/go-mcp-cicd/runs/2026-12-15T152731Z-65330`.
+
+Step 2, receipt re-read independently (`.git/go-mcp-cicd/receipts/c070de7b0330769fd279097cd16c024cbc831441.json`):
+
+* `candidate`: commit `c070de7b0330769fd279097cd16c024cbc831441`, tree `faf0e52c52a64931107b796a88ed42e3955c1646`. Started 2026-12-15T15:27:31Z, completed 2026-12-15T16:01:46Z. Every result `go` is `1.27.5`.
+* 47 results, all `pass`. Roles: `darwin-session` 27, `linux-standalone` 10, `windows-native` 10. By leaf: `test` 9 (3 per role), `race` 9 (3 per role, `race` true), `setup` 3 (one per role); `vet` 9; `fmt`, `lint`, `coverage` 3 each (darwin-session); `generated`, `inventory`, `records`, `markdown`, `selftest`, `lint-controls`, `conformance`, `scaffold` 1 each (darwin-session). No `wsl-linux` row.
+* Top-level `deferred` holds 7 obligation entries (`static.modernize`, `generated.api-baseline`, `generated.wire`, `fuzz.campaigns`, `performance.budgets`, `security.disclosure`, `readiness.qualification-matrix`), each `inapplicable` or `deferred` with a reason; none concerns WSL.
+* Age: 211 s at the read (2026-12-15T16:05:17Z against completion 16:01:46Z), under the 3600 s limit. 0020's S18 states no age; S33's ruled check (a) is "that record's receipt for `HEAD`", and the receipt is for `c070de7`, the commit then at HEAD. `d60a8ec`, the later commit, changes records only.
+
+Step 3: 0020 closed out in its own records (MADR rows S18 and S33 annotated "Closed 2026-12-15"; PLAN "State, 2026-12-15"). 0020 stays `in-progress`: Phase 3's CI run record is open and is not closed here.
+
+Step 4: every exit criterion holds and 0020's annotations were read back; W12 is applied to four places by the owner's resolution. Status `implemented` (the records checker's word for complete; `complete` is not an accepted PLAN status). The owner commits.
