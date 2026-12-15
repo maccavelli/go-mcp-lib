@@ -2,8 +2,7 @@
 
 `go-mcp-lib` supplies owned Go APIs for MCP servers and clients around the pinned
 upstream SDK. Public library packages are organized by capability. The runtime
-module, the independent maintainer generator module and the nested fleet helper
-module each require Go 1.27;
+module and the independent maintainer generator module each require Go 1.27;
 the prepared toolchain and dependency versions are pinned in
 [`tools/versions.json`](../tools/versions.json).
 
@@ -22,11 +21,6 @@ internal/validation/           shared schema validation and its colocated fixtur
 schema/                        immutable schema input, mappings, semantics and generation profile
 cmd/mcpgen/                    independent standard-library-only maintainer module
   internal/                    acquisition, model, emitter, audit and publication mechanisms
-fleet/                         nested module github.com/maccavelli/go-mcp-lib/fleet
-  recall/                      dual-era client for mcp-server-recall
-  diagnostics/                 bounded redacted log buffer and the get_internal_logs tool
-  orchestrator/                owned-process detection and the result _meta signal
-  stdio/                       expected-shutdown classification for stdio servers
 scripts/                       Python local validation and qualification owners
 tools/                         pinned tool metadata, test inventories and retained reviews
 docs/                          decisions, execution records, reports and task guides
@@ -35,9 +29,11 @@ docs/                          decisions, execution records, reports and task gu
 Consumers import `github.com/maccavelli/go-mcp-lib/mcp`, `/transport`, `/codec` or `/protocol`
 for the capability they need. The module root has no compatibility facade.
 The generator under `cmd/mcpgen/` is executable maintainer tooling, separate
-from the library's imports and dependency graph. Fleet servers import
-`github.com/maccavelli/go-mcp-lib/fleet/<package>` for the helpers they used
-from `mcplib`; see the [mcplib migration guide](guides/migrate-from-mcplib.md).
+from the library's imports and dependency graph. The fleet helpers that servers
+used from `mcplib` (recall client, diagnostics, orchestrator, stdio) live in
+`mcp-server-magictools`, in the module
+`github.com/maccavelli/mcp-server-magictools/fleet` from `fleet/v0.2.0`; see the
+[mcplib migration guide](guides/migrate-from-mcplib.md).
 
 ## Dependency direction
 
@@ -55,10 +51,12 @@ bridge. The bridge does not import its owning runtime. Go's internal-package
 rule prevents unrelated sibling packages from importing the bridge. Library
 packages do not import command tooling.
 
-The `fleet` module imports the core's public `mcp` and `transport` packages and
-is never imported by the core; the layout gate rejects a core import of fleet.
-Fleet policy therefore stays out of the core's dependency closure. The layout
-gate admits exactly three modules: root, `cmd/mcpgen` and `fleet`.
+The fleet module requires this repository's root module and is never imported
+or required by it: the layout gate rejects a core import of the fleet module,
+at its former path here or its path in `mcp-server-magictools`, in production
+and test files alike, and a `require` of either in any `go.mod` here. Fleet
+policy therefore stays out of the core's dependency closure. The layout gate
+admits exactly two modules: root and `cmd/mcpgen`.
 
 `transport` and `mcp` share an opaque handle through
 `internal/transporthandle`; neither public package imports the other. A handle
@@ -143,8 +141,9 @@ rotation; failures are `ErrStateInvalid`, `ErrStateMismatch`,
 
 Unit tests and external consumer tests live with their owning packages. The
 generator module retains its own integration tests and fixtures. Root-module
-test selection does not traverse the nested modules; the local runner selects
-all three explicitly and reconciles results against the reviewed test inventory.
+test selection does not traverse the nested generator module; the local runner
+selects both modules explicitly and reconciles results against the reviewed test
+inventory, whose module keys `make inventory-check` holds to the gated modules.
 
 ## Generation and local validation
 
@@ -158,8 +157,8 @@ transaction. See the [generation and recovery guide](guides/generate-protocol.md
 
 The Makefile is a thin interface to Python check owners. `make pre-add-check`
 runs readonly formatting, standalone vet, fresh tests with complete result
-accounting, and pinned lint across all three modules; `MODULE=runtime`,
-`generator` or `fleet` selects one, and `all` is the default. `make lint` runs the two
+accounting, and pinned lint across both modules; `MODULE=runtime` or
+`generator` selects one, and `all` is the default. `make lint` runs the two
 complementary analysis owners: golangci-lint and standalone Revive for
 documentation/naming, including generated files. Combined goals share each
 matching leaf once per invocation. Layout and dependency checks reuse the

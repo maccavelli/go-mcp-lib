@@ -123,9 +123,8 @@ def prepare_conformance(root: Path, pin: dict, tools: dict, network: bool) -> Pa
     return destination
 
 
-# FA16 option A (0016): the fleet module develops against the root module in
-# place. This is the one reviewed replacement; every other one is a failure.
-REVIEWED_REPLACEMENTS = {"fleet": ("github.com/maccavelli/go-mcp-lib", "../")}
+# 0016 FR11: no module carries a reviewed replacement since the fleet module
+# moved to mcp-server-magictools; every replace directive fails preparation.
 
 
 def replacements(go_mod: str) -> list[tuple[str, str]]:
@@ -153,21 +152,13 @@ def replacements(go_mod: str) -> list[tuple[str, str]]:
 def prepare_module(root: Path, relative: str, pins: dict, name: str, network: bool) -> list[str]:
     module = root / relative
     problems = []
-    reviewed = REVIEWED_REPLACEMENTS.get(name)
     if (module / "go.mod").exists():
         # Checked before any isolated go command, which cannot resolve a
         # foreign replacement target and would hide the reason.
-        if any(entry != reviewed for entry in replacements((module / "go.mod").read_text())):
+        if replacements((module / "go.mod").read_text()):
             return ["unreviewed module replacement"]
     with tempfile.TemporaryDirectory(prefix="mcp-module-prepare-") as temporary:
         candidate = Path(temporary)
-        if reviewed:
-            # Stage the replacement target's metadata at the same relative place.
-            for filename in ("go.mod", "go.sum"):
-                if (module / reviewed[1] / filename).exists():
-                    shutil.copy2(module / reviewed[1] / filename, candidate / filename)
-            candidate = candidate / module.name
-            candidate.mkdir()
         for filename in ("go.mod", "go.sum"):
             if (module / filename).exists():
                 shutil.copy2(module / filename, candidate / filename)
@@ -187,8 +178,7 @@ def prepare_module(root: Path, relative: str, pins: dict, name: str, network: bo
                 if offset == len(body):
                     break
                 entry, offset = decoder.raw_decode(body, offset)
-                replacement = entry.get("Replace")
-                if replacement and (entry.get("Path"), replacement.get("Path")) != reviewed:
+                if entry.get("Replace"):
                     problems.append("unreviewed module replacement")
                 modules[entry["Path"]] = entry.get("Version")
             if name == "runtime":

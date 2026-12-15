@@ -14,15 +14,16 @@ import gate_common as common
 import library_layout as layout
 from qualify_layout import protected_changes
 
+# 0016 FR25: the fleet module's path after its move (magictools 0048), written
+# out here so the test does not take it from the gate it checks.
+MOVED_FLEET = "github.com/maccavelli/mcp-server-magictools/fleet"
+
 
 def fixture(root: Path) -> None:
     (root / "go.mod").write_text(f"module {layout.MODULE}\n\ngo 1.27.0\n")
     generator = root / "cmd/mcpgen"
     generator.mkdir(parents=True)
     (generator / "go.mod").write_text(f"module {layout.MODULE}/cmd/mcpgen\n\ngo 1.27.0\n")
-    fleet = root / "fleet"
-    fleet.mkdir()
-    (fleet / "go.mod").write_text(f"module {layout.MODULE}/fleet\n\ngo 1.27.0\n")
     for relative, name in layout.PACKAGES.items():
         directory = root / relative
         directory.mkdir(parents=True)
@@ -39,7 +40,7 @@ class TestLibraryLayout(unittest.TestCase):
 
     def test_valid_inventory_and_broken_ownership(self):
         for case in ("valid", "root-file", "missing-package", "wrong-owner", "missing-production", "missing-tests", "extra-module",
-                     "missing-fleet-module", "fleet-identity", "module-identity", "malformed-module", "legacy-bridge"):
+                     "fleet-module-restored", "missing-generator-module", "module-identity", "malformed-module", "legacy-bridge"):
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="mcp-layout-control-") as temporary:
                 root = Path(temporary)
                 fixture(root)
@@ -62,13 +63,15 @@ class TestLibraryLayout(unittest.TestCase):
                 elif case == "extra-module":
                     (root / "extra").mkdir()
                     (root / "extra/go.mod").write_text("module example.invalid/extra\n")
-                    expected = "module boundary inventory"
-                elif case == "missing-fleet-module":
-                    (root / "fleet/go.mod").unlink()
-                    expected = "module boundary inventory"
-                elif case == "fleet-identity":
-                    (root / "fleet/go.mod").write_text("module example.invalid/fleet\n")
-                    expected = "module identity changed: fleet/go.mod"
+                    expected = "module boundary inventory must be root and cmd/mcpgen only"
+                elif case == "fleet-module-restored":
+                    # 0016 FR11, FR53: the fleet module left for mcp-server-magictools; restoring it fails.
+                    (root / "fleet").mkdir()
+                    (root / "fleet" / "go.mod").write_text(f"module {layout.FLEET}\n\ngo 1.27.0\n")
+                    expected = "module boundary inventory must be root and cmd/mcpgen only"
+                elif case == "missing-generator-module":
+                    (root / "cmd/mcpgen/go.mod").unlink()
+                    expected = "module boundary inventory must be root and cmd/mcpgen only"
                 elif case == "module-identity":
                     (root / "cmd/mcpgen/go.mod").write_text("module example.invalid/other\n")
                     expected = "module identity changed: cmd/mcpgen/go.mod"
@@ -119,59 +122,59 @@ class TestLibraryLayout(unittest.TestCase):
                     self.caught(owner + "-private", layout.validate(root, packages), expected)
 
     def test_core_fleet_import_edge(self):
-        # FA16 option A: the fleet module imports the core and is never imported
-        # by it. Go metadata of a root package naming any fleet import fails.
+        # 0016 FR25: the fleet module now lives in mcp-server-magictools and
+        # requires this module, so a core import of either fleet path, the old
+        # one here or the moved one, would be a cycle. Go metadata of a root
+        # package naming any fleet import fails.
         with tempfile.TemporaryDirectory(prefix="mcp-fleet-edge-") as temporary:
             root = Path(temporary)
             fixture(root)
-            for owner, imported in (("mcp", "fleet/orchestrator"), ("transport", "fleet"), ("internal/contracttest", "fleet/recall")):
+            for owner, imported in (("mcp", layout.FLEET + "/orchestrator"), ("transport", layout.FLEET),
+                                    ("internal/contracttest", layout.FLEET + "/recall"),
+                                    ("mcp", MOVED_FLEET + "/stdio"), ("codec", MOVED_FLEET)):
                 with self.subTest(owner=owner, imported=imported):
-                    packages = [{"ImportPath": layout.MODULE + "/" + owner, "Imports": [layout.MODULE + "/" + imported]}]
-                    self.caught(owner + "-fleet", layout.validate(root, packages), "core imports fleet helpers")
-            packages = [{"ImportPath": layout.MODULE + "/mcp", "Imports": [layout.MODULE + "/fleetwood"]}]
-            self.assertFalse([error for error in layout.validate(root, packages) if "fleet" in error],
-                             "FAIL a sibling path sharing the fleet prefix is not the fleet module")
+                    packages = [{"ImportPath": layout.MODULE + "/" + owner, "Imports": [imported]}]
+                    self.caught(owner + "-" + imported.rsplit("/", 1)[-1], layout.validate(root, packages), "core imports fleet helpers")
+            for sibling in (layout.MODULE + "/fleetwood", MOVED_FLEET + "wood"):
+                packages = [{"ImportPath": layout.MODULE + "/mcp", "Imports": [sibling]}]
+                self.assertFalse([error for error in layout.validate(root, packages) if "fleet" in error],
+                                 "FAIL a sibling path sharing the fleet prefix is not the fleet module")
 
-    def test_fleet_public_imports_only(self):
-        # N4 (0016 cross-phase review): the fleet module may import only the
-        # core's public packages. Go's internal rule admits fleet -> core
-        # internal/..., since both sit under the module path, so the gate owns
-        # it. Production and test imports are both held to it.
-        refused = ("internal/validation", "internal/transporthandle", "internal/contracttest",
-                   "mcp/internal/sdkbridge", "cmd/mcpgen", "fleetwood", "")
-        for field in ("Imports", "TestImports", "XTestImports"):
-            for imported in refused:
-                path = layout.MODULE + ("/" + imported if imported else "")
-                with self.subTest(field=field, imported=path):
-                    packages = [{"ImportPath": layout.FLEET + "/recall", field: [path]}]
-                    self.caught(f"fleet-{field}-{imported or 'root'}", layout.validate_fleet(packages),
-                                "fleet imports non-public core package")
-        allowed = [{"ImportPath": layout.FLEET + "/recall",
-                    "Imports": [layout.MODULE + "/" + name for name in layout.PUBLIC] + [layout.FLEET + "/stdio", "fmt"],
-                    "TestImports": [layout.FLEET, "testing"], "XTestImports": [layout.FLEET + "/recall"]}]
-        self.assertEqual(layout.validate_fleet(allowed), [], "FAIL public core and fleet imports refused")
-        self.caught("fleet-metadata", layout.validate_fleet([{"ImportPath": layout.FLEET, "TestImports": "fmt"}]),
-                    "malformed fleet import metadata")
-
-    def test_fleet_internal_import_live(self):
-        # The same rule through the gate's own metadata query of a fleet module
-        # that compiles: the Go toolchain accepts the import, the gate does not.
-        with tempfile.TemporaryDirectory(prefix="mcp-fleet-internal-") as temporary:
+    def test_fleet_imports_rejected_in_every_import_field(self):
+        # 0016 FR15, FR25 (replaces the fleet module's public-import rule): a
+        # core test file importing either fleet path fails the gate as a
+        # production import does, in every import field Go reports.
+        with tempfile.TemporaryDirectory(prefix="mcp-fleet-fields-") as temporary:
             root = Path(temporary)
             fixture(root)
-            (root / "fleet/go.mod").write_text(f"module {layout.FLEET}\n\ngo 1.27.0\n\nrequire {layout.MODULE} v0.0.0\n\n"
-                                               f"replace {layout.MODULE} => ../\n")
-            (root / "fleet/good").mkdir()
-            (root / "fleet/good/good.go").write_text(f'package good\nimport _ "{layout.MODULE}/mcp"\n')
-            (root / "fleet/good/good_test.go").write_text("package good\nimport \"testing\"\nfunc TestGood(t *testing.T) {}\n")
-            names, _, errors = common.package_inventory(root / "fleet", check_fleet=True)
-            self.assertEqual(errors, [], "FAIL public-only fleet module refused")
-            self.assertEqual(names, {layout.FLEET + "/good"})
-            (root / "fleet/good/bad.go").write_text(f'package good\nimport _ "{layout.MODULE}/internal/validation"\n')
-            result = common.run(["go", "build", "./..."], root / "fleet")
-            self.assertEqual(result.returncode, 0, "FAIL fixture: the toolchain refused the import: " + result.stdout + result.stderr)
-            self.caught("fleet-internal-live", common.package_inventory(root / "fleet", check_fleet=True)[2],
-                        "fleet imports non-public core package")
+            for field in layout.IMPORT_FIELDS:
+                for imported in (layout.FLEET + "/stdio", MOVED_FLEET + "/stdio"):
+                    with self.subTest(field=field, imported=imported):
+                        packages = [{"ImportPath": layout.MODULE + "/mcp", field: [imported]}]
+                        self.caught(f"core-{field}-{imported.split('/')[2]}", layout.validate(root, packages),
+                                    "core imports fleet helpers")
+            self.caught("core-import-metadata", layout.validate(root, [{"ImportPath": layout.MODULE + "/mcp", "TestImports": "fmt"}]),
+                        "malformed import metadata")
+
+    def test_fleet_module_requirement_rejected(self):
+        # 0016 FR15, FR25 (replaces the live fleet-module build): no go.mod of
+        # this repository may require either fleet module, in a line or a block.
+        with tempfile.TemporaryDirectory(prefix="mcp-fleet-require-") as temporary:
+            root = Path(temporary)
+            fixture(root)
+            self.assertFalse([error for error in layout.validate(root, []) if "fleet" in error], "FAIL the control fixture was refused")
+            original = {relative: (root / relative).read_text() for relative in ("go.mod", "cmd/mcpgen/go.mod")}
+            for case, relative, text, path in (
+                    ("root-old", "go.mod", f"\nrequire {layout.FLEET} v0.1.0\n", layout.FLEET),
+                    ("root-new", "go.mod", f"\nrequire (\n\t// moved\n\t{MOVED_FLEET} v0.2.0 // indirect\n)\n", MOVED_FLEET),
+                    ("generator-new", "cmd/mcpgen/go.mod", f"\nrequire {MOVED_FLEET} v0.2.0\n", MOVED_FLEET)):
+                with self.subTest(case=case):
+                    (root / relative).write_text(original[relative] + text)
+                    self.caught(f"require-{case}", layout.validate(root, []), f"module requires a fleet module: {relative} -> {path}")
+                    (root / relative).write_text(original[relative])
+            (root / "go.mod").write_text(original["go.mod"] + "\nrequire golang.org/x/sys v0.41.0\n")
+            self.assertFalse([error for error in layout.validate(root, []) if "requires a fleet module" in error],
+                             "FAIL an ordinary requirement was refused")
 
     def test_public_consumer_and_legacy_refusal(self):
         with tempfile.TemporaryDirectory(prefix="mcp-consumer-control-") as temporary:

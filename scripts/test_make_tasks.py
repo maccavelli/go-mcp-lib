@@ -40,9 +40,9 @@ class TestMakeFoundation(unittest.TestCase):
         pins = json.loads((make_tasks.ROOT / "tools/versions.json").read_text())
         with patch.object(gate_common, "linter", return_value=("pinned", [])), patch.object(gate_common, "revive", return_value=("docs", [])), patch.object(gate_common, "lint_module", return_value=0) as lint, patch.object(gate_common, "run") as commands, patch.object(gate_common, "test_module") as tests, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(gate_common.precheck(make_tasks.ROOT, "all", pins, frozenset({"lint"})), 0)
-        self.assertEqual([call.args[2] for call in lint.call_args_list], ["runtime", "generator", "fleet"])
+        self.assertEqual([call.args[2] for call in lint.call_args_list], ["runtime", "generator"])
         self.assertEqual([call.args[1] for call in lint.call_args_list],
-                         [make_tasks.ROOT, make_tasks.ROOT / "cmd/mcpgen", make_tasks.ROOT / "fleet"])
+                         [make_tasks.ROOT, make_tasks.ROOT / "cmd/mcpgen"])
         commands.assert_not_called()
         tests.assert_not_called()
 
@@ -99,7 +99,7 @@ class TestMakeFoundation(unittest.TestCase):
             self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 0)
         precheck.assert_not_called()
         self.assertEqual([call.args[1] for call in go.call_args_list],
-                         [make_tasks.ROOT, make_tasks.ROOT / "cmd/mcpgen", make_tasks.ROOT / "fleet"])
+                         [make_tasks.ROOT, make_tasks.ROOT / "cmd/mcpgen"])
         for call in go.call_args_list:
             args = call.args[0]
             self.assertEqual(args[:2], ["go", "test"])
@@ -108,7 +108,7 @@ class TestMakeFoundation(unittest.TestCase):
             self.assertEqual(args[-1], "./...")
             self.assertTrue(any(arg.startswith("-coverprofile=") for arg in args))
             self.assertEqual(set(call.kwargs["env_updates"]), {"GO_MCP_LINTER", "GO_MCP_REVIVE"})
-        self.assertEqual([call.args[0] for call in report_command.call_args_list], ["coverage.runtime", "coverage.generator", "coverage.fleet"])
+        self.assertEqual([call.args[0] for call in report_command.call_args_list], ["coverage.runtime", "coverage.generator"])
         for call in report_command.call_args_list:
             args = call.args[1]
             self.assertEqual(args[:5], [make_tasks.sys.executable, "-B", "scripts/coverage_report.py", "--min", "80"])
@@ -123,7 +123,7 @@ class TestMakeFoundation(unittest.TestCase):
         with patch.object(make_tasks, "run", return_value=completed) as go, patch.object(make_tasks, "command", return_value=0):
             self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 0)
         self.assertEqual(len(go.call_args_list), len(gate_common.TEST_TIMEOUTS))
-        for call, name in zip(go.call_args_list, ("runtime", "generator", "fleet")):
+        for call, name in zip(go.call_args_list, ("runtime", "generator")):
             bound = gate_common.TEST_TIMEOUTS[name]
             self.assertEqual(call.kwargs["timeout"], bound, f"FAIL coverage.{name} process kill is not the declared bound")
             self.assertIn(f"-timeout={bound - gate_common.TIMEOUT_GRACE}s", call.args[0],
@@ -135,14 +135,14 @@ class TestMakeFoundation(unittest.TestCase):
         checks, leaves = make_tasks.selections(goals)
         completed = subprocess.CompletedProcess([], 0, "", "")
         with patch.object(make_tasks, "run", return_value=completed), \
-                patch.object(make_tasks, "command", side_effect=[1, 0, 0]) as report_command:
+                patch.object(make_tasks, "command", side_effect=[1, 0]) as report_command:
             self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 1)
-        self.assertEqual(report_command.call_count, 3, "a failing module must not hide the other modules' floors")
+        self.assertEqual(report_command.call_count, 2, "a failing module must not hide the other modules' floors")
         with patch.object(make_tasks, "run", return_value=completed), \
-                patch.object(make_tasks, "command", side_effect=[0, 0, 1]) as report_command:
-            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 1, "FAIL fleet below the floor passed")
-        self.assertEqual(report_command.call_args.args[0], "coverage.fleet")
-        print("CONTROL coverage-fleet-floor: FAIL fleet module below the floor fails the batch")
+                patch.object(make_tasks, "command", side_effect=[0, 1]) as report_command:
+            self.assertEqual(make_tasks.execute(goals, "all", checks, leaves), 1, "FAIL the last module below the floor passed")
+        self.assertEqual(report_command.call_args.args[0], "coverage.generator")
+        print("CONTROL coverage-last-module-floor: FAIL the last module below the floor fails the batch")
         broken = subprocess.CompletedProcess([], 2, "", "build failed")
         with patch.object(make_tasks, "run", return_value=broken), patch.object(make_tasks, "command", return_value=0) as report_command, \
                 contextlib.redirect_stdout(io.StringIO()) as output:
@@ -277,34 +277,41 @@ class TestConformanceLeaf(unittest.TestCase):
         self.assertEqual(call.args[1], [make_tasks.sys.executable, "-B", "scripts/test_conformance.py"])
 
 
-class TestFleetModuleSelection(unittest.TestCase):
-    """FA16 option A: the nested fleet module is gated like the other two."""
+class TestModuleSelection(unittest.TestCase):
+    """0016 FR11, FR15: the fleet module moved to mcp-server-magictools; the gate selects runtime and generator only."""
 
-    def test_module_selection_includes_fleet(self):
+    def test_module_selection_is_runtime_and_generator(self):
         self.assertEqual(gate_common.selected_modules("all"),
-                         [("runtime", "."), ("generator", "cmd/mcpgen"), ("fleet", "fleet")])
-        self.assertEqual(gate_common.selected_modules("fleet"), [("fleet", "fleet")])
-        with self.assertRaises(KeyError):
-            gate_common.selected_modules("invented")
+                         [("runtime", "."), ("generator", "cmd/mcpgen")],
+                         "FAIL the gate still selects a module other than runtime and generator")
+        for name in ("fleet", "invented"):
+            with self.subTest(module=name), self.assertRaises(KeyError):
+                gate_common.selected_modules(name)
 
-    def test_fleet_module_flag_accepted(self):
-        runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
+    def test_fleet_module_flag_rejected(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
-                patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            self.assertEqual(make_tasks.main(["--module", "fleet", "pre-add-check"]), 0)
-        self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
-                                                 "python3", "-B", "scripts/make_tasks.py", "--worker",
-                                                 "--module", "fleet", "pre-add-check"])
+                patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run, \
+                patch.object(make_tasks, "execute", return_value=0) as execute, \
+                contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as stopped:
+            make_tasks.main(["--module", "fleet", "pre-add-check"])
+        self.assertEqual(stopped.exception.code, 2, "FAIL make accepted --module fleet")
+        self.assertIn("invalid choice: 'fleet'", errors.getvalue())
+        run.assert_not_called()
+        execute.assert_not_called()
         with patch.object(make_tasks.gate, "linter", return_value=("pinned", [])), \
                 patch.object(make_tasks.gate, "revive", return_value=("docs", [])), \
                 patch.object(make_tasks.gate, "test_module", return_value=0) as tests, \
                 patch.object(make_tasks.gate, "lint_module", return_value=0) as lint, \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(make_tasks.gate.main(["unit", "--module", "fleet"]), 0)
-        self.assertEqual(tests.call_args.args, (make_tasks.ROOT / "fleet", "fleet"))
-        self.assertEqual(lint.call_args.args[1:3], (make_tasks.ROOT / "fleet", "fleet"))
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors, \
+                self.assertRaises(SystemExit) as stopped:
+            make_tasks.gate.main(["unit", "--module", "fleet"])
+        self.assertEqual(stopped.exception.code, 2, "FAIL the gate accepted --module fleet")
+        self.assertIn("invalid choice: 'fleet'", errors.getvalue())
+        tests.assert_not_called()
+        lint.assert_not_called()
+        print("CONTROL module-fleet-flag: FAIL invalid choice: 'fleet'")
 
-    def test_fleet_test_module_reads_repository_inventory(self):
+    def test_each_module_reads_repository_inventory(self):
         completed = subprocess.CompletedProcess([], 0, "", "")
         for name, relative in gate_common.MODULES.items():
             with self.subTest(module=name), patch.object(gate_common, "run", return_value=completed), \
@@ -321,34 +328,38 @@ class TestFleetModuleSelection(unittest.TestCase):
         rows = json.loads((make_tasks.ROOT / "tools/test-inventory.json").read_text())["modules"]
         self.assertEqual(set(rows), set(gate_common.MODULES), "FAIL every gated module needs reviewed test expectations")
 
-    def test_prepare_accepts_only_reviewed_fleet_replacement(self):
+    def test_prepare_rejects_every_replacement(self):
+        import library_layout
         import prepare
         pins = json.loads((make_tasks.ROOT / "tools/versions.json").read_text())
-        source = (make_tasks.ROOT / "fleet/go.mod").read_text()
-        replace = "replace github.com/maccavelli/go-mcp-lib => ../\n"
-        self.assertEqual(source.count(replace), 1, "FAIL fleet must develop against the root module in place")
-        for case, body, expected in (("reviewed", source, ""),
-                                     ("other-target", source.replace(replace, "replace github.com/maccavelli/go-mcp-lib => ../other\n"),
-                                      "unreviewed module replacement"),
-                                     ("other-module", source + "replace golang.org/x/sys => ../sys\n", "unreviewed module replacement"),
-                                     ("block-form", source + "replace (\n\t// comment\n\tgolang.org/x/sys v0.41.0 => ../sys\n)\n",
-                                      "unreviewed module replacement")):
-            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="mcp-fleet-prepare-") as directory:
+        source = (make_tasks.ROOT / "go.mod").read_text()
+        # The replacement the fleet module carried before it moved (FR11): no longer reviewed.
+        former = (f"module {library_layout.FLEET}\n\ngo 1.27.5\n\n"
+                  f"require {library_layout.MODULE} v0.1.0\n\nreplace {library_layout.MODULE} => ../\n")
+        cases = (("valid", ".", "runtime", source, ""),
+                 ("former-fleet-review", "fleet", "fleet", former, "unreviewed module replacement"),
+                 ("root-self", ".", "runtime", source + "replace github.com/maccavelli/go-mcp-lib => ../\n",
+                  "unreviewed module replacement"),
+                 ("other-module", ".", "runtime", source + "replace golang.org/x/sys => ../sys\n", "unreviewed module replacement"),
+                 ("block-form", ".", "runtime", source + "replace (\n\t// comment\n\tgolang.org/x/sys v0.41.0 => ../sys\n)\n",
+                  "unreviewed module replacement"),
+                 ("generator", "cmd/mcpgen", "generator",
+                  (make_tasks.ROOT / "cmd/mcpgen/go.mod").read_text() + "replace golang.org/x/sys => ../sys\n",
+                  "unreviewed module replacement"))
+        for case, relative, name, body, expected in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="mcp-prepare-replace-") as directory:
                 root = Path(directory)
-                for relative in ("go.mod", "go.sum", "fleet/go.sum"):
-                    (root / relative).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(make_tasks.ROOT / relative, root / relative)
-                (root / "fleet/go.mod").write_text(body)
-                if case == "other-target":
-                    (root / "other").mkdir()
-                    shutil.copy2(make_tasks.ROOT / "go.mod", root / "other/go.mod")
-                if case in {"other-module", "block-form"}:
-                    (root / "sys").mkdir()
-                    (root / "sys/go.mod").write_text("module golang.org/x/sys\n\ngo 1.27.0\n")
-                problems = prepare.prepare_module(root, "fleet", pins, "fleet", False)
+                for copied in ("go.mod", "go.sum"):
+                    shutil.copy2(make_tasks.ROOT / copied, root / copied)
+                (root / relative).mkdir(parents=True, exist_ok=True)
+                (root / relative / "go.mod").write_text(body)
+                if case in {"other-module", "block-form", "generator"}:
+                    (root / relative / "../sys").mkdir(parents=True, exist_ok=True)
+                    (root / relative / "../sys/go.mod").write_text("module golang.org/x/sys\n\ngo 1.27.0\n")
+                problems = prepare.prepare_module(root, relative, pins, name, False)
                 if expected:
                     self.assertTrue(any(expected in problem for problem in problems), f"FAIL {case}: {problems}")
-                    print(f"CONTROL fleet-prepare-{case}: FAIL {expected}")
+                    print(f"CONTROL prepare-{case}: FAIL {expected}")
                 else:
                     self.assertEqual(problems, [])
 

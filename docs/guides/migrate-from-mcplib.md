@@ -1,9 +1,12 @@
 # Migrate from mcplib
 
 Symbol map for the `mcplib` helpers that duckduckgo, recall and magictools use.
-Core names are in `github.com/maccavelli/go-mcp-lib/mcp` and `/transport`; fleet
-names are in the nested module `github.com/maccavelli/go-mcp-lib/fleet`, which
-needs its own `require`. Check any signature with `go doc` before relying on it.
+Core names are in `github.com/maccavelli/go-mcp-lib/mcp` and `/transport`. Fleet
+names (rows marked "fleet") are in the module
+`github.com/maccavelli/mcp-server-magictools/fleet`, at `fleet/v0.2.0` or later,
+which needs its own `require`; that module left this repository, whose last
+fleet tag is `fleet/v0.1.0`. Check any signature with `go doc` before relying on
+it.
 
 | mcplib | Replacement | Note |
 | :--- | :--- | :--- |

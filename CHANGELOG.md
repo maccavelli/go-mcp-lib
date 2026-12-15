@@ -5,14 +5,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change public API; pin exact versions.
 
-The repository holds three modules, each tagged on its own:
+The repository holds two modules:
 
 - `github.com/maccavelli/go-mcp-lib` (root, tag `vX.Y.Z`).
-- `github.com/maccavelli/go-mcp-lib/fleet` (tag `fleet/vX.Y.Z`).
 - `github.com/maccavelli/go-mcp-lib/cmd/mcpgen`, the maintainer generator. It
   is not tagged.
 
+Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
+(tag `fleet/vX.Y.Z`); its last tag here is `fleet/v0.1.0`.
+
 ## [Unreleased]
+
+### Removed
+
+- The fleet helper module `github.com/maccavelli/go-mcp-lib/fleet` (`recall`,
+  `diagnostics`, `orchestrator`, `stdio`) and its gate wiring. It moved to
+  `mcp-server-magictools` as `github.com/maccavelli/mcp-server-magictools/fleet`,
+  starting at `fleet/v0.2.0`; import that path from now on. The tag
+  `fleet/v0.1.0` stays and still resolves, so a consumer pinned to it keeps
+  building, but no later version is published at the old path.
 
 ### Changed
 

@@ -175,7 +175,7 @@ class TestLC03StandardsCoverage(unittest.TestCase):
         row.pop("reason")
         plants["inapplicable-without-reason"] = no_reason
         omitted_module = copy.deepcopy(profile)
-        omitted_module["modules"].pop("fleet")
+        omitted_module["modules"].pop("generator")
         plants["omitted-module"] = omitted_module
         omitted_gate = copy.deepcopy(profile)
         omitted_gate["aliases"].pop("coverage-check")
@@ -435,7 +435,7 @@ class TestLC08HonestReadiness(unittest.TestCase):
         roles = {cell["role"] for cell in cells}
         self.assertEqual(roles, {"darwin-session", "linux-standalone", "windows-native"})
         baseline = [cell for cell in cells if cell["leaf"] == "test"]
-        self.assertEqual(len(baseline), 3 * 1 * 3, "FAIL three environment cells times one compiler times three modules")
+        self.assertEqual(len(baseline), 3 * 1 * 2, "FAIL three environment cells times one compiler times two modules")
         race = [cell for cell in cells if cell["leaf"] == "race"]
         self.assertEqual({(cell["role"], cell["go"]) for cell in race},
                          {(role, "1.27.5") for role in ("darwin-session", "linux-standalone", "windows-native")})
@@ -450,7 +450,7 @@ class TestLC08HonestReadiness(unittest.TestCase):
         profile["go"]["floor"] = "1.27.0"
         cells = cicd_profile.required_cells(profile)
         baseline = [cell for cell in cells if cell["leaf"] == "test"]
-        self.assertEqual(len(baseline), 3 * 2 * 3, "FAIL three environment cells times two compilers times three modules")
+        self.assertEqual(len(baseline), 3 * 2 * 2, "FAIL three environment cells times two compilers times two modules")
         self.assertEqual({cell["go"] for cell in baseline}, {"1.27.0", "1.27.5"})
         race = [cell for cell in cells if cell["leaf"] == "race"]
         self.assertEqual({cell["go"] for cell in race}, {"1.27.5"}, "FAIL race runs at the preferred Go only")
@@ -464,7 +464,7 @@ class TestLC08HonestReadiness(unittest.TestCase):
             change(results)
             return results
         plants = {
-            "missing-module": lambda rs: rs.remove(next(r for r in rs if r["module"] == "fleet")),
+            "missing-module": lambda rs: rs.remove(next(r for r in rs if r["module"] == "generator")),
             "wrong-architecture": lambda rs: rs[0].update(platform="linux/arm64"),
             "wrong-compiler": lambda rs: next(r for r in rs if r["leaf"] == "test").update(go="1.26.0"),
             "cgo-on-baseline": lambda rs: next(r for r in rs if r["leaf"] == "test").update(cgo="1"),
@@ -564,12 +564,12 @@ class TestLC10RepositoryProfile(unittest.TestCase):
             ("lc10-bound-drift", lambda p: p["extensions"]["test-timeout"]["value"].update(generator=600), {},
              "test-timeout extension differs"),
             ("lc10-bound-missing", lambda p: p["extensions"].pop("race-timeout"), {}, "race-timeout extension differs"),
-            ("lc10-bound-unbounded-module", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 600, "generator": 600}),
-             {"runtime": 600, "generator": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
-            ("lc10-bound-zero", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 0, "generator": 600, "fleet": 600}),
-             {"runtime": 0, "generator": 600, "fleet": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
-            ("lc10-bound-at-grace", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 60, "generator": 600, "fleet": 600}),
-             {"runtime": 60, "generator": 600, "fleet": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+            ("lc10-bound-unbounded-module", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 600}),
+             {"runtime": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+            ("lc10-bound-zero", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 0, "generator": 600}),
+             {"runtime": 0, "generator": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
+            ("lc10-bound-at-grace", lambda p: p["extensions"]["test-timeout"].update(value={"runtime": 60, "generator": 600}),
+             {"runtime": 60, "generator": 600}, "test-timeout extension needs one whole-second bound above the kill grace per module"),
         )
         for label, mutate, owner, want in plants:
             planted = copy.deepcopy(profile)
@@ -770,7 +770,7 @@ class TestLC12CGOIsolation(unittest.TestCase):
             self.assertNotIn("race", make_tasks.selections([goal])[1], f"FAIL {goal} runs race")
         with patch.object(make_tasks, "race_module", return_value=0) as race:
             self.assertEqual(make_tasks.execute(["race"], "all", frozenset(), frozenset({"race"})), 0)
-        self.assertEqual([call.args[1] for call in race.call_args_list], ["runtime", "generator", "fleet"])
+        self.assertEqual([call.args[1] for call in race.call_args_list], ["runtime", "generator"])
         captured = []
         pins = json.loads((ROOT / "tools/versions.json").read_text())
 
@@ -832,7 +832,7 @@ class TestLC13SharedExecution(unittest.TestCase):
 
     def test_shared_failure_fails_every_consumer(self):
         executor = cicd_runtime.SharedExecutor(cicd_runtime.CostRecorder())
-        context = {"module": "fleet"}
+        context = {"module": "generator"}
         first = executor.request("test", context, "pre-add-check", lambda: {"status": "fail"})
         second = executor.request("test", context, "preflight", lambda: {"status": "pass"})
         self.assertEqual((first["status"], second["status"]), ("fail", "fail"), "FAIL failed shared result promoted")
@@ -900,7 +900,7 @@ class TestLC15ReuseInvalidation(unittest.TestCase):
     def test_every_context_field_changes_identity(self):
         base = {"snapshot": "t1", "inputs": "i1", "tool": "lint-2.15.0", "platform": "linux/amd64", "role": "linux-standalone",
                 "go": "1.27.5", "tags": "", "cgo": "0", "race": False, "workspace": "off", "fixture": "clean",
-                "history": "c1", "modules": ["runtime", "generator", "fleet"], "count": "1"}
+                "history": "c1", "modules": ["runtime", "generator"], "count": "1"}
         key = cicd_runtime.identity("test", base)
         for field, value in (("snapshot", "t2"), ("inputs", "i2"), ("tool", "lint-2.16.0"), ("platform", "windows/amd64"),
                              ("role", "wsl-linux"), ("go", "1.27.0"), ("tags", "integration"), ("cgo", "1"), ("race", True),

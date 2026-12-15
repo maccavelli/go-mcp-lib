@@ -11,12 +11,14 @@ import json
 from pathlib import Path
 import re
 
+import gate_common
 from gate_common import report
 from prepare import digest
 
 PLAN = "docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md"
 REQUIREMENTS = "tools/fixtures/conformance-requirements-2026-07-28.yaml"
 INVENTORY = "tools/acceptance-inventory.json"
+TEST_INVENTORY = "tools/test-inventory.json"
 
 # Independently reviewed method directions; an added method requires review.
 METHOD_DIRECTIONS = {
@@ -171,6 +173,17 @@ def owner_errors(root: Path, inventory: dict) -> list[str]:
     return errors
 
 
+def module_key_errors(root: Path) -> list[str]:
+    """0016 FR63: the reviewed test inventory names exactly the gated modules, no stray or missing key."""
+    document = json.loads((root / TEST_INVENTORY).read_text())
+    modules = document.get("modules") if isinstance(document, dict) else None
+    if not isinstance(modules, dict):
+        return [f"{TEST_INVENTORY}: modules is not an object"]
+    gated = set(gate_common.MODULES)
+    return ([f"{TEST_INVENTORY}: stray module key {key!r} is not a gated module" for key in sorted(set(modules) - gated)]
+            + [f"{TEST_INVENTORY}: gated module {key!r} has no reviewed test expectations" for key in sorted(gated - set(modules))])
+
+
 def check_inventory(root: Path, pins: dict) -> int:
     try:
         expected = build_inventory(root, pins)
@@ -180,8 +193,12 @@ def check_inventory(root: Path, pins: dict) -> int:
         missing = owner_errors(root, expected)
         if missing:
             raise ValueError("; ".join(missing))
+        stray = module_key_errors(root)
+        if stray:
+            raise ValueError("; ".join(stray))
         counts = ", ".join(f"{len(expected[key])} {key}" for key in ("obligations", "definitions", "methods", "scenarios"))
-        return report("inventory", [], counts + "; product remains unqualified")
+        return report("inventory", [], counts + f"; {len(gate_common.MODULES)} test-inventory modules match the gated modules"
+                      + "; product remains unqualified")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return report("inventory", [str(exc)])
 

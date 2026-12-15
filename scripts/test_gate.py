@@ -287,6 +287,33 @@ class TestRepairA01Evidence(unittest.TestCase):
                 self.assertGreater(inventory.check_inventory(root, PINS), 0)
                 self.assertIn("missing, altered or stale", output.getvalue())
 
+    def test_test_inventory_module_keys_match_gated_modules(self):
+        """0016 FR63: the inventory leaf reads tools/test-inventory.json and refuses a stray or missing module key."""
+        expected = {"obligations": [], "definitions": [], "methods": [], "scenarios": []}
+        row = [{"package": "example.invalid/p", "test": "TestCase"}]
+        gated = {"runtime", "generator"}
+        cases = (("gated", gated, ""), ("leftover-fleet", gated | {"fleet"}, "'fleet'"),
+                 ("invented", gated | {"invented"}, "'invented'"), ("missing", {"runtime"}, "'generator'"))
+        for case, keys, want in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="mcp-test-inventory-keys-") as temporary:
+                root = Path(temporary)
+                (root / "tools").mkdir()
+                (root / inventory.INVENTORY).write_text(json.dumps(expected))
+                (root / "tools/test-inventory.json").write_text(json.dumps(
+                    {"version": 1, "modules": {key: row for key in sorted(keys)}}))
+                with patch.object(inventory, "build_inventory", return_value=expected), \
+                        patch.object(inventory, "owner_errors", return_value=[]), \
+                        patch.object(common, "MODULES", {"runtime": ".", "generator": "cmd/mcpgen"}), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    failures = inventory.check_inventory(root, PINS)
+                if want:
+                    self.assertGreater(failures, 0, f"FAIL {case}: inventory gate passed a test inventory with keys {sorted(keys)}")
+                    self.assertIn("FAIL inventory:", output.getvalue())
+                    self.assertIn(want, output.getvalue(), f"FAIL {case}: the stray or missing key is not named")
+                    print(f"CONTROL test-inventory-{case}: {output.getvalue().strip()}")
+                else:
+                    self.assertEqual(failures, 0, output.getvalue())
+
     def test_frozen_requirement_tamper(self):
         with patch.object(inventory, "digest", return_value="wrong"), self.assertRaisesRegex(ValueError, "identity mismatch"):
             inventory.build_inventory(ROOT, PINS)
@@ -397,8 +424,7 @@ class TestFixturePrefetch(unittest.TestCase):
         return execute
 
     def test_discovery_finds_every_repository_fixture_by_rule(self):
-        known = [Path("fleet/recall/testdata/legacyrecall"), Path("internal/contracttest/consumers/legacypeer"),
-                 Path("internal/contracttest/legacypeer")]
+        known = [Path("internal/contracttest/consumers/legacypeer"), Path("internal/contracttest/legacypeer")]
         self.assertEqual(prepare.fixture_modules(ROOT), known, "FAIL repository fixtures not discovered exactly")
 
     def test_discovery_ignores_untracked_and_ignored_copies(self):

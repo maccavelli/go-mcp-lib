@@ -8,8 +8,7 @@
   },
   "modules": {
     "runtime": ".",
-    "generator": "cmd/mcpgen",
-    "fleet": "fleet"
+    "generator": "cmd/mcpgen"
   },
   "go": {
     "floor": "1.27.5",
@@ -355,14 +354,14 @@
     {
       "id": "modules.independent",
       "area": "Modules",
-      "source": "FA16 option A (0016); 0002 MADR independent root and nested modules",
+      "source": "0016 FR11 (fleet module moved to mcp-server-magictools); 0002 MADR independent root and nested modules",
       "applicability": "required",
       "leaf": "test",
-      "inputs": "gate_common.MODULES (runtime, generator, fleet), tools/test-inventory.json",
+      "inputs": "gate_common.MODULES (runtime, generator), tools/test-inventory.json",
       "context": "GOWORK=off, GOFLAGS=-mod=readonly, GOPROXY=off after preparation",
       "command": "test_module per module",
       "evidence": "package inventory and required test inventory reconciled per module",
-      "acceptance": "scripts/test_make_tasks.py::TestFleetModuleSelection",
+      "acceptance": "scripts/test_make_tasks.py::TestModuleSelection",
       "control": "TestLC14CoverageEquivalence missing nested module plant"
     },
     {
@@ -375,8 +374,8 @@
       "context": "isolated copies; live lock never mutated",
       "command": "prepare_module per module",
       "evidence": "setup.<module>.dependencies pass lines",
-      "acceptance": "scripts/test_make_tasks.py::TestFleetModuleSelection",
-      "control": "test_prepare_accepts_only_reviewed_fleet_replacement"
+      "acceptance": "scripts/test_make_tasks.py::TestModuleSelection",
+      "control": "test_prepare_rejects_every_replacement"
     },
     {
       "id": "build.cgo-policy",
@@ -413,7 +412,7 @@
       "inputs": "exact-commit snapshot",
       "context": "darwin/arm64 session, standalone linux/amd64, and native windows/amd64 at Go 1.27.5, every module; WSL linux/amd64 is deferred (0022)",
       "command": "make preflight",
-      "evidence": "receipt results: three environment cells times one compiler times three modules",
+      "evidence": "receipt results: three environment cells times one compiler times two modules",
       "acceptance": "scripts/test_cicd_contract.py::TestLC11FleetRunners",
       "control": "wrong environment, substitution, unreachable host, stray WSL row and restored-WSL omitted-result plants"
     },
@@ -662,13 +661,13 @@
       "source": "0016 PLAN Phase 5"
     },
     "test-timeout": {
-      "value": {"runtime": 600, "generator": 1800, "fleet": 300},
+      "value": {"runtime": 600, "generator": 1800},
       "owner": "test",
       "applicability": "required",
       "source": "0016 PLAN 7A fix pass: seconds per module go test ./..., measured on the 4-CPU standalone linux role with headroom; scripts/gate_common.py TEST_TIMEOUTS"
     },
     "race-timeout": {
-      "value": {"runtime": 1200, "generator": 2400, "fleet": 300},
+      "value": {"runtime": 1200, "generator": 2400},
       "owner": "race",
       "applicability": "required",
       "source": "0016 PLAN 7A fix pass: seconds per module go test -race ./..., measured on the 4-CPU standalone linux role with headroom; scripts/gate_common.py RACE_TIMEOUTS"

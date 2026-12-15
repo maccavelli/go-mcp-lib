@@ -13,9 +13,9 @@ import subprocess
 import tempfile
 import time
 
-# FA16 option A (0016): the nested fleet module imports the runtime module and
-# is formatted, vetted, tested, linted and coverage-checked like the others.
-MODULES = {"runtime": ".", "generator": "cmd/mcpgen", "fleet": "fleet"}
+# 0016 FR11: the fleet module moved to mcp-server-magictools; the gated modules
+# are the runtime root and the maintainer generator.
+MODULES = {"runtime": ".", "generator": "cmd/mcpgen"}
 # Declared wall-time bound, in seconds, of one module's `go test ./...` in the
 # test and race leaves: measured on the slowest supported host (the 4-CPU
 # standalone linux role) with headroom, never unbounded. tools/cicd-profile.json
@@ -25,8 +25,8 @@ MODULES = {"runtime": ".", "generator": "cmd/mcpgen", "fleet": "fleet"}
 # applies to each test binary separately, so it is set TIMEOUT_GRACE seconds
 # lower: a binary that hangs from the start of the run panics with Go's
 # goroutine dump before the kill.
-TEST_TIMEOUTS = {"runtime": 600, "generator": 1800, "fleet": 300}
-RACE_TIMEOUTS = {"runtime": 1200, "generator": 2400, "fleet": 300}
+TEST_TIMEOUTS = {"runtime": 600, "generator": 1800}
+RACE_TIMEOUTS = {"runtime": 1200, "generator": 2400}
 TIMEOUT_GRACE = 60
 
 
@@ -232,8 +232,7 @@ def account_tests(stdout: str, expected_packages: set[str],
     return errors, passed
 
 
-def package_inventory(root: Path, *, check_layout: bool = False,
-                      check_fleet: bool = False) -> tuple[set[str], set[str], list[str]]:
+def package_inventory(root: Path, *, check_layout: bool = False) -> tuple[set[str], set[str], list[str]]:
     result = run(["go", "list", "-json", "./..."], root)
     names, no_tests = set(), set()
     errors = []
@@ -262,9 +261,6 @@ def package_inventory(root: Path, *, check_layout: bool = False,
     if check_layout:
         from library_layout import validate
         errors.extend("library layout: " + error for error in validate(root, packages))
-    if check_fleet:
-        from library_layout import validate_fleet
-        errors.extend("library layout: " + error for error in validate_fleet(packages))
     if result.returncode or not names:
         errors.append(f"package inventory failed ({result.returncode}): {result.stderr.strip()}")
     return names, no_tests, errors
@@ -284,7 +280,7 @@ def test_module(root: Path, name: str, outcomes: dict[str, int] | None = None) -
     failures = report(f"unit.{name}.vet", [vet.stdout + vet.stderr] if vet.returncode else [])
     if outcomes is not None:
         outcomes["vet"] = failures
-    packages, no_tests, errors = package_inventory(root, check_layout=name == "runtime", check_fleet=name == "fleet")
+    packages, no_tests, errors = package_inventory(root, check_layout=name == "runtime")
     if errors:
         return failures + _outcome(outcomes, "test", report(f"unit.{name}", errors))
     try:

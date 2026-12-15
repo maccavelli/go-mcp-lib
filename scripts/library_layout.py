@@ -11,15 +11,40 @@ PACKAGES = {"mcp": "mcp", "mcp/internal/sdkbridge": "sdkbridge",
             "codec": "codec", "protocol": "protocol", "internal/validation": "validation",
             "transport": "transport", "internal/transporthandle": "transporthandle",
             "internal/contracttest": "contracttest"}
-# FA16 option A (0016): exactly three modules. The fleet module imports the core
-# and is never imported by it.
-MODULE_FILES = {"go.mod": MODULE, "cmd/mcpgen/go.mod": MODULE + "/cmd/mcpgen", "fleet/go.mod": MODULE + "/fleet"}
+# 0016 FR11: exactly two modules, the runtime root and the maintainer generator.
+MODULE_FILES = {"go.mod": MODULE, "cmd/mcpgen/go.mod": MODULE + "/cmd/mcpgen"}
+# 0016 FR25: the fleet module, at its old path here and at its new path in
+# mcp-server-magictools (magictools 0048), requires this module. A core import
+# or a requirement of either would make a cycle, so both are refused.
 FLEET = MODULE + "/fleet"
-# The core packages a consumer, the fleet module included, may import. Go's
-# internal rule admits fleet -> core internal/... (both sit under MODULE), so
-# the fleet's core imports are held to this list here (0016 N4).
-PUBLIC = ("mcp", "codec", "protocol", "transport")
+MOVED_FLEET = "github.com/maccavelli/mcp-server-magictools/fleet"
+FLEET_MODULES = (FLEET, MOVED_FLEET)
 IMPORT_FIELDS = ("Imports", "TestImports", "XTestImports")
+
+
+def is_fleet(path: str) -> bool:
+    return any(path == module or path.startswith(module + "/") for module in FLEET_MODULES)
+
+
+def requirements(go_mod: str) -> list[str]:
+    """Return the module path of each require directive in go.mod text, line or block form."""
+    found, block = [], False
+    for raw in go_mod.splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if block:
+            if line == ")":
+                block = False
+                continue
+        elif line.startswith("require") and line[len("require"):len("require") + 1] in {" ", "\t", "("}:
+            line = line[len("require"):].strip()
+            if line == "(":
+                block = True
+                continue
+        else:
+            continue
+        if line:
+            found.append(line.split()[0])
+    return found
 
 
 def module_path(path: Path) -> str:
@@ -47,14 +72,22 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
     root_files = sorted(path.name for path in root.glob("*.go"))
     if root_files:
         errors.append("root Go files are forbidden: " + ", ".join(root_files))
-    if module_files(root) != set(MODULE_FILES):
-        errors.append("module boundary inventory must be root, cmd/mcpgen and fleet only")
+    found = module_files(root)
+    if found != set(MODULE_FILES):
+        errors.append("module boundary inventory must be root and cmd/mcpgen only")
     for relative, expected in MODULE_FILES.items():
         try:
             if module_path(root / relative) != expected:
                 errors.append("module identity changed: " + relative)
         except (OSError, ValueError) as exc:
             errors.append(f"module identity unavailable: {relative}: {exc}")
+    for relative in sorted(found):
+        try:
+            required = requirements((root / relative).read_text())
+        except OSError as exc:
+            errors.append(f"module requirements unavailable: {relative}: {exc}")
+            continue
+        errors.extend(f"module requires a fleet module: {relative} -> {path}" for path in required if is_fleet(path))
     by_name = {package["ImportPath"]: package for package in packages}
     runtime = MODULE + "/mcp"
     private = runtime + "/internal/"
@@ -73,11 +106,18 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
         owner = package["ImportPath"]
         if owner == legacy or owner.startswith(legacy + "/"):
             errors.append("legacy root bridge package is forbidden")
-        for imported in package.get("Imports", []):
+        fields = {}
+        for field in IMPORT_FIELDS:
+            imports = package.get(field, [])
+            if not isinstance(imports, list) or any(not isinstance(value, str) for value in imports):
+                errors.append(f"malformed import metadata: {owner}: {field}")
+                imports = []
+            fields[field] = imports
+            errors.extend(f"forbidden import: {owner} -> {imported}: core imports fleet helpers"
+                          for imported in imports if is_fleet(imported))
+        for imported in fields["Imports"]:
             reason = ""
-            if imported == FLEET or imported.startswith(FLEET + "/"):
-                reason = "core imports fleet helpers"
-            elif imported.startswith(MODULE + "/cmd/"):
+            if imported.startswith(MODULE + "/cmd/"):
                 reason = "library imports command tooling"
             elif owner in {MODULE + "/codec", MODULE + "/protocol"} and (imported == runtime or imported.startswith(private)):
                 reason = "independent capability imports runtime"
@@ -89,25 +129,6 @@ def validate(root: Path, packages: list[dict]) -> list[str]:
                 reason = "sibling imports runtime-private implementation"
             if reason:
                 errors.append(f"forbidden import: {owner} -> {imported}: {reason}")
-    return errors
-
-
-def validate_fleet(packages: list[dict]) -> list[str]:
-    """Hold the fleet module's production and test imports of the core to its public packages."""
-    errors = []
-    public = {MODULE + "/" + name for name in PUBLIC}
-    for package in packages:
-        owner = package.get("ImportPath", "")
-        for field in IMPORT_FIELDS:
-            imports = package.get(field, [])
-            if not isinstance(imports, list) or any(not isinstance(value, str) for value in imports):
-                errors.append(f"malformed fleet import metadata: {owner}: {field}")
-                continue
-            for imported in imports:
-                fleet = imported == FLEET or imported.startswith(FLEET + "/")
-                core = imported == MODULE or imported.startswith(MODULE + "/")
-                if core and not fleet and imported not in public:
-                    errors.append(f"forbidden import: {owner} -> {imported}: fleet imports non-public core package")
     return errors
 
 
