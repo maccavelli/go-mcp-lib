@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-13
 decision-makers: repository owner
 consulted: "this repository at 16a5623; the owner's rulings of 2026-12-13 quoted below; 0020-MADR-move-go-toolchain-pin-to-1-27-5.md rows S18 and S33"
@@ -119,6 +119,15 @@ options follow as history.
   keeps saying "four environment cells" while a receipt holds three; a reader
   cannot tell from that line which is true.
 
+Annotation, 2026-12-15, deviation 4: four places are corrected, not five. The
+three strings of `tools/cicd-profile.json` and `docs/architecture.md` are
+rewritten. `tools/acceptance-inventory.json:3020` is generated from the LC11 row
+of `0002-PLAN-build-schema-driven-mcp-framework.md` (`scripts/acceptance_inventory.py:118-123`,
+checked at `:176-179`), so it cannot change alone, and LC11 is 0002's historical
+obligation, which holds again when the role is restored (plant P4). Both are kept
+unchanged. Owner, verbatim: "architecture.md only (Recommended)". The premise
+above that the inventory check ignores this prose was false.
+
 ## Consequences
 
 * Good, because one `make preflight` can certify a receipt, so 0020 can close.
@@ -170,3 +179,7 @@ a certified receipt of three legs, and 0020's annotation is read back.
 * 0020's rows S18 and S33 and its amendment of 2026-12-13 hold the evidence
   chain; this record annotates, and does not rewrite, them.
 * The grounding lines above are at `16a5623` and are re-checked in Phase 0.
+
+## Acceptance (2026-12-15)
+
+On 2026-12-15 the owner accepted this record, approved its PLAN and set its order against go-mcp-lib 0016 Phase 9, verbatim: "do this: One clean option is 0022 first: it's small and a single preflight closes 0020. Phase 9 then edits the profile once, already at three roles.". This record is built before 0016 Phase 9. Phase 9 then edits the profile once, with `wsl-linux` already deferred and three required roles, and its test cells go from 9 to 6 when `fleet/` leaves (W03).

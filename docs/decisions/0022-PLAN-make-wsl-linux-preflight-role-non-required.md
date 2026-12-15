@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 date: 2026-12-13
 associated-madr: "0022-MADR-make-wsl-linux-preflight-role-non-required.md"
 ---
@@ -161,3 +161,40 @@ the role returns (W10).
 ## Execution record
 
 No phase has run.
+
+### Approval (2026-12-15)
+
+The owner approved this PLAN and said to proceed, verbatim: "do this: One clean option is 0022 first: it's small and a single preflight closes 0020. Phase 9 then edits the profile once, already at three roles.". Phases 0 and 1 start now. Phase 2 follows the owner's commit of Phase 1. 0016 Phase 9 waits for this PLAN's Phase 1 commit.
+
+### Phase 0, pass 1 (2026-12-15)
+
+HEAD `ce43c67`; `git status --porcelain` shows only the staged 0022 records and `docs/README.md`.
+
+Cited lines re-read at HEAD:
+
+* No drift: `scripts/cicd_runtime.py:222-224`; `tools/cicd-profile.json:50-60` (`:58` `required`, `:59` `reason`) and `:414`, `:416`, `:418`; `scripts/cicd_profile.py:90-93`, `:243-249` (the skip is `:248-250`), `:276-309`; `scripts/preflight.py:143`, `:170`, `:224-231`; `scripts/test_cicd_contract.py:436-438`, `:453`, `:644`, `:669-670`; `scripts/cicd_cell.py:97`; `tools/acceptance-inventory.json:3020`; `docs/architecture.md:176`; 0020 MADR S18 and S33 (rows at `:430` and `:445`, S33 already annotated).
+* Deviation 1 (moved, same meaning): `scripts/preflight.py` `resolve_distro` is called at `:151` (MADR W04 says `:150`); the guard `if role["environment"] == "wsl" and distro is None` is `:150`. The planned-WSL-role-only meaning holds.
+* Deviation 2 (moved, same meaning): `scripts/make_tasks.py` queued-worker refusal is `:182-183` (MADR W15 says `:181-182`), shifted by 0023's one-line change at `:93`. `scripts/test_make_tasks.py` gained 14 lines; no cited line there.
+* Deviation 3 (changed meaning, stop for step 5): `tools/acceptance-inventory.json` is generated. `scripts/acceptance_inventory.py:118-123` builds each LC row's `expected` text from the 0002 PLAN verification table (the LC11 row, `docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md:1654`), and `check_inventory` (`:176-179`) fails when the JSON differs from that build. Editing `:3020` alone makes `make inventory-check` fail, and the true source is a 0002 record, outside this PLAN's Scope. The text also holds no "four environment" string ("Eight baseline environment/compiler cells ... omitted WSL result"). MADR W12's premise that the check "compares owners and counts, not this prose" is false. Phase 1 step 5 is not executed; the owner rules it.
+
+Baseline: `cd scripts && python3 -B -m unittest test_cicd_contract test_cicd_receipt` exits 0, 64 tests OK (log in the session scratchpad). Running with `python3 -m unittest scripts/test_...` from the root exits 1 on import path only; the modules need `scripts/` as cwd.
+
+Step 3: `cicd_cell.py:97` (`profile["roles"][args.role]`) and `preflight.py:143,170` index roles by name and read no applicability; MADR W05 holds. Step 4: `run-heavy --status` shows depth 0, running none, waiting 0.
+
+### Phase 1, pass 1 (2026-12-15), steps 1-4 and 6 done; step 5 held; step 7 not done
+
+Run from `scripts/` (`python3 -B -m unittest ...`); logs are in the session scratchpad.
+
+* Step 1, red first: `scripts/test_cicd_contract.py` edited at `:436`, `:438`, `:453`, `:644`, `:669-670` and a new class `TestWSLRoleDeferred` added (stray row, reason removed, restored role with three-host results, deferred role valid and not planned). Run before any profile edit: exit 1, 52 tests, 7 failures: `test_complete_results_certify` (role set), `test_floor_below_preferred_keeps_two_compilers` (`24 != 18`), `test_shared_laptop_queue_serializes_and_physical_hosts_overlap` (`'wsl-linux' unexpectedly found`), and the four `TestWSLRoleDeferred` tests (`'required' != 'deferred'`, `deferred without a reason` not found, restored-role and stray-row `False is not true`). The rewritten omitted-WSL plant (`:669-670`) passed in red, as it builds its own restored profile.
+* Step 2: `tools/cicd-profile.json` `:58` `deferred`, `:59` the new reason, and the `context`, `evidence` and `control` strings of `native.matrix` (`:414`, `:416`, `:418`). No other byte.
+* Step 3: `test_cicd_contract` and `test_cicd_receipt`: exit 0. Plants on a scratch copy of the tracked tree (`plants.py` in the scratchpad; never the working tree), control copy exit 0:
+  * P1 profile left at `required`: exit 1, 7 failures, among them `AssertionError: 24 != 18 : FAIL three environment cells times two compilers times three modules` and `'wsl-linux' unexpectedly found in {...} : FAIL a WSL job is planned while the role is deferred (0022)`.
+  * P2 `unexpected result` refusal removed from `certify`: exit 1, `test_stray_wsl_result_is_refused`: `FAIL a stray WSL result certified`.
+  * P3 reason requirement removed from `validate_profile`: exit 1, `test_deferred_role_without_a_reason_is_refused`: `FAIL a reasonless deferred role validated`.
+  * P4 `required_cells` made to skip `wsl-linux` even when restored: exit 1, `FAIL omitted WSL result certified` and `FAIL a restored WSL role certified without WSL cells`.
+* Step 4: `python3 -B scripts/cicd_profile.py` exit 0, no output. `run-heavy -- make gate-selftest` exit 0 (`pass lint-controls`, 38 s). `run-heavy -- make inventory-check` exit 0 (`55 obligations, 155 definitions, 21 methods, 89 scenarios`), run with `tools/acceptance-inventory.json` unchanged.
+* Step 6, in part: `git diff 16a5623 -- tools/cicd-profile.json` shows five changed lines, `:58`, `:59`, `:414`, `:416`, `:418` only. `git diff --name-only` names `scripts/test_cicd_contract.py`, `tools/cicd-profile.json` and this PLAN only. A case-insensitive `git grep -n "four environment"` over the profile, the inventory, `docs/architecture.md` and the contract test returns nothing; the inventory and `architecture.md` never held that string.
+
+Deviation 4 (2026-12-15), stop at step 5: see Phase 0 deviation 3. `tools/acceptance-inventory.json:3020` is the generated copy of the 0002 PLAN LC11 row (`docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md:1654`); `make inventory-check` fails if only the JSON changes, and the 0002 PLAN is outside this PLAN's Scope. `docs/architecture.md:176` is independent of that check and also not yet edited, so the five places stay as one owner ruling. Resolutions for the owner: (1) recommended, widen W12 and Scope by the 0002 PLAN row `:1654` (a historical record; an annotation or an edit of that row), then regenerate the inventory with `python3 scripts/acceptance_inventory.py --write` and edit `architecture.md:176`; (2) edit `architecture.md:176` only and leave the LC11 text, which describes the 0002 original obligation and not the current profile, with the inventory-check coupling recorded in the MADR; (3) neither, leaving both claims. Doing nothing leaves `architecture.md` stating that WSL qualifies, and the commit of steps 1-4 can still proceed.
+
+Resolution (2026-12-15, owner, verbatim): "architecture.md only (Recommended)". Option 2 applied: `docs/architecture.md:176` now says qualification is the three-host set with WSL deferred; LC11 in the 0002 PLAN and `tools/acceptance-inventory.json` stay unchanged (0002's historical obligation, which holds when the role is restored, plant P4). Four places corrected; Scope's `tools/acceptance-inventory.json:3020` is not edited.

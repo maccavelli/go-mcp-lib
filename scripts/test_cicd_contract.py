@@ -433,9 +433,9 @@ class TestLC08HonestReadiness(unittest.TestCase):
         self.assertEqual(cicd_profile.certify(profile, passing_results(profile)), [])
         cells = cicd_profile.required_cells(profile)
         roles = {cell["role"] for cell in cells}
-        self.assertEqual(roles, {"darwin-session", "linux-standalone", "windows-native", "wsl-linux"})
+        self.assertEqual(roles, {"darwin-session", "linux-standalone", "windows-native"})
         baseline = [cell for cell in cells if cell["leaf"] == "test"]
-        self.assertEqual(len(baseline), 4 * 1 * 3, "FAIL four environment cells times one compiler times three modules")
+        self.assertEqual(len(baseline), 3 * 1 * 3, "FAIL three environment cells times one compiler times three modules")
         race = [cell for cell in cells if cell["leaf"] == "race"]
         self.assertEqual({(cell["role"], cell["go"]) for cell in race},
                          {(role, "1.27.5") for role in ("darwin-session", "linux-standalone", "windows-native")})
@@ -450,7 +450,7 @@ class TestLC08HonestReadiness(unittest.TestCase):
         profile["go"]["floor"] = "1.27.0"
         cells = cicd_profile.required_cells(profile)
         baseline = [cell for cell in cells if cell["leaf"] == "test"]
-        self.assertEqual(len(baseline), 4 * 2 * 3, "FAIL four environment cells times two compilers times three modules")
+        self.assertEqual(len(baseline), 3 * 2 * 3, "FAIL three environment cells times two compilers times three modules")
         self.assertEqual({cell["go"] for cell in baseline}, {"1.27.0", "1.27.5"})
         race = [cell for cell in cells if cell["leaf"] == "race"]
         self.assertEqual({cell["go"] for cell in race}, {"1.27.5"}, "FAIL race runs at the preferred Go only")
@@ -641,7 +641,8 @@ class TestLC11FleetRunners(unittest.TestCase):
         profile = real_profile()
         jobs = cicd_runtime.plan_jobs(profile)
         physical = {job["role"]: job["physical"] for job in jobs}
-        self.assertEqual(physical["windows-native"], physical["wsl-linux"])
+        self.assertNotIn("wsl-linux", physical, "FAIL a WSL job is planned while the role is deferred (0022)")
+        self.assertIn("windows-native", physical)
         self.assertNotEqual(physical["linux-standalone"], physical["windows-native"])
         runner = FakeRunner(delay=0.1)
         results = cicd_runtime.run_jobs(jobs, runner)
@@ -666,9 +667,48 @@ class TestLC11FleetRunners(unittest.TestCase):
         parsed = cicd_runtime.parse_runner_log(log, 75)
         self.assertFalse(parsed["ran"])
         self.assertEqual(parsed["status"], "not-run")
-        results = [r for r in passing_results(profile) if r["role"] != "wsl-linux"]
-        self.assertTrue(cicd_profile.certify(profile, results), "FAIL omitted WSL result certified")
+        restored = copy.deepcopy(profile)
+        restored["roles"]["wsl-linux"]["applicability"] = "required"
+        results = [r for r in passing_results(restored) if r["role"] != "wsl-linux"]
+        self.assertTrue(cicd_profile.certify(restored, results), "FAIL omitted WSL result certified")
         control("lc11-omitted-wsl", "missing WSL cells")
+
+
+class TestWSLRoleDeferred(unittest.TestCase):
+    """0022: the wsl-linux role stays defined but is not required, and every way back to required is tested."""
+
+    def test_deferred_role_is_valid_and_not_planned(self):
+        profile = real_profile()
+        self.assertEqual(profile["roles"]["wsl-linux"]["applicability"], "deferred")
+        self.assertEqual(cicd_profile.validate_profile(profile), [])
+        self.assertNotIn("wsl-linux", {job["role"] for job in cicd_runtime.plan_jobs(profile)})
+
+    def test_stray_wsl_result_is_refused(self):
+        profile = real_profile()
+        restored = copy.deepcopy(profile)
+        restored["roles"]["wsl-linux"]["applicability"] = "required"
+        stray = [r for r in passing_results(restored) if r["role"] == "wsl-linux"]
+        self.assertTrue(stray, "FAIL the restored role holds no WSL results to plant")
+        errors = cicd_profile.certify(profile, passing_results(profile) + stray)
+        self.assertTrue(any("unexpected result" in error for error in errors), "FAIL a stray WSL result certified")
+        control("0022-stray-wsl-row", errors[0])
+
+    def test_deferred_role_without_a_reason_is_refused(self):
+        profile = copy.deepcopy(real_profile())
+        del profile["roles"]["wsl-linux"]["reason"]
+        errors = cicd_profile.validate_profile(profile)
+        self.assertIn("roles.wsl-linux: deferred without a reason", errors, "FAIL a reasonless deferred role validated")
+        control("0022-no-reason", errors[0])
+
+    def test_restored_role_with_three_host_results_is_refused(self):
+        profile = real_profile()
+        restored = copy.deepcopy(profile)
+        restored["roles"]["wsl-linux"]["applicability"] = "required"
+        errors = cicd_profile.certify(restored, passing_results(profile))
+        self.assertTrue(any("missing result" in error and "wsl-linux" in error for error in errors),
+                        "FAIL a restored WSL role certified without WSL cells")
+        self.assertIn("wsl-linux", {job["role"] for job in cicd_runtime.plan_jobs(restored)})
+        control("0022-restored-wsl", errors[0])
 
 
 class TestLC12CGOIsolation(unittest.TestCase):

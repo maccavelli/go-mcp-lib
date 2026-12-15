@@ -55,8 +55,8 @@
       "need": "linux",
       "race": false,
       "session": false,
-      "applicability": "required",
-      "reason": "CGO-free baseline only: the fleet excludes WSL from race runs until requalified (available-dev-hosts 0015 D11; 0002 MADR local runner environments)"
+      "applicability": "deferred",
+      "reason": "WSL is out of test rotation pending its own capability analysis (owner ruling 2026-12-13; 0022 MADR); the future WSL-capability record decides when this role is required again. WSL is not a race environment: CGO-free baseline only (available-dev-hosts 0015 D11; 0002 MADR local runner environments)"
     }
   },
   "leaves": {
@@ -411,11 +411,11 @@
       "applicability": "required",
       "leaf": "test",
       "inputs": "exact-commit snapshot",
-      "context": "darwin/arm64 session, standalone linux/amd64, native windows/amd64 and WSL linux/amd64 at Go 1.27.5, every module",
+      "context": "darwin/arm64 session, standalone linux/amd64, and native windows/amd64 at Go 1.27.5, every module; WSL linux/amd64 is deferred (0022)",
       "command": "make preflight",
-      "evidence": "receipt results: four environment cells times one compiler times three modules",
+      "evidence": "receipt results: three environment cells times one compiler times three modules",
       "acceptance": "scripts/test_cicd_contract.py::TestLC11FleetRunners",
-      "control": "wrong environment, substitution, unreachable host and omitted WSL plants"
+      "control": "wrong environment, substitution, unreachable host, stray WSL row and restored-WSL omitted-result plants"
     },
     {
       "id": "native.race",

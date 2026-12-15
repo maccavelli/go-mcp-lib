@@ -173,7 +173,7 @@ checks run offline. `make coverage-check` measures every module cross-package
 (`-coverpkg=./...`) and fails when any package or module total is below 80%.
 Heavy Make targets, including `coverage-check`, run on the session host through
 the shared `run-heavy` queue rather than a fleet-host selection. Native Windows/amd64, Darwin/arm64 and physical Linux/amd64
-qualification is supplemented by WSL. Ordinary builds and tests force CGO off;
+qualification is the three-host set; WSL is deferred (0022-MADR-make-wsl-linux-preflight-role-non-required.md). Ordinary builds and tests force CGO off;
 CGO is enabled only for separately queued race tests on an eligible host.
 
 ## Qualified validation profile
