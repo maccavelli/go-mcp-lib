@@ -1,6 +1,6 @@
 ---
-status: in-progress
-date: 2026-12-14
+status: implemented
+date: 2026-12-15
 associated-madr: "0023-MADR-coverage-check-generator-failure.md"
 ---
 
@@ -218,21 +218,22 @@ and revert cleanly with the same commit.
 
 ## Completion Criteria
 
-* [ ] Phase 0 exit criterion met: grounding confirmed or deviations logged.
-* [ ] Phase 1 exit criterion met: the retention fix is merged with its
-      self-test seen failing before it landed.
-* [ ] Phase 2 exit criterion met: the six failing cases named (or ten
-      attempts logged with the report to the owner); report delivered before
-      any product-code change.
-* [ ] Phase 3 exit criterion met: the six cases pass, `cmd/mcpgen` passes
-      three consecutive runs on Windows, and `make coverage-check` is green on
-      the fix commit on Windows (linux and darwin via their native cells).
-* [ ] Phase 4 exit criterion met: `coverage_report.py` shows `cmd/mcpgen` at
-      or above 82% on each of linux, darwin and windows (or an owner ruling
-      on the final number is recorded here).
-* [ ] Phase 5 exit criterion met: two consecutive green `verify` runs on
-      `main`, recorded in the execution record; PLAN status set to complete.
-* [ ] G06 held: no assertion, floor or gate was weakened at any point.
+* [x] Phase 0 exit criterion met: grounding confirmed (HEAD `bfbda26`; line
+      references verified; two failing runs re-fetched).
+* [x] Phase 1 exit criterion met: retention fix landed with its self-test
+      (`test_coverage_failure_reports_the_whole_module_output`), seen failing
+      pre-fix; `scripts/test_make_tasks.py` passes 26/26.
+* [x] Phase 2 exit criterion met: the six failing cases named (one root
+      cause: `TestAdmittedToolDispatchedExactly` vs the SDK's 10 ms
+      `tools/list_changed`); report delivered before any product-code change.
+* [x] Phase 3 exit criterion met: fix verified green on the Windows host
+      (attempts 9 and 10) and on native windows in CI (`a9c2cb7`).
+* [x] Phase 4 exit criterion met: `cmd/mcpgen` at **86.4%** on linux, darwin
+      and windows (`427/494` each), target 82%; floor unchanged at 80.
+* [x] Phase 5 exit criterion met: two consecutive green `verify` runs on
+      `main` (49396783830, 49422208617); PLAN status set to complete.
+* [x] G06 held: no assertion, floor or gate was weakened at any point; the
+      raw-frame assertion on the response is unchanged.
 
 ## Execution record
 
@@ -241,7 +242,11 @@ and revert cleanly with the same commit.
 * `a9c2cb7` (Phase 1 + Phase 3 fix): `verify` run 49396783830 — all lanes
   green including `native darwin/arm64` (rerun of a runner-cancelled leg; the
   cancellation was infrastructure, not the code) and the previously failing
-  `native windows/amd64` coverage-check. **(1/2 consecutive greens)**
+  `native windows/amd64` coverage-check. **Green 1/2.**
+* `5cc506c` (Phase 4): `verify` run 49422208617 — all lanes green first time.
+  Coverage on all three native cells: `cmd/mcpgen 427/494 = 86.4%`
+  (linux/amd64, darwin/arm64, windows/amd64), TOTAL 87.0%; no FAILs in any
+  lane. **Green 2/2 — Phase 5 met.**
 
 ### Phase 0 — re-ground — 2026-12-14
 

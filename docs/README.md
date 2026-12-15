@@ -52,7 +52,7 @@ This tree holds three kinds of document:
 | 0022 | MADR | [Make the wsl-linux preflight role non-required so one preflight certifies three hosts](decisions/0022-MADR-make-wsl-linux-preflight-role-non-required.md) | proposed — no row open (W12 ruled 2026-12-13); closes 0020 S33 |
 | 0022 | PLAN | [Implement making the wsl-linux preflight role non-required](decisions/0022-PLAN-make-wsl-linux-preflight-role-non-required.md) | proposed — Phases 0 to 2 written; nothing run |
 | 0023 | MADR | [Repair the coverage-check failure in the native CI gate](decisions/0023-MADR-coverage-check-generator-failure.md) | proposed — not accepted; six inner-gate cases unidentified; reproduction required on Windows |
-| 0023 | PLAN | [Repair the coverage-check failure in the native CI gate](decisions/0023-PLAN-coverage-check-generator-failure.md) | in-progress — Phases 1–4 executed (fix `a9c2cb7`; Phase 4 target amended to ≥ 82%; `cmd/mcpgen` 86.4% on darwin); Phase 5 pending second consecutive green verify |
+| 0023 | PLAN | [Repair the coverage-check failure in the native CI gate](decisions/0023-PLAN-coverage-check-generator-failure.md) | complete — two consecutive green `verify` runs on `main` (49396783830, 49422208617); `cmd/mcpgen` 86.4% on all three native OSes |
 
 ## I want to…
 
