@@ -63,6 +63,14 @@ In:
 * Annotations, not rewrites: 0016 MADR rows FA39 and FA40 (O1, O2), FA42 (its
   one-read sentence, O2) and FR40 (O4); 0019 MADR (O4).
 * This pair, its rows in `docs/README.md`, and their status updates.
+* *Amended 2026-12-15 (MADR V57, 0025 H26):* the joint candidate also carries
+  the files of
+  [0025-PLAN-add-a-pre-observation-request-hook.md](0025-PLAN-add-a-pre-observation-request-hook.md)'s
+  Scope, written under that PLAN. Shared files, in landing order:
+  `mcp/api_external_test.go` (this PLAN's Phase 2, then 0025's Phase 2);
+  `tools/test-inventory.json` (this PLAN's Phases 2 and 3, then 0025's Phase
+  2); `CHANGELOG.md` (this PLAN's Phase 4, then 0025's Phase 3). A later edit
+  adds to the earlier one and never rewrites it.
 
 Out: every other source, test, script, gate, profile or workflow file; any
 emitter logic, profile, schema input, pin or exported declaration of the
@@ -82,6 +90,15 @@ commits, pushes and tags.
 The owner accepted the MADR and this PLAN on 2026-12-15, verbatim: "Accept
 both (Recommended)". Each phase waits for the owner's `do phase N`. The owner
 commits, tags and pushes.
+
+*Amended 2026-12-15 (MADR V57).* The owner ruled 0025 H26, verbatim: "Fold into
+v0.2.0 (Recommended)", and re-accepted this pair with the amendment on
+2026-12-15, verbatim: "Accept all, commit (Recommended)", given subject to a
+final delta check after that record pass. 0025's Phases 1 to 3 land after this
+PLAN's Phase 4 and before its Phase 5; this PLAN's Phases 5 to 8 are 0025's
+Phases 4 to 7, run once for the joint candidate; the tag waits for 0025's
+build. Under 0025 H34's fallback, this PLAN runs Phases 5 to 8 alone with its
+two names.
 
 ## Grounding Reference
 
@@ -131,6 +148,8 @@ deviation. All at `23c8bca`:
   `e63626a`).
 * magictools at `36010d3`: 0044 rows F7, A1, A20, M12, section 10, Appendix A.4
   and A.5; `fleet/go.mod:3,5`; `fleet/stdio/stdio.go:7`; 0046 row Y7.
+* *Added 2026-12-15 (V57):* the 0025 pair, rows H03, H23, H26, H31 and H34,
+  and its PLAN's Scope and Phases 1 to 7.
 
 ## Prerequisites
 
@@ -141,6 +160,8 @@ deviation. All at `23c8bca`:
 * Phase 6 needs the owner's commit of Phase 5, the three fleet hosts reachable
   through `run-heavy` and `run-on-host`, and no other heavy run queued on any of
   them. Phase 7 needs the owner's annotated tag on the certified commit.
+* *Amended 2026-12-15 (V57):* Phase 5 starts only after 0025's Phases 1 to 3
+  are complete, unless the owner has invoked 0025 H34's fallback.
 
 ## Implementation Steps
 
@@ -181,7 +202,8 @@ the tree, and each is seen failing. Heavy runs follow MADR V36.
    and list every removed or changed declaration line. Expected: none; any found
    is a deviation (V24). Keep the HEAD output: Phase 5 compares the candidate
    with it, and the names added since HEAD must be exactly `ResourceError` in
-   `mcp` and `StdioWithLimits` in `transport` (V01, V24). Plant P18: in a
+   `mcp` and `StdioWithLimits` in `transport` (V01, V24) *(amended 2026-12-15,
+   V57: and 0025's `RedactMeta` and `RedactedMeta` in `mcp`)*. Plant P18: in a
    scratch copy of HEAD, delete one exported function, rerun the comparison,
    and see that removed name listed.
 6. `run-heavy --status` and the fleet queues hold no other heavy run.
@@ -398,19 +420,34 @@ Exit criterion: the CHANGELOG entry names both helpers, `ResourceError`,
 `StdioWithLimits`, the lift, the value cap, V54's error-kind changes and every
 behaviour ruled; the comments and annotations read back.
 
+*Amended 2026-12-15 (V57).* After this phase, 0025's Phases 1 to 3 run under
+0025's PLAN; 0025's Phase 3 adds its Added item (`RedactMeta`,
+`RedactedMeta`) to the `[0.2.0]` entry step 2 wrote. Phase 5 waits for them.
+
 ### Phase 5: local gates and staging for the owner's commit
 
 1. On this macOS machine through `run-heavy`, one at a time: `make pre-add-check`,
    `make coverage-check` (every package at or above 80%), `make inventory-check`,
    `make generate-check`, `make docs-check`; then `make check-records` and
    `make markdownlint`. Exit 0 each.
-2. `git diff --name-only 23c8bca` names only Scope files (V35); `git diff 23c8bca
-   -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is empty (V26); V24's
-   comparison repeated at the candidate, whose added names against Phase 0's
-   HEAD output are exactly `mcp.ResourceError` and `transport.StdioWithLimits`.
+2. `git diff --name-only 23c8bca` names only Scope files (V35) *(amended
+   2026-12-15, V57: files in the union of this Scope and 0025's PLAN Scope)*;
+   `git diff 23c8bca -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is
+   empty (V26); V24's comparison repeated at the candidate, whose added names
+   against Phase 0's HEAD output are exactly `mcp.ResourceError` and
+   `transport.StdioWithLimits` *(amended 2026-12-15, V57: and
+   `Server.RedactMeta` and `RedactedMeta`, four names; two under 0025 H34's
+   fallback)*. Plant P47, run before this comparison: a scratch copy of the
+   comparison's expected set holding only `ResourceError` and
+   `StdioWithLimits`, run over the joint candidate's output, reports
+   `RedactMeta` and `RedactedMeta` as unexpected. 0025's plant P16 runs here
+   too.
 3. Stage by path. The owner commits (`git commit --no-edit`).
 
-Exit criterion: all gates exit 0; staged set equals Scope.
+This phase is 0025's Phase 4 (V57); its gates include 0025's tests.
+
+Exit criterion: all gates exit 0; staged set equals Scope (*amended
+2026-12-15:* lies within both Scope lists); P47 caught.
 
 ### Phase 6: three-host gates and the `main` push (V39)
 
@@ -468,14 +505,17 @@ Exit criterion: the tag exists on origin, annotated, on the certified commit.
    `v0.9.9`.
 3. Report to the coordinator that 0044 P5's prerequisite is met, with the tag
    and peeled SHAs.
+4. *Added 2026-12-15 (V57; 0025 Phase 7 step 2):* in that module, a program
+   calling `(*mcp.Server).RedactMeta` and `mcp.RedactedMeta` builds against
+   `v0.2.0`.
 
-Exit criterion: the three reads hold; P17 caught.
+Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 
 ### Row-to-check map
 
 | Row | Check | Phase |
 | :--- | :--- | :--- |
-| V01 | `TestOwnedPublicAPI`; P26; Phase 0 step 5 diff and Phase 5's comparison (exactly `ResourceError` and `StdioWithLimits` added) | 0, 2, 5 |
+| V01 | `TestOwnedPublicAPI`; P26; Phase 0 step 5 diff and Phase 5's comparison (exactly `ResourceError` and `StdioWithLimits` added; *amended 2026-12-15:* and 0025's `RedactMeta` and `RedactedMeta`) | 0, 2, 5 |
 | V02, V06 | `TestImageResultOneBlock`, `TestImageResultShape` | 1 |
 | V03 | `TestImageResultRejectsNonCanonicalBase64`; P6 | 1, 2 |
 | V04 | `TestImageResultEmptyData`; P4 | 1, 2 |
@@ -505,7 +545,7 @@ Exit criterion: the three reads hold; P17 caught.
 | V40 | the same for the tag | 7 |
 | V31, V41 | CHANGELOG read back; markdownlint; docs-check; the date check; P21 | 4, 5, 7 |
 | V34 | proxy reads; P17 | 8 |
-| V35 | `git diff --name-only 23c8bca` | 5 |
+| V35 | `git diff --name-only 23c8bca` (*amended 2026-12-15:* against the union of both Scope lists) | 5 |
 | V36 | run logs; `run-heavy --status` | 0, 2, 3, 6, 7 |
 | V37 | `make coverage-check`, `make inventory-check`; P15 | 2, 3, 5 |
 | V38 | disclosure guard | 6, 7 |
@@ -522,6 +562,7 @@ Exit criterion: the three reads hold; P17 caught.
 | V54 | `TestDefaultFrameErrorKinds`, `TestOutboundValueBound`; P41; Phase 0 kind probe; repeat race | 0, 3 |
 | V55 | `TestResourceHandlerErrorsUnchanged`; P42, P43; Phase 0 legacy probe; repeat race | 0, 1, 2 |
 | V56 | `TestResourceLinkResultSummaryOverBound`, `TestTextResultOverBoundPanics`; P45, P46; Phase 0 probe; the Phase 4 comments read back (added by D1) | 0, 1, 2, 4 |
+| V57 | the landing order (Phase 5 waits for 0025's Phases 1 to 3); Phase 5 step 2's four-name comparison and the union scope check; P47; Phase 8 step 4 (added 2026-12-15) | 5, 8 |
 
 ## Verification
 
@@ -547,13 +588,18 @@ Exit criterion: the three reads hold; P17 caught.
 * After the tag push: the tag is never moved or deleted (V29). A defect is fixed
   in `v0.2.1` under an amendment of this pair; if `v0.2.0` must not be used, that
   release's `go.mod` carries a `retract v0.2.0` directive with the reason.
+* *Added 2026-12-15 (V57, 0025 H34):* if 0025's build stops and the owner
+  invokes the fallback, any 0025 commit on `main` is reverted by the owner with
+  a revert commit before Phase 5, and this PLAN's Phases 5 to 8 run with its
+  two names.
 
 ## Completion Criteria
 
 * [ ] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
-* [ ] Every decided row V01 to V56 checked or recorded out of scope with its
-  reason.
-* [ ] P1 to P46 seen failing on scratch copies.
+* [ ] Every decided row ~~V01 to V56~~ V01 to V57 (*amended 2026-12-15*)
+  checked or recorded out of scope with its reason.
+* [ ] ~~P1 to P46~~ P1 to P47 (*amended 2026-12-15*) seen failing on scratch
+  copies.
 * [ ] The generator gates passed with drift in `codecs.go` and
   `generated-manifest.json` only.
 * [ ] `make preflight` certified the candidate on three hosts; `verify` green.
@@ -741,3 +787,23 @@ records only (no code in Phase 0):
 Phase 0 exit criterion: ~~not met while D1 is open~~ met, 2026-12-15, with D1
 resolved. Drift, the probe results and the API diff are recorded; P18 was
 caught.
+
+### Amendment: 0025 folds into `v0.2.0` (2026-12-15)
+
+Records only, at `9873368`, nothing staged; no phase ran. The owner ruled
+0025 H26, verbatim: "Fold into v0.2.0 (Recommended)", and re-accepted this
+pair with the amendment, verbatim: "Accept all, commit (Recommended)", given
+subject to a final delta check after this record pass. Phase 1 has not
+started.
+
+* MADR: row V57 added (landing order, shared files, fallback); V01, V24, V29,
+  V31 and V35 and the Decision Drivers annotated, dated; a second amendment
+  section records the ruling and the re-acceptance. Status stays `accepted`.
+* This PLAN: the Scope (0025's files and the shared-file order), the
+  Prerequisites, Phase 0 step 5, a note after Phase 4, Phase 5 step 2 (four
+  names, the union scope check, plant P47), Phase 8 step 4, the row-to-check
+  map (V01, V35, V57), the Rollback and the Completion Criteria (V01 to V57,
+  P1 to P47).
+* A scratch checker compared the MADR's state table with this map and the
+  plants defined with the plants cited (results in the hand-back to the
+  coordinator).
