@@ -12,7 +12,7 @@ Associated MADR: [0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link
 
 Core `v0.2.0` is tagged, pushed and resolvable through the public proxy, with
 `ImageResult` and `ResourceLinkResult` pinned for every input state of MADR rows
-V02 to V18 as ruled, `mcp.ResourceError` built (V22, V42, V43, V55), in-process
+V02 to V18 and V56 as ruled, `mcp.ResourceError` built (V22, V42, V43, V55), in-process
 encoding and decoding following `FrameBytes` (V44 to V52) with the value cap
 (V50) and the error kinds of V54, `transport.StdioWithLimits` built (V53), and
 magictools
@@ -24,7 +24,9 @@ row F7).
 In:
 
 * `mcp/results.go`: the O1 checks (V04, V05, V14) and `ImageResult`'s comment
-  (V51); its `JSONResult` codec call (V45).
+  (V51); its `JSONResult` codec call (V45); the error-returning form of
+  `textBlock` that `ResourceLinkResult` uses, and the `TextResult` and
+  `ErrorResult` comments (V56, added 2026-12-15 by D1).
 * `mcp/resource_error.go` (new): `ResourceError` and its private marker (V22,
   V42, V43, V55). `mcp/resources.go`: the bridge at `:224-226` (V42).
   `mcp/api_external_test.go`: `ResourceError` registered (V01).
@@ -53,7 +55,7 @@ In:
   path (`internal/transporthandle/stream.go`, `http_server.go`,
   `http_client.go`); its test file
   `internal/transporthandle/value_bound_test.go` (new).
-* New test files `mcp/result_helpers_v020_test.go` (V02 to V18),
+* New test files `mcp/result_helpers_v020_test.go` (V02 to V18, V56),
   `mcp/call_meta_progress_test.go` (V21), `mcp/resource_error_test.go` (V42,
   V43, V55) and `mcp/message_bound_test.go` (V45 to V48, V50 outbound, V54).
 * `tools/test-inventory.json`: the new tests (V37).
@@ -190,7 +192,7 @@ P18 caught.
 ### Phase 1: red-first tests for the helpers, V21 and the resource error
 
 1. Write `mcp/result_helpers_v020_test.go` with the tests of rows V02 to V18
-   (map below), `mcp/call_meta_progress_test.go` with V21's three tests, and
+   and V56 (map below; V56 added 2026-12-15 by D1), `mcp/call_meta_progress_test.go` with V21's three tests, and
    `mcp/resource_error_test.go` with V42, V43 and V55's tests. Every failure message
    starts `FAIL` and names its case. `ResourceError` does not exist yet, so the
    red of `mcp/resource_error_test.go` is observed in a scratch clone that adds a
@@ -202,7 +204,11 @@ P18 caught.
    broken to manufacture a red run. The O1 cases (V04, V05 rejections, V14
    rejections) and the V42 and V43 tests must be red here;
    `TestResourceHandlerErrorsUnchanged` (V55) must be green on both eras, a
-   characterization of P-f.
+   characterization of P-f. `TestResourceLinkResultSummaryOverBound` (V56) must
+   be red, with the recovered panic reported as its FAIL line (the test
+   recovers it, so the run goes on to the next test);
+   `TestTextResultOverBoundPanics` (V56) must be green, a characterization of
+   the Phase 0 probe.
 3. A V21 test that is red stops the phase (MADR V21): record it, and amend this
    pair with the fix before any code.
 
@@ -211,7 +217,10 @@ the row expects.
 
 ### Phase 2: implement the helpers' checks and `ResourceError`, then plants
 
-1. In `mcp/results.go`, the O1 checks (V04, V05, V14). New
+1. In `mcp/results.go`, the O1 checks (V04, V05, V14), and `ResourceLinkResult`'s
+   summary block built by an error-returning form of `textBlock`, returning nil
+   and `ErrProtocol` over the bound (V56; `TextResult` and `ErrorResult` keep
+   the panicking form, and their comments are Phase 4's). New
    `mcp/resource_error.go` with `ResourceError` and its private marker (V42,
    V43, V55); the bridge change at `mcp/resources.go:224-226`, which passes a
    returned error through only when the marker is in its chain and builds the
@@ -247,6 +256,8 @@ the row expects.
    | P42 the bridge passes every `TypedError` through, not only a marked one | `TestResourceHandlerErrorsUnchanged` case `typed-protocol` (the message is no longer `mcp: tool call error: resource handler failed`) |
    | P43 the bridge detects `ResourceError` structurally (a `TypedError` of kind `ErrProtocol` with a `jsonrpc.Error` cause carrying `data`), not by the marker | `TestResourceHandlerErrorsUnchanged` case `jsonrpc-data` |
    | P44 the bridge uses the returned error's text unchanged, so a wrapped `ResourceError` doubles the prefix | `TestResourceErrorKeepsHandlerMessage` case `wrapped` |
+   | P45 `ResourceLinkResult` ignores the summary block's error and builds it with the panicking `textBlock` (added by D1) | `TestResourceLinkResultSummaryOverBound`: the recovered panic as a FAIL line |
+   | P46 `TextResult` returns a text block truncated to the bound instead of panicking (added by D1) | `TestTextResultOverBoundPanics` case `direct` |
 
 4. Add the new tests to `tools/test-inventory.json`. Plant P15: a scratch copy
    naming a test that does not exist fails the inventory leaf.
@@ -368,8 +379,10 @@ diff names only Scope files.
 
 ### Phase 4: docs, comments and CHANGELOG
 
-1. The `Limits` comments (V51) in both files, then `ImageResult`'s. Read each
-   back in full; compare the two `Limits` comments byte for byte.
+1. The `Limits` comments (V51) in both files, then `ImageResult`'s, then the
+   `TextResult` and `ErrorResult` comments stating V56's panic over the bound
+   and its FA07 recovery in a handler (added by D1). Read each back in full;
+   compare the two `Limits` comments byte for byte.
 2. `CHANGELOG.md` as row V31 says, dated the day the owner is expected to
    commit (V41 corrects it in a fix commit if the certified commit is dated
    otherwise). Read the result back in full.
@@ -508,6 +521,7 @@ Exit criterion: the three reads hold; P17 caught.
 | V53 | `TestStdioWithLimits`, `TestNativeStreamOwnership`'s new case; P36; repeat race | 3 |
 | V54 | `TestDefaultFrameErrorKinds`, `TestOutboundValueBound`; P41; Phase 0 kind probe; repeat race | 0, 3 |
 | V55 | `TestResourceHandlerErrorsUnchanged`; P42, P43; Phase 0 legacy probe; repeat race | 0, 1, 2 |
+| V56 | `TestResourceLinkResultSummaryOverBound`, `TestTextResultOverBoundPanics`; P45, P46; Phase 0 probe; the Phase 4 comments read back (added by D1) | 0, 1, 2, 4 |
 
 ## Verification
 
@@ -537,9 +551,9 @@ Exit criterion: the three reads hold; P17 caught.
 ## Completion Criteria
 
 * [ ] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
-* [ ] Every decided row V01 to V55 checked or recorded out of scope with its
+* [ ] Every decided row V01 to V56 checked or recorded out of scope with its
   reason.
-* [ ] P1 to P44 seen failing on scratch copies.
+* [ ] P1 to P46 seen failing on scratch copies.
 * [ ] The generator gates passed with drift in `codecs.go` and
   `generated-manifest.json` only.
 * [ ] `make preflight` certified the candidate on three hosts; `verify` green.
@@ -551,7 +565,7 @@ Exit criterion: the three reads hold; P17 caught.
 
 ## Execution Record
 
-Not started. No phase has run.
+~~Not started. No phase has run.~~ Phase 0 pass 1 ran on 2026-12-15 (below).
 
 Record pass 1, 2026-12-15, at `23c8bca` (`main` equal to `origin/main`,
 clean), read-only: file reads, `git log`, `git show`, `git diff`, `git tag`,
@@ -589,3 +603,141 @@ script compared the MADR's state-table rows with this map: every row is mapped;
 a planted rename in a scratch copy of this PLAN was reported as a FAIL line.
 `python3 scripts/check_records.py --check-all` and markdownlint over this pair
 were run after the edit (results in the hand-back to the coordinator).
+
+### Phase 0, pass 1 (2026-12-15)
+
+At `257307e` on `main`, clean tree. Nothing in the tree was changed except this
+entry; the probes and the plant ran in scratch clones of `257307e` and `v0.1.0`
+on this macOS machine. Verdict: ~~**stopped before Phase 1** on deviation D1
+below~~ *(2026-12-15: D1 ruled and resolved; exit criterion met, see the end of
+this pass).* Every other Phase 0 check held.
+
+Step 1. `git status --porcelain` was empty. `git log --name-only
+origin/main..main` lists one commit, `257307e`, which touches only this pair
+and `docs/README.md`. `git diff --stat 23c8bca HEAD` names only those three
+files, so every cited source line at HEAD is the line at `23c8bca`. Each
+Grounding Reference citation was read at HEAD against what the MADR says of
+it: 125 citations, 125 HELD, 0 MOVED, 0 CHANGED. The MADR's further grounding
+facts were re-checked, 20 in all, each HELD: `mcp/results.go:35,58`,
+`internal/transporthandle/policy.go:36`, `codec/codec.go:17`,
+`mcp/errors.go:89-103`, `mcp/fulfillment.go:151-152`,
+`scripts/cicd_receipt.py:372`, 0002 REPORT `:191-204`, 0002 PLAN `:1396` (and
+no `SA07` test in the module), the schema's `ImageContent` and `ResourceLink`
+definitions, `v0.1.0`'s `mcp/results.go`, 30 commits in `v0.1.0..23c8bca`,
+`protocol/codecs.go` and `codec/` unchanged since `v0.1.0`, the `go.mod` diff
+since `v0.1.0`, the 43 codec calls plus `DuplicateNames`'s `scanRaw` call (a
+line scan of the root module's production files finds 45 `DefaultBounds()`
+occurrences: the definition, `DuplicateNames` and the 43 calls), no
+`codec.Bounds` literal outside `codec`, no `FrameBytes()` getter, and
+`CHANGELOG.md:14-26,17-84`. One asserted fact does not hold for every input;
+that is D1. magictools: every citation holds at `36010d3`. Its `main` has since
+moved to `8418c2a` (0044 record pass 4): rows A1, A20, M12, K1, M10, M15,
+Appendix A.5 and 0046 Y7 are byte-identical; F7, section 10, A.4, A6 and M9
+gained dated annotations and rows G4 and G5 were added, each stating this
+MADR's rulings (O2, O3, V47, V52 to V54). None changes a row here.
+
+Step 2. `git tag -n1 --list` lists `fleet/v0.1.0` and `v0.1.0`;
+`git ls-remote --tags origin` lists the same two, both on `e63626a`;
+`git cat-file -t v0.1.0` prints `commit`. Held.
+
+Step 3. `go test -count=1 -run
+'TestImageResult|TestResourceLinkResult|TestOwnedPublicAPI' -v ./mcp`, run in a
+scratch clone of `257307e` (source identical to the tree's): exit 0.
+`TestOwnedPublicAPI`, `TestImageResultOneBlock`,
+`TestImageResultOversizePerRequest` (stream, http) and `TestResourceLinkResult`
+pass.
+
+Step 4. P-a to P-g were not repeated: HEAD's source equals `23c8bca`'s. The
+remaining probes were throwaway tests in the scratch clone (`go test -count=1
+-v -run TestP0 ./mcp`, exit 0):
+
+* V09: `ResourceLinkResult` with invalid UTF-8 in `name` (and, beyond the
+  step, in `title` and in `description`): nil result, `ErrProtocol`, message
+  `mcp: protocol error: resource link rejected`. Matches V09.
+* V42 and V55: P-f's three cases on a legacy-era session (raw stream,
+  `2025-11-25` initialize), `resources/read` of a template resource. Plain
+  error: `{"code":-32603,"message":"mcp: tool call error: resource handler failed"}`.
+  `TypedError` of kind `ErrProtocol`: `-32602`, the same message, no `data`. The
+  same with a go-sdk `jsonrpc.Error` cause carrying `{"uri":…}`: `-32602`, the
+  same message, `"data":{"uri":"file:///t/jsonrpc-data"}`. A raw modern-era run
+  of the same three gave byte-identical errors. Matches P-f and V55.
+* V54, default frame on both ends:
+  * A 5 MiB tool result. The server fails first: `ImageResult` of 5,242,880
+    base64 characters returns `ErrProtocol` "image content rejected", and
+    `JSONResult` of a 5 MiB string `ErrProtocol` "JSON result value rejected".
+    The client gets `ErrToolCall` `mcp: tool call error: request failed` with
+    a `-32602` cause (raw wire reply:
+    `{"code":-32602,"message":"mcp: protocol error: image content rejected"}`),
+    on stream and HTTP JSON; the next call succeeds. Matches step 4's
+    expectation.
+  * A 5 MiB elicitation message, on a legacy session whose client declares
+    elicitation (a modern session refuses server requests): `Elicit` returns
+    `ErrToolCall` `mcp: tool call error: elicit`, with `transport.ErrLimit` and
+    a `-32005` cause in its chain; nothing reached the client, and the tool
+    call completed. Matches V54's "today `ErrToolCall` 'elicit'".
+  * A 5 MiB subscription-end `reason`: `EndSubscription` returns `ErrProtocol`
+    `mcp: protocol error: cancellation parameters rejected`. The 4 MiB codec
+    bound in `cloneValue` (`mcp/subscriptions.go:309-311`) fails before the
+    emission at `:347-351` is reached. This is the shape P-k showed for
+    progress (`ErrProtocol` at `23c8bca`, the emission branch's kind once
+    lifted); V54's "today `ErrTransport`" names the kind of that emission
+    branch, which the lift exposes. Consistent with V54; no row changes.
+
+Step 5. `go doc -all` of `./mcp`, `./protocol`, `./transport` and `./codec` in
+scratch clones of `v0.1.0` and `257307e`, each exit 0, then `git diff
+--no-index -U0` per package; each diff was read in full. Removed or changed
+declaration lines: none. Added: `mcp.ImageResult` and `mcp.ResourceLinkResult`
+with their comments, two comment lines on `ClientSession.Capabilities`, and
+the `transport.Limits` comment; `protocol` and `codec` are identical. The HEAD
+output is kept in the session's scratch directory; Phase 5 regenerates it from
+`257307e` if that is gone. Plant P18: in a scratch clone of `257307e` with
+`mcp.ErrorResult` deleted, the same comparison listed
+`-func ErrorResult(message string) *p.CallToolResult` and its two comment
+lines as removed. Caught.
+
+Step 6. `run-heavy --status`: queue depth 0, nothing running or waiting.
+`pick-host --probe-only --no-wsl`: this macOS machine, the Linux machine and
+the Windows laptop each probe ok, with queue depth 0 and no Go jobs. Phase 0
+needed no heavy run.
+
+**Deviation D1 (2026-12-15), open; stop rule.** An extra probe of the
+grounding fact "`textBlock` replaces invalid UTF-8 with U+FFFD and cannot fail"
+(`mcp/results.go:66-74`): `mcp.TextResult` of a 5,242,880-byte string, and
+`ResourceLinkResult` with a summary of that size, both panic in `textBlock`
+(`json: cannot marshal from Go protocol.TextContent: codec: offset 0: frame is
+5242905 bytes; limit is 4194304`), the panic its comment calls unreachable. In
+a live tool handler the panic is recovered as FA07's `isError` result ("tool
+handler panicked; the failure was recorded by the server", diagnostic
+`tool-panic`), and the session survives. So the fact holds only for a text
+under the in-process bound (4 MiB at HEAD, 64 MiB once V44 lifts it). It
+contradicts the grounding fact and V46's outcome that over the hard cap
+"construction or encoding fails … (`ErrProtocol` from the helpers …)": for
+`ResourceLinkResult`'s summary it is a panic, and `TextResult` and
+`ErrorResult` return no error at all. No state-table row covers an oversized
+summary or text (V16 covers empty, invalid UTF-8 and a digest). Pre-existing:
+`textBlock` is the same at `v0.1.0`. ~~Decision: none yet; put to the owner
+through the coordinator before Phase 1.~~ Nothing was changed for it.
+
+**Deviation D1, ruling and resolution (2026-12-15).** The owner, through the
+coordinator, verbatim: "Error where possible (Recommended)". Resolution,
+records only (no code in Phase 0):
+
+* MADR: an amendment "Phase 0 deviation D1, 2026-12-15" quotes the ruling;
+  the grounding fact "cannot fail" is struck through and corrected; row V56 is
+  added as decided (`ResourceLinkResult` returns nil and `ErrProtocol` when its
+  summary block exceeds the bound; `TextResult` and `ErrorResult` keep the
+  panic, documented with its FA07 recovery; the bound is 4 MiB until V44 and
+  the 64 MiB ceiling after it); V46's outcome is corrected to agree; V16, V31
+  and V36 point to V56. Status stays `accepted`.
+* This PLAN: V56 in the Goal, the Scope (`mcp/results.go`, the helpers' test
+  file), Phase 1 (its two tests, one red and one a characterization), Phase 2
+  (the code, plants P45 and P46), Phase 4 (the `TextResult` and `ErrorResult`
+  comments), the row-to-check map and the Completion Criteria (V01 to V56, P1
+  to P46). V56's tests are not repeated under `-race -count=50` (V36).
+* The scratch map check (state-table rows against the row-to-check map,
+  plants defined and cited) was re-run over this pair after the edit; its
+  result is in the hand-back to the coordinator.
+
+Phase 0 exit criterion: ~~not met while D1 is open~~ met, 2026-12-15, with D1
+resolved. Drift, the probe results and the API diff are recorded; P18 was
+caught.
