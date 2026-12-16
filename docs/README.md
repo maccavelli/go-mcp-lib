@@ -51,8 +51,10 @@ This tree holds three kinds of document:
 | 0021 | REPORT | [Owned schema types and SDK bridge options](reports/0021-REPORT-owned-schema-types-and-sdk-bridge.md) | complete |
 | 0022 | MADR | [Make the wsl-linux preflight role non-required so one preflight certifies three hosts](decisions/0022-MADR-make-wsl-linux-preflight-role-non-required.md) | accepted 2026-12-15 (built before 0016 Phase 9); closes 0020 S33 |
 | 0022 | PLAN | [Implement making the wsl-linux preflight role non-required](decisions/0022-PLAN-make-wsl-linux-preflight-role-non-required.md) | implemented — built at `c070de7`; three-host `make preflight` receipt 2026-12-15 closes 0020 S18 and S33 |
-| 0023 | MADR | [Repair the coverage-check failure in the native CI gate](decisions/0023-MADR-coverage-check-generator-failure.md) | proposed — not accepted; six inner-gate cases unidentified; reproduction required on Windows |
+| 0023 | MADR | [Repair the coverage-check failure in the native CI gate](decisions/0023-MADR-coverage-check-generator-failure.md) | accepted 2026-12-14 |
 | 0023 | PLAN | [Repair the coverage-check failure in the native CI gate](decisions/0023-PLAN-coverage-check-generator-failure.md) | complete — two consecutive green `verify` runs on `main` (49396783830, 49422208617); `cmd/mcpgen` 86.4% on all three native OSes |
+| 0024 | MADR | [Release core v0.2.0 with the image and resource-link helpers, a resource error and a frame-governed codec bound](decisions/0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md) | accepted 2026-12-15 — magictools 0044 F7 ("go-mcp-lib v0.2.0 first"); O1 to O6, V53, V54 and the push gates ruled 2026-12-15; no row open |
+| 0024 | PLAN | [Implement the core v0.2.0 release with the image and resource-link helpers, a resource error and a frame-governed codec bound](decisions/0024-PLAN-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md) | accepted 2026-12-15 — not started; each phase waits for the owner's `do phase N` |
 
 ## I want to…
 

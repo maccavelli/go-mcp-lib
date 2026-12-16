@@ -1,0 +1,565 @@
+---
+status: accepted
+date: 2026-12-15
+decision-makers: repository owner
+consulted: "this repository at 23c8bca (main equal to origin/main, clean); mcp-server-magictools at 36010d3: 0044-MADR-build-hfsc-into-fleet-as-the-large-content-engine.md (accepted 2026-12-15; rows F7, A1, A20, M12, section 10, Appendix A.4 and A.5) and 0046-MADR-build-cssa-into-fleet-as-the-telemetry-and-logging-engine.md row Y7; this repository's 0002, 0016, 0019, 0020 and 0022 records and 0002-REPORT-public-runtime-sdk-forwarding-audit.md (F06); owner rulings on O1 to O4 and on the push gates (2026-12-15); owner rulings on O5, O6, V53 and V54 (2026-12-15); record pass 2 probes and the record review's probes on scratch clones of 23c8bca"
+informed: "mcp-server-magictools (0044 P5 waits on this record's tag; 0044 rows G4 and G5 depend on rows V08 and V22 here; 0046's cssamcp rebuilds when fleet/go.mod moves); mcp-server-duckduckgo (pinned to fleet/v0.1.0 at this repository's old fleet path)"
+---
+
+# Release core v0.2.0 with the image and resource-link helpers, a resource error and a frame-governed codec bound
+
+## Context and Problem Statement
+
+mcp-server-magictools' record
+`0044-MADR-build-hfsc-into-fleet-as-the-large-content-engine.md` (accepted
+2026-12-15) has a decided row, F7. The owner ruled, verbatim, "go-mcp-lib
+v0.2.0 first". The row's text: a go-mcp-lib record "ships `ImageResult` and
+`ResourceLinkResult` (on its `main` since `2773211`) and cuts core `v0.2.0`
+before P5. That record lifts the hub's go-mcp-lib pause for this purpose only.
+Its acceptance, its tag and the tag's push are a hard prerequisite of P5." F7
+also says that HFSC's P0 checks against go-mcp-lib (0044 rows A1, A20, M12) run
+at the `main` commit this record will tag, and that a fix they need goes into
+this record before the tag.
+
+This is that record. It does not invent the two helpers. Both were decided
+under
+[0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md](0016-MADR-adopt-go-mcp-lib-in-first-fleet-consumers.md)
+rows FA29 (amended), FA39 and FA40 (owner, 2026-12-10), and built in 0016 Phase 8
+as commit `2773211`, after the `v0.1.0` tag. No tag has been cut since.
+
+The owner's rulings of 2026-12-15 on this record's first draft widened it
+beyond "release the helpers" (the slug keeps the original name, because the
+files are named by it):
+
+* O1: both helpers check their MIME type, and `ImageResult` rejects empty
+  data (rows V04, V05, V14).
+* O2: the 4 MiB in-process codec bound is lifted, so that the transport's
+  `FrameBytes` governs message size. This changes code that `cmd/mcpgen`
+  generates (rows V08, V44 to V52).
+* O3: a new exported constructor, `mcp.ResourceError(uri)`, gives a resource
+  handler the `-32602` error with `data: {"uri": …}` that 0044 needs without
+  go-sdk (rows V22, V42, V43).
+* O4: 0019's built change ships in the tag (row V28).
+* Push gates: preflight, vulnerability evidence and receipt verification
+  before the `main` push and again before the tag push (rows V39, V40).
+
+The owner's further rulings of 2026-12-15, on the record review of the second
+draft:
+
+* O5: the transport's frame is the one per-message bound and the in-process
+  ceiling is a fixed 64 MiB (row V44).
+* O6: the number of JSON values in one frame is capped (row V50).
+* V53: a second new exported constructor, `transport.StdioWithLimits`, so that
+  a stdio server can raise its frame (row V53).
+* V54: at the default frame, over-frame tool arguments and an over-frame
+  progress notification both return `ErrResourceLimit` (row V54).
+
+What is decided here is the release contract of the two helpers, of
+`ResourceError` and of `StdioWithLimits` (how each treats every input it can
+meet), the design of the lifted bound, whether `v0.2.0` guarantees HFSC's A1,
+A20 and M12 assumptions, and the release itself.
+
+The pause. A hub ruling paused go-mcp-lib on 2026-12-06. The owner lifted it on
+2026-12-13 for the fleet move only (0016 FR01), and widened it once for 0022.
+0044 F7 lifts it for this record's purpose; the rulings on O2, O3 and V53 widen
+that purpose to the codec bound, the resource error and the stdio constructor,
+and nothing else.
+
+### Grounding facts (at `23c8bca`)
+
+| Fact | Evidence |
+| :--- | :--- |
+| `ImageResult(mimeType, data string) (*p.CallToolResult, error)` builds one block through `p.ContentBlockFromImageContent` and wraps a failure as `ErrProtocol` "image content rejected" | `mcp/results.go:39-51` |
+| `ResourceLinkResult(link p.ResourceLink, summary string) (*p.CallToolResult, error)` sets `link.Type = "resource_link"`, builds the link through `p.ContentBlockFromResourceLink`, and appends a text block of `summary` | `mcp/results.go:53-64` |
+| `textBlock` replaces invalid UTF-8 with U+FFFD and cannot fail | `mcp/results.go:66-74` |
+| Neither helper exists at `v0.1.0`: that tag's `mcp/results.go` holds `TextResult`, `JSONResult`, `ErrorResult` and `textBlock` only | `git show v0.1.0:mcp/results.go` |
+| Existing tests: `TestImageResultOneBlock`, `TestImageResultOversizePerRequest`, `TestResourceLinkResult`; all three are in `tools/test-inventory.json:956-964` | `mcp/result_helpers_phase8_test.go:15-154` |
+| `TestOwnedPublicAPI` fails on an unreviewed or stale exported name in package `mcp` and on SDK reachability. It records each name's type from the current code, so it does not freeze a signature | `mcp/api_external_test.go:20-99`; `:55` registers both helpers |
+| Every content-block constructor marshals through `marshalOwned`, which calls `codec.Marshal(value, codec.DefaultBounds())` and then validates against the pinned schema. `CallToolResult` and `ReadResourceResult` encode through `marshalOwned` and decode through `unmarshalOwned` | `protocol/owned.go:183-186,3524-3527,857-865,873-881,889-897`; `protocol/codecs.go:180-205` |
+| `codec.Marshal` and `codec.Unmarshal` reject a body longer than `MaxFrameBytes`, which is 4 MiB (4,194,304 bytes) in `DefaultBounds`; the hard cap `validBounds` allows is 64 MiB; depth, numeric-token and exponent bounds are separate fields | `codec/v2.go:14-28,45-50`; `codec/codec.go:16-26,38-46,69-70` |
+| The generated `protocol/codecs.go` uses `codec.DefaultBounds()` at seven sites: `Field` decode (`:63`), `NewNumber` (`:78`), the embedded schema (`:138`), the validated instance (`:166`), `marshalOwned` (`:181`), `unmarshalOwned` (`:200`), `decodeVariant` (`:257`) | `protocol/codecs.go`; the template is `cmd/mcpgen/internal/emit/support.go.txt` (same calls at `:63,78,137,165,180,199,256`), embedded at `cmd/mcpgen/internal/emit/emit.go:60` and emitted as `codecs.go` at `:91-100` |
+| The bridge between owned values and go-sdk values also uses `DefaultBounds`, in both directions | `mcp/internal/sdkbridge/codec.go:23,34` |
+| Other production `codec.DefaultBounds()` calls in package `mcp`: tool arguments (`client.go:497,502`, `tools.go:119,167,265`, `internal/sdkbridge/input.go:24,29,45`), typed output (`output.go:95,102`), `JSONResult` (`results.go:22`), request snapshots (`snapshot.go:7,9`), the request-state digest (`requeststate.go:355,360`), peer `tools/list` results (`peer_results.go:66,70,77,81,96,104`), progress and cancellation notifications (`notifications.go:28`, `subscriptions.go:326`), and library-owned data (capabilities `client.go:110`, `operations.go:22,26`; request meta `client.go:342`; request ids `subscriptions.go:146`; sealed state `requeststate.go:205,282`; schemas `schema.go:220,234`); `internal/validation/exact.go:10`. Outside `mcp` and `protocol`: the transport's raw check starts from `codec.DefaultBounds()` and sets the session's frame and depth (`internal/transporthandle/policy.go:63-65`, function `limits.raw`), and `codec.DuplicateNames` calls `DefaultBounds()` unqualified (`codec/codec.go:58`), with no caller in the module's production files. In all: 43 `codec.Marshal`, `codec.Unmarshal` and `codec.ValidateRaw` calls, plus the `scanRaw` call in `DuplicateNames` | `rg -n 'DefaultBounds\(\)'` over the root module's production files; the review's call list, re-keyed by enclosing function in record pass 3 |
+| Every `codec.DefaultBounds()` argument is a call expression; no production file builds a `codec.Bounds` literal outside `codec` itself | the same scan |
+| The transport is already the per-session frame authority: `resolveLimits` sets the frame (default 4 MiB; 16 MiB without permission; 64 MiB with `AllowLargeFrames`); inbound frames are read against it and raw-validated with the session's frame and depth before any decode; outbound frames are checked against it | `internal/transporthandle/policy.go:35-69`; `stream.go:105,315-332`; `http_server.go:103,137,158`; `http_client.go:210-222` |
+| The raw check `limits.raw` runs in both directions: `limits.check` calls it first (`era.go:207-210`), and `check` runs on inbound frames (`stream.go:109,134`; `http_server.go:158,208`; `http_client.go:331,383`; `era_http.go:99`) and on outbound frames (`stream.go:345`; `http_server.go:519`; `http_client.go:225`) | `internal/transporthandle/era.go`, `stream.go`, `http_server.go`, `http_client.go`, `era_http.go`, `policy.go:62-69` |
+| An outbound frame over the sender's frame takes the FA21 path: a response is replaced by a `-32603` error reply "result exceeds the transport frame limit" for the same request, and any other message is refused to its sender with `transport.ErrLimit` | `internal/transporthandle/stream.go:315-344`; `rawresult.go:178-187,223-230` |
+| A client request refused by the transport as over-frame is classified `ErrResourceLimit` "request exceeds the transport frame limit" | `mcp/fulfillment.go:140-152` |
+| `ServerSession.NotifyProgressWithParams` wraps a send failure as `ErrTransport` "notify progress"; `ClientSession.NotifyProgress` as `ErrTransport` "progress notification failed"; a parameter encoding failure is `ErrProtocol` "progress parameters rejected" | `mcp/session.go:57-63`; `mcp/operations.go:288-293`; `mcp/notifications.go:28-30` |
+| `transport.InMemory` takes no `Limits` and uses the defaults | `transport/transport.go:15-18`; `internal/transporthandle/io.go:63-74` |
+| `transport.Stdio()` takes no `Limits`: its `Connect` resolves `resolveLimits(Limits{})`, so a stdio server always runs at the 4 MiB default frame. It acquires the native streams at `Connect`, closes stdin on termination and restores the output descriptor state | `transport/transport.go:20-27`; `internal/transporthandle/stdio.go:17-58` (`:29`) |
+| `transport.IO` and `transport.Command` take `*Limits` (nil selects the defaults), resolve them at construction and return `(Handle, error)` | `transport/transport.go:57-65,95-101`; `internal/transporthandle/io.go:37-44`; `command.go:36-50` |
+| Every fleet sub-server serves through `transport.Stdio` | magictools at `36010d3`, `fleet/stdio/stdio.go:7` |
+| go-mcp-lib has no getter that reports a handle's resolved `FrameBytes` | `rg -n 'FrameBytes\(\)'` over the production files finds none |
+| The `Limits` comments claim "an explicit 16 MiB frame … can hold it in one read". With the 4 MiB codec bound that claim is false for every result | `transport/transport.go:29-43`; `internal/transporthandle/policy.go:11-25`; record pass 2 probes (below) |
+| This was found before: 0002 REPORT F06, "Raised transport limits do not raise owned codec budgets", asked for "immutable per-operation bounds reaching every owned conversion, including generated hooks, without changing default/hard-cap policy or using a mutable global". 0002 PLAN's `TestSA07EndToEndBounds` was never written | `docs/reports/0002-REPORT-public-runtime-sdk-forwarding-audit.md:191-204`; `0002-PLAN-build-schema-driven-mcp-framework.md:1396`; no `SA07` test in the module |
+| Generator route: `mcpgen check` renders into scratch, compiles the candidate on three targets and reports drift; `mcpgen generate` does the same, then publishes. `protocol/generated-manifest.json` pins each generated file's SHA-256 (`codecs.go` at `:18`); `tools/r2-candidate-migration.json` retains the last reviewed migration (`codecs.go` at `:10,21`). `scripts/refresh_generation_pins.py` is the standing route for Go-pin-only changes and refuses every other input change. `make generate-check` runs `mcpgen check` and is a heavy leaf | `cmd/mcpgen/check.go:29-98`; `cmd/mcpgen/commands.go:121-158`; `scripts/refresh_generation_pins.py:2-8,138-181`; `scripts/make_tasks.py:24,33,121` |
+| The runtime package set is fixed by the layout gate | `scripts/library_layout.py:10-13` |
+| `protocol/codecs.go` and `codec/` are unchanged since `v0.1.0` | `git diff --stat v0.1.0 23c8bca -- protocol/codecs.go codec` empty |
+| Schema: `ImageContent` requires `data` (`format: byte`), `mimeType` (any string) and `type` `image`; `ResourceLink` requires `name`, `type` `resource_link` and `uri` (`format: uri`), with optional `mimeType`, `size` (integer), `title`, `description`, `icons`, `annotations`, `_meta` | `schema/inputs/2026-07-28/schema.json`, `$defs` `ImageContent` and `ResourceLink` |
+| `format: byte` is checked as canonical standard base64; `format: uri` as an absolute RFC 3986 URI | `internal/validation/protocol.go:46-60`; `internal/validation/locations.go:19-24,111-120` |
+| `wireError`: an explicit go-sdk `jsonrpc.Error` in the chain keeps its code and data; `ErrProtocol` is `-32602`; anything else `-32603`; the wire message is the outer typed error's text | `mcp/capabilities.go:141-159` |
+| A resource handler's error is wrapped as `typed(ErrToolCall, "resource handler failed", err)`, so `-32602` arrives only through an `ErrProtocol` cause and the handler's message never reaches the wire | `mcp/resources.go:215-232` (`:224-226`); probe P-f below |
+| `TypedError.Error()` is `"<kind>: <message>"`; a public message is cut at 200 runes with control and format characters replaced by spaces | `mcp/errors.go:70-103` |
+| `ServerSession.NotifyProgress` takes a string token; `NotifyProgressWithParams` takes string or integer tokens; `ClientOptions.Progress` receives them | `mcp/session.go:32,48-49`; `mcp/client.go:37-39,124-126` |
+| `ClientSession.CallToolWithParams`; a tool handler's `Params` is an independently decoded snapshot | `mcp/operations.go:155`; `mcp/request.go:12-15,38-44` |
+| Tags: `v0.1.0` and `fleet/v0.1.0`, both lightweight, both on `e63626a`; no other tag | `git tag -n1 --list`; `git cat-file -t v0.1.0` prints `commit`; 0016 MADR "Tags" row |
+| The fleet module was removed in `23c8bca`; `CHANGELOG.md` says `fleet/v0.1.0` stays and no later version is published at the old path | `CHANGELOG.md:14-26` |
+| `CHANGELOG.md` `[Unreleased]` lists the fleet removal, the Go 1.27.5 floor and the transport fixes, and does not list `ImageResult`, `ResourceLinkResult` or 0019's legacy ping tolerance | `CHANGELOG.md:17-84`; 0016 PLAN execution record, Phase 8 pass 1, last paragraph (the changelog criterion is not done) |
+| `main` since `v0.1.0` carries: 0016 FA37 and FA38 transport fixes, FA39 to FA45, Phase 9 (fleet removal); 0019 Phases 1 to 3 (`53010eb`, legacy ping with absent or null params; 0019 is `proposed`, its S5 open); 0020's Go 1.27.5 floor and two dependencies moved from indirect to direct; 0022's profile; 0023's test and script changes | `git log --oneline v0.1.0..HEAD` (30 commits); `git diff v0.1.0 HEAD -- go.mod` |
+| 0016 FR40: "Phase 9 cuts no root tag and no fleet tag, so 0019's fix stays unpublished" | 0016 MADR row FR40 |
+| Push gates: the preflight receipt and the vulnerability evidence each expire after 3,600 s; evidence is single-use and a successful `verify-receipt` consumes it; `verify-receipt` reads git pre-push lines (`<local ref> <local sha> <remote ref> <remote sha>`) on stdin and checks each pushed commit; an annotated tag's line is accepted. The installed pre-push hook runs only the disclosure guard, so `make verify-receipt` is run by hand | `tools/cicd-profile.json:607,641-642`; `scripts/cicd_receipt.py:274-276,306-318,321-373`; `scripts/test_cicd_receipt.py:214-222`; the repository's hooks path is the global hooks directory, whose `pre-push` execs `github-disclosure.py` |
+| mcp-server-magictools' root `go.mod` does not require go-mcp-lib; its `fleet/go.mod:3,5` says `go 1.27.5` and requires go-mcp-lib `v0.1.0` | magictools at `36010d3` |
+| 0044 P5's first step moves magictools' `fleet/go.mod` to `v0.2.0`; the root require arrives with 0044's S4 and P6 change (owner ruling on review item M1, 2026-12-15) | 0044 rows F7, K1; section 15 |
+| 0046 Y7: `cssamcp` needs only `v0.1.0` and rebuilds when `fleet/go.mod` moves | magictools 0046 row Y7 |
+| Next record number at drafting | `python3 scripts/check_records.py --next` printed `0024` |
+
+Three premises in the request that commissioned this record were checked and do
+not hold as stated: the helpers already exist (this record releases them, it
+does not add them); `v0.1.0` is a lightweight tag, not annotated; and
+magictools' root module has no go-mcp-lib require today, so P5 bumps
+`fleet/go.mod` only, and the root require is 0044's S4/P6 work.
+
+### Record pass 2 probes (scratch clone of `23c8bca`, session host, single packages)
+
+Each probe was a throwaway test in the scratch clone; the tree was not touched.
+Transports: `transport.IO` over pipes (stream) and the HTTP pair, with
+`FrameBytes` 16 MiB, or 64 MiB with `AllowLargeFrames`, and `EventBytes` 16 MiB
+with `AllowLargeEvents`, on both ends unless stated.
+
+| Probe | Change in the scratch clone | Result |
+| :--- | :--- | :--- |
+| P-a | none | An `ImageResult` of 3,145,728 base64 characters is delivered. The same block twice in one result fails that request ("request failed"). At 5,242,880 characters: `ImageResult` returns `ErrProtocol` "image content rejected"; `ContentBlockFromAudioContent` fails "codec: offset 0: frame is 5242929 bytes; limit is 4194304"; a `BlobResourceContents` read fails "frame is 5242948 bytes; limit is 4194304"; 5 MiB tool arguments fail on the client, "tool arguments rejected". Identical at 16 and 64 MiB frames, stream and HTTP; the session survives every case |
+| P-b | the seven `codecs.go` calls use a 64 MiB frame bound | construction succeeds; every result over 4 MiB still fails its request: the sdkbridge conversion is a second choke point |
+| P-c | P-b plus `sdkbridge/codec.go` at 64 MiB | a 5 MiB image, two 3 MiB images in one result, 5 MiB audio and a 5 MiB blob read are delivered at 16 and 64 MiB frames, stream and HTTP; the 5 MiB image arrives with all 5,242,880 characters. With the default 4 MiB frame on both ends, the 5 MiB result fails that request and the session survives; at a 16 MiB frame a 20 MiB image fails that request and the session survives. 5 MiB tool arguments are still rejected on the client (`client.go:497`). The existing `./mcp`, `./mcp/internal/sdkbridge`, `./internal/contracttest`, `./codec` and `./internal/validation` tests pass |
+| P-c2 | P-c; server 16 MiB, client at the default frame | the 5 MiB result ends the client's session: "mcp: resource limit error: connection terminated" (`ErrResourceLimit`, `transport.ErrLimit`), on stream and on HTTP |
+| P-d | `codec.DefaultBounds` itself at 64 MiB | every case passes, 5 MiB arguments included: nothing inside go-sdk bounds a message below the frame |
+| P-e | `codec.Unmarshal` into `any`, bound 64 MiB | a dense array `[0,0,…]` allocates 248,205,136 bytes in total at 4 MiB of input (59×), 1,128,874,168 at 16 MiB (67×), 4,365,426,888 at 64 MiB (65×); one string of the same size allocates 3.0× its size |
+| P-f | none; a resource template handler's error, modern era, in-memory pair | a plain error: `-32603`, message "mcp: tool call error: resource handler failed", no `data`. A `TypedError` of kind `ErrProtocol`: `-32602`, same message. The same with a go-sdk `jsonrpc.Error` cause carrying `{"uri":…}`: `-32602`, that `data`, same message |
+| P-g | none; `mime.ParseMediaType` | `""` fails; `png` parses as `png`; `image/` fails; `Image/PNG` parses as `image/png`; `" image/png"` (leading space) parses; `image/\xff` fails; `image/*`, `image/svg+xml`, `text/plain` and `application/vnd.maccavelli.hfsc.manifest+json` parse |
+
+### Record review probes (scratch clones of `23c8bca`, session host, single packages)
+
+The record review of the second draft ran these as throwaway tests; the tree was
+not touched. "Lifted" means a clone with O5 (a) applied to the template, the
+regenerated `codecs.go` and the `mcp` call sites.
+
+| Probe | Change in the scratch clone | Result |
+| :--- | :--- | :--- |
+| P-h | none; go-sdk's own decode of a `tools/call` params object whose `_meta` holds a dense array | 49.2× the input at 4 MiB (206,257,944 bytes allocated), 57.3× at 16 MiB (961,104,880); a `structuredContent` of the same shape, 24.0× |
+| P-i | none; one raw `tools/call` frame whose `_meta` holds a dense array `[0,0,…]`, sent over `transport.IO` pipes, allocation measured end to end | at the default frame, a 3 MiB frame (3,145,936 bytes) is accepted and allocates 1,146,665,264 bytes (364.5×). At a 16 MiB frame: the same 3 MiB frame allocates 1,146,061,144 (364.3×); a 15 MiB dense frame allocates 1,097,244,128 (69.8×) before the owned 4 MiB bound rejects it ("canonical request rejected", `-32602`); a 15 MiB string, 391,364,096 (24.9×) |
+| P-j | none; `codec.ValidateRaw` at a 64 MiB bound against a value count (one per JSON token other than a closing `]` or `}`; member names count) that stops above 2,097,152 | a 63 MiB string: `ValidateRaw` 46 ms, count 57 ms (3 values). A 63 MiB dense array: `ValidateRaw` 554 ms, count 20 ms, stopping at 2,097,153. A 4 MiB dense array: 2,097,148 values, under the cap |
+| P-k | none, then lifted; at the default frame on both ends, 5 MiB tool arguments and a 5 MiB server progress message | at `23c8bca`: arguments `ErrProtocol` "tool arguments rejected" (stream and HTTP); progress `ErrProtocol` "progress parameters rejected". Lifted: arguments `ErrResourceLimit` "request exceeds the transport frame limit" (stream and HTTP); progress `ErrTransport` "notify progress". The session survives every case, and the next call succeeds |
+| P-l | lifted; `cmd/mcpgen` `check`, the migration record archived and replaced, `generate`, `make generate-check`, then the generator module's tests, through `run-heavy` | `check` exit 1, drift exactly `codecs.go` and `generated-manifest.json`; `generate` exit 0, its receipt's `data.changed` is exactly those two files; `make generate-check` exit 0. One `make test MODULE=generator` run exited 2 on `TestRepairA11ActualProduct`, which reads the retained migration record; a run on a fresh scratch clone that followed the same route exited 0 (616 tests). Phase 3 records which it reproduces; a red generator run there is a deviation |
+
+## Decision Drivers
+
+* F7's ruling: core `v0.2.0` exists, tagged and pushed, before 0044 P5.
+* The release contract must be explicit for every input state, with a test
+  per state and a plant per guard, before it is frozen in a tag that can never
+  move.
+* The owner's rulings of 2026-12-15 (O1 to O4, push gates), each recorded as a
+  decided row.
+* `FrameBytes` is the one setting a consumer raises to carry larger messages;
+  after this record it must be true in both directions, and its comments must
+  say what it does.
+* No new exported name beyond `mcp.ResourceError` and
+  `transport.StdioWithLimits`; no new dependency; no change to the default
+  frame, the hard caps or the generated API (0002 REPORT F06: no mutable
+  global, no change to "default/hard-cap policy").
+* The lifted pause covers only these helpers, the resource error, the codec
+  bound, the stdio constructor and their release. Anything else waits for its
+  own record.
+* go-mcp-lib keeps its go-sdk dependency; magictools never imports go-sdk, so
+  every API HFSC needs must be reachable through `mcp`, `protocol` and
+  `transport`.
+* Local first: checks pass on this macOS machine, the Linux machine and the
+  Windows laptop in native Windows before any push. WSL is deferred (0022), and
+  `make preflight` runs three roles.
+
+## Considered Options
+
+* A. Release `main` as `v0.2.0` with the helpers as built under 0016 FA39 and
+  FA40: pin every input state with tests, pin 0044's A1, A20 and M12 with
+  tests, add what the rulings on O1 to O3 require, complete the CHANGELOG,
+  then an annotated tag by the owner behind the ruled push gates.
+* B. Reopen the helpers' API first: `ImageResult` takes a `p.ImageContent`
+  (annotations and `_meta`), and an `AudioResult` is added.
+* C. A release branch from `v0.1.0` that cherry-picks only `2773211`, tagged
+  `v0.2.0`.
+* D. No go-mcp-lib release; HFSC builds blocks with the `protocol` constructors
+  on `v0.1.0` (0044 F7's option (b), which the owner rejected).
+
+## Decision Outcome
+
+Chosen option: "A", because it is the ruling F7 describes, it freezes an API
+the owner already decided (FA39, FA40) plus the two constructors the owner added
+(O3, V53), it keeps one line of history (C would publish a `v0.2.0` without the Go
+1.27.5 security floor and the transport fixes on `main`), and it turns HFSC's
+unverified assumptions about go-mcp-lib into tests the tag guarantees.
+
+No row is open: O5 and O6, the two design choices inside the owner's ruling on
+O2, were ruled on 2026-12-15 (rows V44, V50), with V53 and V54. The owner
+accepted this record on 2026-12-15, verbatim: "Accept both (Recommended)".
+
+### State table
+
+Each row is decided (outcome, the test that pins it), out of scope (reason), or
+open. Plants are listed in the PLAN; each is seen failing on a scratch copy,
+never in the tree.
+
+| ID | Condition | Status and outcome | Check that pins it |
+| :--- | :--- | :--- | :--- |
+| V01 | The API added, its names, placement and signatures | decided (owner, 0016 FA39 and FA40, 2026-12-10; owner rulings on O3 and V53, 2026-12-15): `ImageResult(mimeType, data string) (*p.CallToolResult, error)` and `ResourceLinkResult(link p.ResourceLink, summary string) (*p.CallToolResult, error)` stay in `mcp/results.go`, beside `TextResult`, `JSONResult` and `ErrorResult`, with these signatures. This record adds exactly two exported names: `ResourceError(uri string) error` in package `mcp` (V22), and `StdioWithLimits(limits *Limits) (Handle, error)` in package `transport` (V53). The codec lift (V44) and the value cap (V50) add no exported name. All are frozen by the tag | `TestOwnedPublicAPI` (names in `mcp`; `ResourceError` registered beside the helpers at `api_external_test.go:55`); V24's API comparison (signatures, both packages; it lists exactly these two added names from this record) |
+| V02 | `ImageResult` with canonical base64 `data` and an accepted `mimeType` | decided (FA39): `resultType` `complete`; exactly one block, `type` `image`, `data` and `mimeType` byte for byte; no `isError`, no `structuredContent`, no result `_meta`; `data` is never truncated | `TestImageResultOneBlock` (exists); `TestImageResultShape` (new) |
+| V03 | `ImageResult` with `data` that is not canonical standard base64: missing padding, line-wrapped, a `data:` URL prefix, the URL-safe alphabet | decided: rejected by the schema's `format: byte` check. The result is nil and the error satisfies `errors.Is(err, mcp.ErrProtocol)`, not `ErrResourceLimit` | `TestImageResultRejectsNonCanonicalBase64` (new, one case per form) |
+| V04 | `ImageResult` with empty `data` (`""`) | decided (owner ruling on O1, 2026-12-15, verbatim: "Reject bad input (Recommended)"): rejected before the block is built. The result is nil; the error is `ErrProtocol` with a message naming `data`. 0016 FA39 is annotated to point here | `TestImageResultEmptyData` (new; red before the change) |
+| V05 | `ImageResult` `mimeType`: empty, unparseable (`image/`, `image/\xff`), parseable but not an image type (`png`, `text/plain`), an image type in another spelling (`Image/PNG`, `" image/png"` (leading space), `image/png; q=1`) | decided (owner ruling on O1, 2026-12-15, verbatim: "Reject bad input (Recommended)"): `mime.ParseMediaType(mimeType)` must succeed and its media type must begin `image/`; otherwise nil and `ErrProtocol` naming `mimeType`. So `""`, `image/`, `image/\xff`, `png` (it parses, as P-g shows, but its type is not `image`) and `text/plain` are rejected; `image/png`, `image/svg+xml`, `image/*`, `Image/PNG`, `" image/png"` (leading space) and `image/png; q=1` are accepted. The caller's spelling is kept byte for byte on the block: the parsed, lowercased value is used only for the check (ruling: "`ParseMediaType` lowercases") | `TestImageResultMIMEType` (new; one case per value above, with the exact wire spelling for each accepted one; red before the change for the rejected ones) |
+| V06 | Annotations and `_meta` on the image block | decided (FA39's signature, owner): the helper sets neither; it takes neither. A caller who needs them builds the block with `protocol.ContentBlockFromImageContent` (present at `v0.1.0`) and appends it. 0044 section 10 needs neither on the image: `hfsc_export`'s descriptor is a separate block | `TestImageResultShape`: the block has no `annotations` and no `_meta` member |
+| V07 | `ImageResult` whose result is under the in-process ceiling (V46) but over the call's `FrameBytes` | decided (FA39, FA21): the helper builds it untruncated; sending it fails that request only, and the sender's session survives. P-c shows this at the default frame with a 5 MiB image, and at 16 MiB with a 20 MiB image | `TestImageResultOversizePerRequest` (exists); `TestOverFrameResultFailsRequest` (V46) |
+| V08 | `ImageResult` (and every content block) whose encoding exceeds 4 MiB, when `FrameBytes` is raised above 4 MiB | decided (owner ruling on O2, 2026-12-15, verbatim: "Lift the bound"; the owner was told it is "truer to the frame setting; touches generated code and delays the tag"). Today (P-a): construction fails with `ErrProtocol` at 4 MiB whatever the transport allows, and two 3 MiB blocks in one result fail. After this record: the frame governs, as rows V44 to V52 decide | rows V44 to V52 |
+| V09 | `ImageResult` `mimeType` or `ResourceLinkResult` link string fields with invalid UTF-8 | decided: rejected with `ErrProtocol`. For `mimeType` the V05 and V14 parse check rejects it first (`image/\xff` fails to parse, P-g); for the other link fields `encoding/json/v2` refuses invalid UTF-8 when encoding by default (by reading; Phase 0 confirms, and a different result is a deviation). The summary is the exception (V16) | `TestImageResultMIMEType` case `invalid-utf8`; `TestResourceLinkResultKeepsEveryField` case `invalid-utf8-name` |
+| V10 | `ResourceLinkResult` with a valid link | decided (FA40): exactly two blocks, the link first and the text second. The link's `uri`, `name`, `title`, `description`, `mimeType`, `size`, `icons`, `annotations` and `_meta` arrive as given, including a nested `_meta` object shaped like 0044 section 10's `io.github.maccavelli/hfsc` member | `TestResourceLinkResult` (exists: uri, name, mimeType, size, `_meta`); `TestResourceLinkResultKeepsEveryField` (new: the rest, on the wire through a live pair) |
+| V11 | `link.Type` set by the caller to `""` or another value | decided (as built, `results.go:58`): overwritten with `resource_link` | `TestResourceLinkResultSetsType` (new) |
+| V12 | `link.URI` empty (the "nil" state of a string), relative (`photo.jpg`), containing a space, or with an invalid character | decided: rejected by the schema's `format: uri` check; nil result, `ErrProtocol`. An absolute custom scheme such as `mcp://magictools/hfsc/<id>` (0044 section 10) is accepted | `TestResourceLinkResultRejectsBadURI` (new; includes the accepted `mcp://` case) |
+| V13 | `link.Name` empty | decided: accepted. The schema requires the member, not a non-empty value, and the O1 ruling adds no rule for it | `TestResourceLinkResultKeepsEveryField` case `empty-name` |
+| V14 | `link.MIMEType` absent, present and empty, present and unparseable (`image/`), a bare token (`png`), any parseable type (`application/vnd.maccavelli.hfsc.manifest+json`, `application/octet-stream`, `Text/Plain`) | decided (owner ruling on O1, 2026-12-15, verbatim: "Reject bad input (Recommended)"; "The link's MIME type must parse"): absent is omitted on the wire. A present value must parse with `mime.ParseMediaType` and its media type must have the `type/subtype` form; otherwise nil and `ErrProtocol` naming `mimeType`. Any type is allowed. The `type/subtype` requirement is this record's reading of "must parse": `ParseMediaType` alone accepts a bare `png` (P-g), which is not a media type. Present values keep the caller's spelling byte for byte | `TestResourceLinkResultMIMEType` (new; one case per value; red before the change for the rejected ones) |
+| V15 | `link.Size` absent, a non-negative integer, a non-integer, negative | decided: absent is omitted; an integer arrives with its exact spelling; a non-integer (`8.5`) is rejected (`ErrProtocol`, schema `type: integer`); a negative integer is accepted, because the schema sets no minimum and the caller owns the value | `TestResourceLinkResultSize` (new) |
+| V16 | `summary` empty, with invalid UTF-8, or containing the link's digest | decided (FA40, `results.go:66-74`): always two blocks, even for `""`; invalid UTF-8 becomes U+FFFD and never fails; the helper does not inspect or rewrite the summary, so keeping the digest only in `_meta` is the caller's (FA40's "never pastes that digest into the text" holds for the helper) | `TestResourceLinkResultSummary` (new) |
+| V17 | Result-level `_meta` (for example the orchestrator signal) | decided: both helpers leave `CallToolResult.Meta` absent. A `Meta` the caller sets on the returned result reaches the client intact | `TestResultHelpersCallerMetaSurvives` (new, live pair) |
+| V18 | Unknown members in `link.Additional` | decided: kept verbatim; the schema allows additional members on `ResourceLink` | `TestResourceLinkResultKeepsEveryField` case `additional` |
+| V19 | An audio helper | decided: none. 0044 section 10 builds audio with `protocol.ContentBlockFromAudioContent` (`protocol/owned.go:873`, present at `v0.1.0`) under every F7 option, and F7 names only the two helpers; an `AudioResult` would widen the lifted pause. The lift (V44) applies to that constructor too | `TestOwnedPublicAPI` fails on an unreviewed `AudioResult` (plant) |
+| V20 | Everything else 0044 section 10 and Appendix A.5 use at P5 | decided: present at `v0.1.0` and unchanged here: `AddResourceTemplate` (`mcp/resources.go:187`) with `BlobResourceContents` (FA41), `ErrorResult` (`mcp/results.go:35`), `NotifyProgress` and `NotifyProgressWithParams` (`mcp/session.go:32,49`), the request `_meta` `progressToken` (`protocol/owned.go:3691`), `CallToolWithParams` (`mcp/operations.go:155`), typed `AddTool[In, Out]` with input and output schemas (`mcp/tools.go:68`), `cacheScope` `private` and `ttlMs` 0 on resource reads (`mcp/server.go:204`, 0044 M15), and the content-block constructors (`protocol/owned.go:857,873,889`). Exceptions: V22 (resource error `data`), V44 (sizes above 4 MiB) and V53 (a stdio frame above 4 MiB); the server `extensions` declaration (0044 M10) is out of scope, because 0044 declares HFSC in its host registry for v1 and adds `extensions` only when go-mcp-lib exposes them | the existing tests of FA29, FA41 and the consumer suite; V21's three tests |
+| V21 | 0044's A1, A20 and M12, pinned so that `v0.2.0` guarantees them | decided: yes, three tests here, written red-first against unmodified source. **A1:** an in-memory pair; `CallToolWithParams` with `Meta.Additional["io.github.maccavelli/hfscGrant"]`; the tool handler reads the same raw JSON value. **A20:** a wrapper around a tool handler deletes that key from the `ToolRequest`'s `Params.Meta.Additional` and calls the inner handler with the same request; the inner handler does not see the key, and the next call's wrapper sees it again (each request has its own snapshot). What a middleware's `Parameters()` view shows is recorded as observed and reported to 0044, which owns where the grant is removed. **M12:** the handler reads the request's `progressToken` and sends progress with `NotifyProgressWithParams`, once with a string and once with an integer token; `ClientOptions.Progress` receives each with the same token before the call returns. A test that is green on unmodified source is recorded as such. A red one stops the phase: the fix is amended into this record (F7: "a fix they need goes into that record before the tag") and re-approved before code | `TestCallToolParamsMetaRoundTrip`, `TestToolWrapperHidesMetaKey`, `TestToolProgressReachesClient` (new) |
+| V22 | 0044 section 10's resource read error: unknown, expired, foreign or out-of-range part answered "JSON-RPC -32602 with `data: {"uri": <requested uri>}`" | decided (owner ruling on O3, 2026-12-15, verbatim: "Add mcp.ResourceError(uri) (Recommended)"): go-mcp-lib adds `func ResourceError(uri string) error` in package `mcp`. A resource handler that returns it, or an error wrapping it, answers JSON-RPC `-32602` with `data` exactly `{"uri": <uri>}` and keeps the handler's message (V42). magictools uses it and never touches go-sdk; the returned type is `error`, so no go-sdk type is reachable (V27). Today's wrapping (`mcp/resources.go:224-226`, `ErrToolCall` "resource handler failed"; `-32602` only through an `ErrProtocol` cause; `data` only on go-sdk's own `jsonrpc.Error`; P-f) stays for every other handler error | `TestResourceErrorWire` (new, V42); `TestOwnedPublicAPI` |
+| V23 | Additions from other records since `v0.1.0` (V28) | decided: the record ships them as they are; it changes none of them | V24, V31 |
+| V24 | Compatibility with `v0.1.0` | decided: additive only. No exported declaration of the root module's packages (`mcp`, `protocol`, `transport`, `codec`) is removed or changes signature between `v0.1.0` and the tagged commit. The diff lists every added declaration; of those, this record contributes exactly two: `mcp.ResourceError` and `transport.StdioWithLimits`. `transport.Stdio()` keeps its signature and behaviour. `codec.DefaultBounds()` keeps its value (4 MiB). A removal or change found is a deviation that stops the release for an owner ruling. The constructors' accepted sizes change (V46) and two error kinds change (V54); those are behaviour changes named in the CHANGELOG, not signature changes | `go doc -all` of each package at `v0.1.0` and at the candidate, compared; every removed or changed declaration line is listed (none expected); the added lines that this record contributes are compared with the expected set {`ResourceError`, `StdioWithLimits`}, at `23c8bca` against the candidate, and any other name is a deviation; `TestOwnedPublicAPI` green |
+| V25 | The `go` line consumers inherit | decided (0020, accepted; 0016 FR41: "the root floor still rides the next root tag"): `v0.2.0`'s `go.mod` says `go 1.27.5`, with no `toolchain` line. magictools' `fleet/go.mod` already says `go 1.27.5`. The CHANGELOG states the raise | `git show v0.2.0:go.mod` line 3 after the tag; the CHANGELOG entry |
+| V26 | Dependencies | decided: no dependency added, removed or re-versioned by this record; go-sdk stays (owner ruling). `mime` is standard library. `go.mod` and `go.sum` of both modules are byte-identical to `23c8bca` | `git diff 23c8bca -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` empty at the candidate |
+| V27 | go-sdk reachability for magictools | decided (owner ruling: magictools never imports go-sdk directly): this record adds no exported API that exposes a go-sdk type; `ResourceError` returns `error`; `StdioWithLimits` takes and returns only `transport` types. `p.Annotations` and the other aliases stay the qualified alias set | `TestOwnedPublicAPI`'s reachability walk (`api_external_test.go:73-98`) |
+| V28 | What `v0.2.0` carries besides this record's changes, in particular 0019's fix from a `proposed` record | decided (owner ruling on O4, 2026-12-15, verbatim: "Let 0019's built rows ship (Recommended)"): `v0.2.0` tags `main` as it stands. 0019's built change (`53010eb`; rows S1 to S4 and S6) ships while S5 stays open. The release records it: the CHANGELOG's Fixed section lists the tolerance; 0019's MADR and 0016 FR40 ("0019's fix stays unpublished") are annotated, dated, pointing here | the CHANGELOG entry read back (V31); the two annotations read back |
+| V29 | The tag | decided: `v0.2.0`, an annotated tag on the commit that holds this record's build, which is the commit `make preflight` certified and whose `main` `verify` run is green. The owner cuts it and pushes it, only on an explicit ask in that turn, after V40's gate. It is never moved or deleted after the push (the checksum database pins its first content) | `git ls-remote --tags origin refs/tags/v0.2.0 'refs/tags/v0.2.0^{}'` prints exactly two lines; the peeled SHA equals the certified commit |
+| V30 | Gates before any push | decided (local first; 0022; owner ruling, 2026-12-15, verbatim: "Gate both pushes (Recommended)"): `make preflight` runs three legs (this macOS machine through `run-heavy`, the Linux machine and the Windows laptop in native Windows through `run-on-host`), nothing on WSL; the sequences before each push are V39 and V40 | preflight exit 0, exactly three legs, and no log line naming `wsl` or `--distro`, checked by reading the preflight log; plant P19 |
+| V31 | The CHANGELOG entry | decided: `[Unreleased]` becomes `## [0.2.0] - <date>`, where the date is the committer date of the certified commit the tag goes on (V41), and a new empty `## [Unreleased]` goes above it. The entry keeps its Removed, Changed and Fixed items and gains: Added, `ImageResult` and `ResourceLinkResult` with the behaviour of V02 to V18 as ruled, `ResourceError` (V22, V42, V43) and `transport.StdioWithLimits` (V53); Changed, the 1.27.5 floor, that two requirements became direct, that in-process encoding and decoding follow `FrameBytes` (V44 to V48), including that a content block over 4 MiB is no longer rejected at construction, the error kinds of V54 (over-frame tool arguments and progress notifications were `ErrProtocol` and are `ErrResourceLimit`; an over-frame result now fails at send with the transport's reply), and the value cap of V50 (a frame of more than 2,097,152 JSON values is refused in either direction); Fixed, 0019's tolerance (V28). The header's module list is unchanged | read back after the edit; `make markdownlint` and `make docs-check` exit 0; the V41 date check before the tag |
+| V32 | `fleet/` tags | decided: none. `fleet/v0.1.0` is historical, stays on `e63626a` and is never moved (0016 FR22, FR60). This repository has had no fleet module since `23c8bca`, and cuts no `fleet/*` tag | `git tag -l 'fleet/*'` and `git ls-remote --tags origin 'refs/tags/fleet/*'` list only `fleet/v0.1.0`, before and after |
+| V33 | How magictools picks up `v0.2.0` | out of scope here, 0044's work: P5's first step moves `fleet/go.mod` to `v0.2.0` (F7), and the root require arrives with 0044's S4 and P6 change (K1). duckduckgo, pinned to `fleet/v0.1.0` at the old path, resolves root `v0.1.0` and is unaffected until its own record raises it | none here; 0044 F7's entry check |
+| V34 | `v0.2.0` resolvable through the public proxy | decided: after the tag push, in an empty scratch module with `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` empty, `GOFLAGS=-mod=mod` and `GOWORK=off` (0016 FR50's environment): `go list -m github.com/maccavelli/go-mcp-lib@v0.2.0` prints exactly `github.com/maccavelli/go-mcp-lib v0.2.0`; `go list -m -retracted -json` of it has no `Retracted` field; `@latest` names `v0.2.0` (read once; if stale, one bounded 300-second wait and one more read; stale twice is a deviation) | the three reads; plant: the same command at `v0.9.9` fails at resolution naming `v0.9.9` |
+| V35 | Scope of the lifted pause | decided (0044 F7: "it lifts the hub's go-mcp-lib pause for this purpose only"; widened by the rulings on O2, O3, O6, V53 and V54): the build touches only the files the PLAN's Scope names. 0016 Phase 6, 0019 Phase 4 (S5), 0020 Phase 3, 0023's open cases, the tasks extension, the WSL analysis and any other API stay paused | `git diff --name-only 23c8bca` at the candidate names only the Scope's files |
+| V36 | Heavy runs and hosts | decided: a single-package `go test` may run on the session host; every suite, gate, generator (`mcpgen check`, `mcpgen generate`, `make generate-check`), `make vuln-evidence` or `-race` run goes through `run-heavy` or `run-on-host`, one heavy run per host; `make preflight` runs from this macOS machine unwrapped, because it refuses a queued worker and queues its own legs (0022 W15); nothing runs on WSL. The new tests that start goroutines (V17, V21, V42, V43, V45 to V48, V50, V53 to V55) also run `-race -count=50` with `GOMAXPROCS=2` on this macOS machine and the Linux machine before the commit; `TestMessageCeiling` (one 64 MiB value, no goroutines) is not repeated | the run logs; `run-heavy --status` before each heavy run |
+| V37 | Coverage and inventory | decided: every package stays at or above 80% (`make coverage-check`); each new test is added to `tools/test-inventory.json` under its module, and `make inventory-check` exits 0 | both exit 0; plant: a scratch inventory naming a test that does not exist fails the test leaf |
+| V38 | Identifiers | decided: committed text names no host, account or real-machine path; hosts are described ("this macOS machine", "the Linux machine", "the Windows laptop in native Windows") | the global pre-push disclosure guard over the outgoing commits, run before each push |
+| V39 | Gate before the `main` push | decided (owner ruling, 2026-12-15, verbatim: "Gate both pushes (Recommended)"): at the owner's commit C, in this order: `make preflight` on three hosts (V30); then `make vuln-evidence` (through `run-heavy`); then `make verify-receipt` fed, on stdin from a file, the one pre-push line `refs/heads/main <C> refs/heads/main <origin/main SHA>`; then the disclosure guard (V38). The owner pushes `main` within the hour: the receipt and the evidence each expire after 3,600 s (`tools/cicd-profile.json:607,641`), and a successful `verify-receipt` consumes the evidence (`scripts/cicd_receipt.py:274-276,372`). Past the hour, the three steps run again | preflight exit 0 with three legs; `make vuln-evidence` exit 0; `make verify-receipt` exit 0 printing `accept refs/heads/main <C>`; plant P20: `make verify-receipt` fed the line of a commit with no receipt exits 1 naming the missing receipt |
+| V40 | Gate before the tag push | decided (the same ruling): after `main`'s `verify` run of C is green and the owner has created the annotated tag `v0.2.0` on C (V29), with `HEAD` still at C: `make preflight` on three hosts again; `make vuln-evidence` again (the first evidence was consumed); `make verify-receipt` fed the tag's line `refs/tags/v0.2.0 <tag object SHA> refs/tags/v0.2.0 0000000000000000000000000000000000000000`; the disclosure guard. An annotated tag's line is accepted (`scripts/test_cicd_receipt.py:214-222`). The owner pushes the tag within the hour | as V39, with `accept refs/tags/v0.2.0 <C>`; the V31 date check (V41) before the tag is created |
+| V41 | Preflight goes red, or the `verify` run is red, after the owner's commit | decided: the fix is a new commit on top (amending is barred: the owner commits with `--no-edit` and the global rules allow `--amend` only for an identifier fix); the PLAN's local-gates phase and three-host phase run again at the new commit, which becomes the certified commit. The CHANGELOG date follows the certified, tagged commit's committer date, not the date of the first commit: a fix commit on a later day carries the date correction in the same commit. Before the tag is created, the date is compared with `git show -s --format=%cs <C>` | the date comparison before the tag (PLAN Phase 7 step 1); plant P21: the same comparison over a scratch CHANGELOG with another date reports the mismatch |
+| V42 | `ResourceError`'s wire form and message | decided (O3 ruling: "emits -32602 with `data: {"uri": …}` and keeps the handler's message"): `ResourceError(uri)` returns a `*TypedError` of kind `ErrProtocol` with the message `resource not found`, so its text is `mcp: protocol error: resource not found`; its cause carries the `-32602` code, the `data` and a private marker (V55). When a resource handler's returned error has that marker in its chain, the bridge at `mcp/resources.go:224-226` does not re-wrap it as `ErrToolCall` "resource handler failed": the wire error is `code` `-32602`, `data` exactly `{"uri":<uri>}` and nothing else, and `message` `mcp: protocol error: <M>`. `M`, the handler message, is the returned error's text with its last occurrence of `mcp: protocol error: resource not found` replaced by `resource not found`; a returned error whose text does not contain it is used as it is. So the prefix never appears twice: unwrapped gives `mcp: protocol error: resource not found`; `fmt.Errorf("part 3 expired: %w", mcp.ResourceError(uri))` gives `mcp: protocol error: part 3 expired: resource not found`, not `mcp: protocol error: part 3 expired: mcp: protocol error: resource not found`. `M` is bounded by the library's public-message rule (the first 200 runes; control and format characters become spaces; `mcp/errors.go:89-103`), so a 300-rune wrapper keeps its first 200 runes and a newline becomes a space. The same on both protocol eras, on stream and HTTP, for `AddResource` and `AddResourceTemplate` handlers. Every other resource handler error keeps today's wire form (P-f; V55). `errors.Is(err, mcp.ErrProtocol)` holds for the returned value | `TestResourceErrorWire` (new; modern and legacy eras, stream and HTTP JSON; reads `code`, `message` and the raw `data` bytes); `TestResourceErrorKeepsHandlerMessage` (new: unwrapped, wrapped with `part 3 expired: %w`, a 300-rune wrapper, a wrapper with a newline, each `message` compared byte for byte with the strings above) |
+| V43 | `ResourceError` inputs and other callers | decided: the `uri` is not validated (it is the requested URI the handler echoes); `""` gives `{"uri":""}`; invalid UTF-8 becomes U+FFFD in `data`, and construction never fails; a URI with `"` or `\` is escaped as JSON. Returned from a tool or prompt handler, it gives the same `-32602` with `data` (no special case; the godoc names resource handlers as its use) | `TestResourceErrorURIInputs` (new: empty, invalid UTF-8, quote and backslash, a 0044-style `mcp://` URI; one tool-handler case) |
+| V44 | Where the effective message bound comes from | decided (owner ruling on O5, 2026-12-15, verbatim: "Frame + fixed 64 MiB (Recommended)"; option (a) with the review's two cost corrections in O5): the session's `FrameBytes`, enforced in the transport as today, is the one per-message size bound. Every message-path codec call (V45) takes `validation.MessageBounds()`, one function of the internal package `internal/validation` (new file `bounds.go`, which the generated code's existing import reaches) that returns `codec.DefaultBounds()` with `MaxFrameBytes` `64 << 20` and the depth, numeric-token and exponent bounds unchanged. No exported name, no new package, no global, no change to the generated API, the default frame or the hard caps. A value over the session's frame is built and schema-validated in process, then fails at send (V46); measured end to end, that work allocates up to 364× the value for a dense value (P-i) | `TestMessageBoundsKeepDefaults` (new, `internal/validation/bounds_test.go`: frame 64 MiB, depth 64, token 256, exponent 1,024, and a fresh value on every call); `TestMessageBoundSites` (V45); plant P32 |
+| V45 | Which paths the lift covers | decided (O2 ruling: "truer to the frame setting"; 0002 REPORT F06 names "argument/default/output conversions" and generated hooks): every in-process codec call that encodes or decodes all or part of a JSON-RPC message's params or result follows the frame: the generated owned hooks (`Field` decode, the validated instance, `marshalOwned`, `unmarshalOwned`, `decodeVariant`), the sdkbridge conversions, tool arguments (client and server), typed `In` and `Out`, `JSONResult`, request snapshots, the request-state digest, peer `tools/list` results, and progress and cancellation notifications. Calls on library-owned data keep `codec.DefaultBounds()`: `NewNumber` (token only), the embedded schema, capability objects, request meta, request ids, sealed request state (bounded by `MaxStateBytes`), registration schemas, `internal/validation/exact.go`. Two further classes: **session bounds**, the transport's raw check (`internal/transporthandle/policy.go:63-65`, `limits.raw`), which keeps `codec.DefaultBounds()` with the session's frame and depth set on it, unchanged; and **codec default**, `codec.DuplicateNames` (`codec/codec.go:58`), an exported codec function with no caller in the module, which keeps `DefaultBounds()` and its 4 MiB limit, because that limit is part of its published behaviour (V24). The PLAN's generator-and-codec phase re-reads every call and records its class; a call whose class is unclear is a deviation. A results-only lift was not chosen: it would leave arguments and notifications capped at 4 MiB under a raised frame, the mismatch the ruling removes | `TestMessageBoundSites` (new; parses, with `go/parser`, every non-test Go file of the root module's packages; keys every call of `codec.Marshal`, `codec.Unmarshal`, `codec.ValidateRaw` and every `DefaultBounds()` call, qualified or not, by file, enclosing function (with its receiver type), callee and ordinal within that function; reads each call's bounds argument as source text; and fails, one FAIL line per case naming the key, on a call missing from the reviewed table, a listed call that has gone, or a bounds argument other than the table's (`validation.MessageBounds()`, `codec.DefaultBounds()`, or `bounds` in `limits.raw`), so a literal `codec.Bounds{MaxFrameBytes: 4 << 20, …}` or a variable is caught); `TestLargeArgumentsFollowFrame` (new: 5 MiB tool arguments delivered at a 16 MiB frame); `TestLargeJSONResultFollowsFrame` (new: a 5 MiB `JSONResult` and a 5 MiB typed `Out`); plants P22, P28 to P30, P37 to P39 |
+| V46 | Encode: a message under the sender's frame; over it; over 64 MiB | decided: under the sender's frame (and, on HTTP server-sent events, its `EventBytes`), a result is built, encoded and delivered byte for byte, whatever its size up to the frame. Over the sender's frame: built, then that one request fails when sent and the sender's session survives (FA21, unchanged; P-c). Over 64 MiB, the hard cap that no frame can exceed: construction or encoding fails with the codec's frame error in the chain (`ErrProtocol` from the helpers and the `protocol` constructors), so nothing above the hard cap is built (0002's "nothing above 64 MiB is constructible") | `TestLargeResultsFollowFrame` (new: 5 MiB image, two 3 MiB images in one result, 5 MiB audio, a 5 MiB blob read; frames 16 MiB and 64 MiB with `AllowLargeFrames`, plus a 20 MiB image at the 64 MiB frame on stream and HTTP JSON only (an SSE event is capped at 16 MiB); stream, HTTP JSON and HTTP SSE with `EventBytes` raised; the received bytes equal the sent); `TestOverFrameResultFailsRequest` (new: default frame with 5 MiB, 16 MiB with 20 MiB, HTTP SSE at the default `EventBytes` with a 16 MiB frame; the next call succeeds); `TestMessageCeiling` (new: a block whose encoding is 64 MiB + 1 is rejected at construction; one under 64 MiB is built) |
+| V47 | Decode: the receiver's frame, and a message over it | decided: a receiver decodes any message within its own frame; in-process decoding follows that frame, so a 5 MiB result is received at a 16 MiB frame (P-c). A message over the receiver's frame is rejected by its transport before any decode and stays connection-fatal, classified `ErrResourceLimit` and `transport.ErrLimit` (0016 FA21, unchanged). Since the lift, a raised-frame server can send a result that a default-frame client cannot receive: P-c2 shows the client's session ending, on stream and on HTTP. Both peers raise `FrameBytes` together; the comments say so (V51). Making that case per-request is a transport change outside this record (FA21 rules it fatal because the request id cannot be read safely) | `TestReceiverOverFrameEndsSession` (new: server 16 MiB, client default, a 5 MiB result; stream and HTTP; the client's error is `ErrResourceLimit`); `TestInboundOversizeClassified` (exists) |
+| V48 | No frame set | decided (corrected in record pass 3: the second draft called this case "unchanged", which P-k disproves): the limits are unchanged and some failures are not. `resolveLimits` keeps the 4 MiB default (`policy.go:36`) and `codec.DefaultBounds()` keeps 4 MiB, so a session that sets nothing carries the same sizes as before. What changes at the default frame: a block over 4 MiB is built and then fails its request at send (V07, V46), instead of failing at construction; and the error kind of each over-frame message is V54's. The value cap (V50) is never reached at the default frame: a 4 MiB frame holds at most 2,097,148 values (P-j). `transport.InMemory` and `transport.Stdio()` stay at the default frame (V52, V53) | `TestDefaultFrameErrorKinds` (new; the second draft's `TestDefaultFrameUnchanged`, renamed because "unchanged" is false: no `Limits`; a 4 MiB − 1 KiB result is delivered; every message kind of V54 is pinned with its kind, code and message; the session survives each and the next call succeeds); `TestOverFrameResultFailsRequest` |
+| V49 | What changes in `mcpgen` and the generated code, and how it is regenerated and checked | decided: the generator change is the template only (`cmd/mcpgen/internal/emit/support.go.txt`): its five message-path calls (`:63,165,180,199,256`) take the message bound O5 selects; `:78` and `:137` keep `codec.DefaultBounds()`. No emitter logic, profile, schema input, pin or exported declaration changes. Regeneration follows the route 0020 used for its pins, by hand, because `scripts/refresh_generation_pins.py` refuses non-pin changes: `mcpgen check --format json` through `run-heavy` exits 1 with drift exactly `codecs.go` and `generated-manifest.json` and six passing compile reports (root and `cmd/mcpgen` on three targets); the current `tools/r2-candidate-migration.json` is archived as `tools/r2-candidate-migration-pre-0024.json` and replaced by that migration; `mcpgen generate --format json` publishes, and its receipt's `data.changed` is exactly `codecs.go` and `generated-manifest.json` (P-l); the published SHA-256 values equal the migration's `proposed-sha256`; `make generate-check` then exits 0. The migration record itself carries no `changed` key: it holds `previous-sha256` and `proposed-sha256`. Drift in any other file (`api.json`, `owned.go`) is a deviation. The generator module's tests (`make test MODULE=generator`) and `make conformance` pass | `make generate-check` exit 0; the `generate` receipt's `data.changed`; `make test MODULE=generator` and `make conformance` exit 0; plant P22: a scratch `protocol/codecs.go` with the `marshalOwned` call (`:181`) put back to `codec.DefaultBounds()` makes `make generate-check` report drift on `codecs.go` and fails `TestLargeResultsFollowFrame` and `TestMessageBoundSites`; plant P37: the same with the `Field` decode call (`:63`) |
+| V50 | Decode amplification once the 4 MiB in-process bound is gone | decided (owner ruling on O6, 2026-12-15, verbatim: "Cap JSON values per frame (Recommended)"; option (a), with the premise corrected in O6): the transport refuses a frame that holds more than 2,097,152 JSON values. A value is one JSON token other than a closing `]` or `}`; member names count (P-j's counter). The count runs in `limits.raw` before `codec.ValidateRaw` and stops at the first value over the cap, so it costs at most about 57 ms on a 63 MiB frame and about 20 ms when it stops at the cap, against `ValidateRaw`'s 554 ms on a 63 MiB dense frame (P-j). No exported name. **Both directions**, because `limits.raw` runs on inbound and outbound frames (Grounding): inbound, an over-cap frame is rejected like an over-frame one, before any decode, classified `transport.ErrLimit` and `ErrResourceLimit`, and connection-fatal (FA21); outbound, an over-cap frame takes the sender's over-frame path, so a response becomes the transport's `-32603` reply for the same request, any other message is refused to its caller as `ErrResourceLimit` (V54), and the sender's session survives. Outbound is chosen so that a peer that would refuse the frame never receives it and loses its session. The cap holds at every frame size; at the default frame it is never reached (V48). A large string, the shape of base64 content, is one value: HFSC's 12.5 MB blob passes. What this fixes: at `23c8bca`, a 16 MiB-frame session receiving a 15 MiB dense frame allocates 1.10 GB before the owned bound rejects it (P-i); the cap rejects that frame before any decode, and without it the lift would let such a frame decode fully. What it does not change: a frame under the cap, which every default-frame frame is, still allocates up to about 364× its size (1.15 GB for a 3 MiB dense frame at `23c8bca`, P-i), so a raised-frame session's worst case per inbound frame stays near today's default-frame worst case. **Owner ruling, 2026-12-15, verbatim: "Keep the cap, record it (Recommended)".** The 2,097,152-value cap ships as reviewed. At the default 4 MiB frame the cap is never reached (P-j), so today's default-frame worst case (about 1.15 GB from a hostile 3 MiB dense frame) is unchanged: that is no regression. Follow-up, not built here: tune the cap, or scale it to the frame, with real data | `TestInboundValueBound` (new, `internal/transporthandle/value_bound_test.go`: 2,097,152 values accepted and 2,097,153 refused, by count and not by size, at a 16 MiB frame, on stream and HTTP; the refusal is `transport.ErrLimit`; a 12.5 MB string is accepted); `TestOutboundValueBound` (new, `mcp/message_bound_test.go`: at a 16 MiB frame, a tool result of 2,097,153 values fails that call and the next call succeeds; tool arguments of 2,097,153 values fail on the client with `ErrResourceLimit` and the session survives; stream and HTTP JSON); plants P35, P40 |
+| V51 | The comments that describe the frame | decided: the `Limits` comments at `transport/transport.go:29-43` and `internal/transporthandle/policy.go:11-25` are rewritten so that every sentence is true after the lift, and stay identical to each other. They keep the default (4 MiB), the 16 MiB and 64 MiB tiers, the `EventBytes` tiers, the 4/3 base64 arithmetic, the 10 MiB example (now true: an explicit 16 MiB frame holds it in one read), and that part reads remain the supported path. They add: `FrameBytes` bounds each message in both directions and in-process encoding and decoding follow it up to the 64 MiB hard cap; a message over the receiver's frame ends the receiver's session (V47), so peers raise it together, and on HTTP server-sent events `EventBytes` with it; `transport.InMemory` and `transport.Stdio()` stay at the defaults, and a stdio server raises its frame through `StdioWithLimits` (V53); and V50's value cap, in both directions. `ImageResult`'s comment states V04, V05 and that a block over 64 MiB fails construction. `codec.Bounds`' comment ("default 4 MiB; hard cap 64 MiB", `codec/codec.go:17`) stays true and unchanged | read back in full after the edit; the two `Limits` comments compared byte for byte; `make docs-check` exit 0 |
+| V52 | `transport.InMemory` and frame size | out of scope: it takes no `Limits` and uses the defaults (`io.go:63-74`); adding a parameter is an API change no ruling covers. A test or consumer that needs a raised frame in process uses `transport.IO` over pipes (as this repository's tests do, `mcp/oversize_test.go:51-64`). Reported to 0044 (More Information) | none; V51's comment |
+| V53 | A stdio server that needs a frame above 4 MiB | decided (owner ruling, 2026-12-15, verbatim: "Stdio constructor with Limits (Recommended)"): package `transport` adds `func StdioWithLimits(limits *Limits) (Handle, error)` beside `Stdio`, in the style of `IO` and `Command`. A nil `limits` selects the defaults. The limits are resolved at construction by `resolveLimits`; an invalid value (a zero or negative field, `AllowLargeFrames` without `FrameBytes`, a frame over 16 MiB without `AllowLargeFrames`) returns that function's error and no handle. The values are read once, so a caller's later change to the pointed-to integers has no effect. Everything else is `Stdio`'s: the native streams are acquired at `Connect`, stdin is closed on termination and the output descriptor state is restored before closure returns ownership; the private `stdioTransport` holds the resolved limits in place of `resolveLimits(Limits{})` at `stdio.go:29`. `Stdio()` keeps its signature and behaves as `StdioWithLimits(nil)`. Peers raise their frames together (V47) | `TestStdioWithLimits` (new, `transport/stdio_limits_test.go`; the test binary re-executed as a child that serves through the constructor, driven by `transport.Command` with the same limits; cases **frame-raised**: both ends at 16 MiB, a 5 MiB result is delivered byte for byte; **default-unchanged**: a child on `Stdio()` and one on `StdioWithLimits(&Limits{})`, where the 5 MiB result fails that call and the next call succeeds; **nil-limits**: `StdioWithLimits(nil)` behaves as `Stdio()` in the same case; **invalid**: each invalid value above returns an error and no handle; **read-once**: a frame pointer changed after construction does not change the frame); `TestNativeStreamOwnership` gains a case for a handle from the constructor (close and restore unchanged); plant P36 |
+| V54 | The error an API call returns when the transport refuses its outbound message as over the sender's frame, or over V50's cap | decided (owner ruling, 2026-12-15, verbatim: "Both ErrResourceLimit (Recommended)"): at the default frame, over-frame tool arguments and an over-frame progress notification both return `ErrResourceLimit`. P-k showed the lift changing them from `ErrProtocol` to `ErrResourceLimit` and `ErrTransport` respectively; the session survives either way. The owner confirmed the reading on 2026-12-15, verbatim: "Every outbound kind (Recommended)": every over-frame outbound message returns `ErrResourceLimit`, one rule for every message the library sends, at every frame: the call returns an error for which `errors.Is(err, ErrResourceLimit)` and `errors.Is(err, transport.ErrLimit)` both hold, and the session survives. Per message kind: client requests with caller content (tool arguments through `CallTool` and `CallToolWithParams`, prompt arguments through `GetPromptWithParams`) already go through `requestFailure` (`fulfillment.go:151-152`); server progress (`session.go:61-63`, today `ErrTransport` "notify progress"), client progress (`operations.go:292-293`), the server's elicitation request (`session.go:91-92`, today `ErrToolCall` "elicit") and the subscription-end notification (`subscriptions.go:347-351`, today `ErrTransport`) map a transport `ErrLimit` to `ErrResourceLimit`. A result is the one kind that is not refused to its caller: an over-frame tool or resource-read result reaches the client as the transport's `-32603` reply "result exceeds the transport frame limit" (FA21, unchanged), which the client returns as `ErrToolCall` "request failed" (`fulfillment.go:110-112`), and the server's session survives. Every change of kind is named in the CHANGELOG (V31) | `TestDefaultFrameErrorKinds` (V48: each kind above at the default frame, with its kind, code and message; stream and HTTP JSON); `TestOutboundValueBound` (V50: the over-cap case); plant P41 |
+| V55 | Resource handler errors other than `ResourceError` | decided: P-f's wire forms hold on both eras. A plain error answers `-32603`, message `mcp: tool call error: resource handler failed`, no `data`; a `TypedError` of kind `ErrProtocol` answers `-32602` with the same message; the same with a go-sdk `jsonrpc.Error` cause carrying `{"uri":…}` answers `-32602`, that `data` and the same message. `ResourceError` is detected by a private marker, an unexported type in its cause chain found with `errors.As`, and never by matching a `TypedError` of kind `ErrProtocol` with a `jsonrpc.Error` cause: P-f's third case has exactly that shape and keeps today's form | `TestResourceHandlerErrorsUnchanged` (new, `mcp/resource_error_test.go`: P-f's three cases on the modern and legacy eras, reading `code`, `message` and the raw `data` bytes); plants P42, P43 |
+
+### Open rows: options as put to the owner
+
+Each list is recommended first, with its cost. O1 to O4 are kept as they were
+put, with the ruling under each.
+
+**O1 (rows V04, V05, V14): does a helper check anything the schema does not?**
+
+*Ruled 2026-12-15, verbatim: "Reject bad input (Recommended)": option (a),
+with the caller's spelling kept byte for byte. Rows V04, V05 and V14.*
+
+* (a) *Recommended:* `ImageResult` rejects empty `data`, and a `mimeType`
+  that `mime.ParseMediaType` cannot parse or whose type is not `image`;
+  `ResourceLinkResult` rejects a present `mimeType` that does not parse (any
+  type allowed, so HFSC's `application/vnd.maccavelli.hfsc.manifest+json` and
+  `application/octet-stream` pass). Errors are `ErrProtocol` with a message
+  naming the field; the result is nil. Cost: two checks with the standard
+  library's `mime`, no new dependency; the helper becomes stricter than the
+  schema and than the `protocol` constructors, so a caller who wants a
+  non-image type in an image block must use the constructor; FA39's row is
+  annotated to point here. The plants "a wrong MIME type that passes" and "empty
+  data that passes" become catchable defects.
+* (b) Parse only: both helpers reject an empty or unparseable `mimeType`; any
+  type is allowed, and empty `data` is accepted. Cost: `text/plain` in an image
+  block passes; a zero-byte image passes; one plant ("wrong MIME type") is
+  caught only for unparseable values.
+* (c) Schema only, as built: any `mimeType` string and empty `data` are
+  accepted, and tests pin that acceptance as the contract. Cost: a client may
+  receive an image block it cannot render, with no error anywhere; "a wrong
+  MIME type that passes" is then the defined behaviour, not a defect, and its
+  plant inverts (a check that rejects a valid value is the defect).
+
+**O2 (row V08): blocks whose encoding exceeds the 4 MiB codec bound.**
+
+*Ruled 2026-12-15, verbatim: "Lift the bound": option (b), the owner told it is
+"truer to the frame setting; touches generated code and delays the tag". Rows
+V08 and V44 to V52; O5 and O6 below are the design choices inside it.*
+
+* (a) Document and pin the ceiling. `ImageResult`'s comment says a block whose
+  encoding exceeds 4,194,304 bytes is rejected at construction with
+  `ErrProtocol`, whatever `FrameBytes` the transport allows, and that the same
+  holds for `protocol.ContentBlockFromAudioContent`; a test builds one block
+  under and one over the bound. Cost: a server that raises `FrameBytes` above
+  4 MiB cannot inline an image or audio larger than about 3 MiB decoded, and
+  0016 FA42's one-read claim stays false.
+* (b) Lift the bound to the transport's hard cap (64 MiB) in
+  `protocol/codecs.go`, through the `cmd/mcpgen` emitter, and regenerate.
+  Cost: a generated-code change, `make generate-check` and codec
+  qualification; it widens the lift, and it delays `v0.2.0`.
+* (c) Ship as is, undocumented, and open a later record. Cost: `v0.2.0` freezes
+  an unannounced failure mode in a tag that cannot change.
+
+**O3 (row V22): a resource read error with `data: {"uri": …}`.**
+
+*Ruled 2026-12-15, verbatim: "Add mcp.ResourceError(uri) (Recommended)": the
+constructor of (b) below, recommended when the ruling was asked. Rows V01, V22,
+V24, V42 and V43.*
+
+* (a) No go-mcp-lib change in `v0.2.0`; the finding goes to magictools 0044.
+  Cost: 0044 amends a row before P5, or P5 waits for a later tag.
+* (b) Add one exported constructor, `mcp.ResourceError(uri string) error`, that
+  answers `-32602` with `data` `{"uri": uri}` on both eras. Cost: a new exported
+  name with wire tests on both eras, and a later tag.
+* (c) Add an exported `Data` member to `TypedError` that `wireError` forwards.
+  Cost: any handler could then put arbitrary data on the wire, which needs
+  bounds and redaction rules.
+
+**O4 (row V28): `v0.2.0` publishes everything on `main`, including 0019's fix.**
+
+*Ruled 2026-12-15, verbatim: "Let 0019's built rows ship (Recommended)":
+option (a). Row V28.*
+
+* (a) *Recommended:* tag `main` as it stands; 0019's built rows (S1 to S4, S6;
+  `53010eb`) ship while S5 stays open; 0019's MADR and 0016 FR40 are annotated;
+  the CHANGELOG's Fixed section lists the tolerance. Cost: `v0.2.0` carries
+  behaviour from a record that is not accepted as a whole.
+* (b) Revert `53010eb` before the tag. Cost: two extra commits, and `v0.2.0`
+  keeps failing the legacy ping that magictools' gateway health check sends.
+* (c) Hold `v0.2.0` until 0019 is accepted and S5 is built. Cost: 0044 P5 waits
+  on a transport-core design whose rows are all open, with no bound.
+
+**O5 (row V44): where the effective message bound comes from.**
+
+*Ruled 2026-12-15, verbatim: "Frame + fixed 64 MiB (Recommended)": option (a),
+with the record review's two cost corrections written into (a) and (b) below
+(marked "corrected"). Row V44.*
+
+The transport already checks every inbound frame against the session's
+`FrameBytes` before any decode, and every outbound frame after encoding
+(Grounding). The question is what the in-process codec calls use.
+
+* (a) *Recommended:* the session's `FrameBytes`, enforced where it is today, in
+  the transport, is the one per-message size bound. Every message-path codec
+  call (V45) uses one fixed in-process ceiling: `codec.DefaultBounds()` with
+  `MaxFrameBytes` at the 64 MiB hard cap and depth, numeric-token and exponent
+  bounds unchanged, returned by one function in `internal/validation`, which
+  the generated code already imports. No exported name, no new package, no
+  global, no change to the generated API, the default frame or the hard caps.
+  Cost: a value over the session's frame is fully built and schema-validated in
+  process before the transport rejects it at send. The second draft put that
+  work at "up to the value's size"; corrected: measured end to end, it
+  allocates up to 364× the value for a dense value (P-i), for a value of at
+  most 64 MiB. The failure for such a value moves from
+  construction to send; 0002 REPORT F06 asked for "per-operation bounds
+  reaching every owned conversion", which this meets through the transport
+  rather than in every conversion.
+* (b) Per-operation bounds, as F06 described: the session's resolved frame is
+  carried to every `mcp` conversion, and the generated hooks receive bounds
+  through a new emitted path (per-call marshal options carrying the bounds,
+  because a `MarshalJSONTo` method has no session and `encoding/json/v2` has no
+  caller-defined options); values built outside a session (`ImageResult`, the
+  `protocol` constructors) use the hard cap. Cost: a change to the generated
+  code of every owned type, which F06 says returns for review if it changes the
+  generated API; a private path from `transport.Handle` to the resolved limits;
+  a much larger build and test surface and a later tag. Both fail that one
+  request; the second draft said they differ "only in where an over-frame value
+  fails". Corrected: they also differ in error kinds. Under (b) the conversion
+  fails first, with `ErrProtocol` ("tool arguments rejected", "progress
+  parameters rejected", as at `23c8bca`, P-k); under (a) the transport refuses
+  the message and the call returns `ErrResourceLimit` (V54).
+* (c) A settable ceiling: an exported variable or option that sets the
+  in-process bound for the process. Cost: a mutable global, which F06 rules
+  out; two servers with different frames in one process share one value; a new
+  exported name.
+
+**O6 (row V50): what replaces the decode protection the 4 MiB bound gave.**
+
+*Ruled 2026-12-15, verbatim: "Cap JSON values per frame (Recommended)": option
+(a), the count run before `ValidateRaw`, applied in both directions (V50). The
+premise below is corrected.*
+
+Today a peer can send a frame up to the receiver's `FrameBytes`, but the owned
+decoding stops at 4 MiB, so decoding a hostile frame allocates at most what
+4 MiB of input allows. Decoding into `any` for schema validation allocates
+about 60 to 67 times the input for a dense array and 3 times for one string
+(P-e). After the lift the receiver's frame is the limit.
+
+*Premise corrected in record pass 3.* P-e measured one codec call. Measured end
+to end, today's exposure is larger (P-h, P-i): at `23c8bca`, a 3 MiB dense
+`_meta` frame at the default frame allocates 1.15 GB (364×), and go-sdk's own
+decode of `_meta` alone is 49× to 57×. At a raised frame, go-sdk decodes before
+the owned 4 MiB bound rejects, so a 15 MiB dense frame allocates 1.10 GB at a
+16 MiB frame. The cap fixes that raised-frame exposure, which exists today, as
+well as the one the lift would create: such a frame is refused before any
+decode. It does not reduce the default-frame figure: a 4 MiB frame holds at
+most 2,097,148 values (P-j), under the cap, so a 3 MiB dense frame is still
+accepted and still allocates about 1.15 GB.
+
+* (a) *Recommended:* bound the number of JSON values in one inbound frame at
+  2,097,152 (the most a 4 MiB frame can hold, two bytes per value), checked by
+  the transport's inbound raw check (`internal/transporthandle`), with no
+  exported name. A frame over it is rejected like a frame over the size limit
+  (`ErrLimit`, `ErrResourceLimit`; connection-fatal, FA21). Large strings, the
+  shape of base64 content, are one value each and pass. Cost: a second token
+  scan of each inbound frame in the transport (the codec's scan is not exported
+  with a count); a legitimate message with more than about two million values
+  is refused even when it fits the frame; one new test and plant; worst-case
+  allocation per inbound frame stays near today's default-frame worst case
+  (about 1.15 GB for a dense frame, not lowered). Measured (P-j): the count
+  costs at most 57 ms on a 63 MiB frame and about 20 ms when it stops at the
+  cap, against `ValidateRaw`'s 554 ms on a 63 MiB dense frame.
+* (b) No new bound: the receiver's frame is the limit, and the `Limits`
+  comments state the measured factor. Cost: a peer on a session with an
+  explicit 16 MiB frame (no permission needed) can force about 1.1 GB of
+  allocation per dense frame, and about 4.4 GB at 64 MiB with
+  `AllowLargeFrames` (P-e); the default 4 MiB frame keeps today's exposure.
+  (Corrected: these are P-e's one-call figures; end to end, at 364× (P-i), a
+  dense frame would allocate several times more.)
+* (c) An exported `MaxValues` field on `codec.Bounds` (zero meaning a default
+  of 2,097,152), enforced in the codec's own scan on every codec call and used
+  by the transport. Cost: an exported field frozen by the tag (V01, V24 grow),
+  every `Bounds` literal reviewed, and in-process values the application builds
+  are limited too.
+
+## Consequences
+
+* Good, because 0044 P5 gets a released, proxy-resolvable core with the two
+  helpers and the resource error it names, and the tag guarantees A1, A20 and
+  M12 by test.
+* Good, because every input state of both helpers and of `ResourceError` has a
+  defined, tested outcome before the API is frozen.
+* Good, because `FrameBytes` becomes true: a raised frame carries a result,
+  argument or notification of that size in both directions, and the comments
+  that said so are made correct.
+* Good, because the record adds no dependency and two exported names,
+  `mcp.ResourceError` and `transport.StdioWithLimits`.
+* Good, because a stdio server, which every fleet sub-server is, can raise its
+  frame (V53).
+* Good, because the value cap removes a raised-frame decode exposure that
+  exists at `23c8bca` (V50).
+* Bad, because the lift changes generated code and the generator's retained
+  review record, and so needs the generator gates and a three-target compile
+  qualification before the tag.
+* Bad, because a raised-frame server can now send a result that a default-frame
+  client cannot receive, which ends that client's session (V47); peers must
+  raise `FrameBytes` together.
+* Bad, because the default-frame worst case is not lowered: a dense frame under
+  4 MiB still allocates about 364× its size (P-i, V50).
+* Bad, because a message of more than 2,097,152 JSON values is refused even
+  when it fits the frame (V50).
+* Bad, because error kinds visible to callers change for over-frame messages
+  (V54), and an
+  over-frame value is built in full before it fails at send (V44).
+* Bad, because `v0.2.0` also publishes everything else on `main` since
+  `v0.1.0` (V23, V28), including the Go 1.27.5 floor; a consumer taking it needs
+  Go 1.27.5.
+* Bad, because a tag cannot be changed after the push; a defect found later
+  needs `v0.2.1`.
+* Neutral, because 0046's `cssamcp` gains nothing from `v0.2.0`, and 0046 Y7
+  already rebuilds it when `fleet/go.mod` moves.
+
+### Confirmation
+
+The build is confirmed when every decided row's test is green, every plant in
+the PLAN was seen failing on a scratch copy, the generator gates passed (V49),
+`make preflight` certified the candidate on three hosts, and the `verify` run
+of that commit is green. The release is confirmed when V29's two `ls-remote`
+lines match the certified commit and V34's three reads hold.
+
+## Pros and Cons of the Options
+
+### A. Release `main` with the helpers as built, pinned by tests
+
+* Good, because it follows F7 and FA39 and FA40 as ruled, with the owner's
+  2026-12-15 rulings added as rows.
+* Good, because the tests close the gaps the 0016 Phase 8 tests left (MIME,
+  URI, size, annotations, summary, sizes above 4 MiB).
+* Bad, because it also releases other records' work (V28).
+
+### B. Reopen the helpers' API first
+
+* Good, because `ImageResult` could carry annotations and `_meta`.
+* Bad, because it reverses an owner ruling (FA39's signature) and widens the
+  lift with an `AudioResult` that 0044 does not need.
+
+### C. Release branch from `v0.1.0`
+
+* Good, because `v0.2.0` would carry only the helpers.
+* Bad, because it ships without the Go 1.27.5 security floor and the transport
+  fixes, makes `main` and the release diverge, and needs a backport process
+  this repository does not have.
+
+### D. No release; constructors on `v0.1.0`
+
+* Good, because nothing in go-mcp-lib changes.
+* Bad, because the owner rejected it (F7), and HFSC would carry its own copies
+  of the two helpers.
+
+## More Information
+
+* Plan: [0024-PLAN-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md](0024-PLAN-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md).
+* This is a new number rather than an amendment to 0016, because the release is
+  its own decision (0016's release phase was `v0.1.0`), and F7 asks for "a
+  go-mcp-lib record". The helper rows FA39 and FA40 stay 0016's; where O1 or O2
+  changes or extends their behaviour, those rows are annotated to point here,
+  not rewritten. 0016 FA42's one-read sentence becomes true under O2 and is
+  annotated, not rewritten. 0002 REPORT F06 is the earlier finding the lift
+  closes.
+* Owner rulings of 2026-12-15 recorded as rows: O1 (V04, V05, V14), O2 (V08),
+  O3 (V22), O4 (V28), the push gates (V39, V40), O5 (V44), O6 (V50), the stdio
+  constructor (V53) and the error kinds (V54). The record review's fixes are
+  rows V42, V45, V48, V49 and V55.
+* Facts for magictools'
+  `0044-MADR-build-hfsc-into-fleet-as-the-large-content-engine.md` (accepted;
+  a separate stream is amending it now; not edited here):
+  * 0044 depends on V08 and V22 here (its rows G4 and G5).
+  * With the bound lifted, 0044's `readMax` formula (section 10) and its rows
+    M2, M3, M5, M7, M8, F7 and P3 can use the frame bound, on two conditions:
+    MagicTools raises the reader's `FrameBytes` on both peers (V47: otherwise
+    the reading client's session ends), and on HTTP raises `EventBytes` on both
+    peers too (V46).
+  * HFSC's sub-servers serve through stdio, so they raise their frame with
+    `transport.StdioWithLimits` (V53); `transport.Stdio()` stays at 4 MiB.
+  * go-mcp-lib has no getter that reports a handle's resolved `FrameBytes`.
+    If 0044 needs the frame at run time (for `readMax`), it keeps the value it
+    passed to the constructor; a getter would need its own record here.
+  * 0044 G4's test runs "through an in-memory go-mcp-lib `v0.2.0` client and
+    server" at a 16 MiB frame; `transport.InMemory` takes no `Limits` and stays
+    at 4 MiB (V52), so that test needs `transport.IO` over pipes or the HTTP
+    pair.
+  * With `ResourceError`, 0044's rows A6 and M9 and its resource-error contract
+    rows (section 10, A.4) hold as written. Returned unwrapped, every case
+    carries the same message (`mcp: protocol error: resource not found`), which
+    keeps 0044's "identical in every case" uniform; a wrapped error puts the
+    handler's text on the wire (V42).
+  * Under V50, a frame of more than 2,097,152 JSON values is refused in either
+    direction; 0044's manifests and descriptors are far below that, and a
+    12.5 MB blob is one value.
+  * Over-frame tool arguments and progress notifications return
+    `ErrResourceLimit` (V54); an over-frame result reaches the client as
+    `ErrToolCall` "request failed" with the transport's `-32603` reply.
+* Other findings, reported and not acted on here: 0044 A20's reference to "a
+  middleware's `Parameters()` view" (V21); 0046 Y7's "whose additions are
+  `ImageResult` and `ResourceLinkResult`" understates `v0.2.0`, which also
+  carries the transport fixes, 0019's fix, the lift, `ResourceError` and the
+  1.27.5 floor, and now `StdioWithLimits`, the error-kind change and the value
+  cap (0046's rebuild at the move covers it).
+* Grounding is at `23c8bca` and is re-checked in the PLAN's Phase 0.
