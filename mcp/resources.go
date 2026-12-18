@@ -222,6 +222,9 @@ func resourceHandlerBridge(handler ResourceHandler) sdk.ResourceHandler {
 			declared: requestCapabilities(request)}
 		result, err := handler(ctx, owned)
 		if err != nil {
+			if reply := resourceErrorReply(err); reply != nil {
+				return nil, reply
+			}
 			return nil, typed(ErrToolCall, "resource handler failed", err)
 		}
 		if owned.inputRequired != nil {

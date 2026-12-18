@@ -793,8 +793,8 @@ caught.
 Records only, at `9873368`, nothing staged; no phase ran. The owner ruled
 0025 H26, verbatim: "Fold into v0.2.0 (Recommended)", and re-accepted this
 pair with the amendment, verbatim: "Accept all, commit (Recommended)", given
-subject to a final delta check after this record pass. Phase 1 has not
-started.
+subject to a final delta check after this record pass. Phase 1 and Phase 2
+ran on 2026-12-18 (below). Phase 3 has not started.
 
 * MADR: row V57 added (landing order, shared files, fallback); V01, V24, V29,
   V31 and V35 and the Decision Drivers annotated, dated; a second amendment
@@ -807,3 +807,41 @@ started.
 * A scratch checker compared the MADR's state table with this map and the
   plants defined with the plants cited (results in the hand-back to the
   coordinator).
+
+### Phase 1 (2026-12-18)
+
+Red-first tests against unmodified production code, except
+`mcp/resource_error_test.go`, whose red was observed in a scratch clone with a
+stub `ResourceError` that returns a plain error. The file landed with Phase 2.
+V21 did not stop the phase.
+
+| Test | Result |
+| :--- | :--- |
+| `TestImageResultShape` | green, characterization |
+| `TestImageResultRejectsNonCanonicalBase64` | green, characterization |
+| `TestImageResultEmptyData` | red: empty data accepted |
+| `TestImageResultMIMEType` | red: empty, `image/`, `png` and `text/plain` accepted; `invalid-utf8` is `ErrProtocol` but the message does not name `mimeType` |
+| `TestResourceLinkResultKeepsEveryField` | green. The in-process `additional` case passes. On the live pair the known fields arrive; `Additional` does not |
+| `TestResourceLinkResultSetsType` | green, characterization |
+| `TestResourceLinkResultRejectsBadURI` | green, characterization |
+| `TestResourceLinkResultMIMEType` | red: empty, `image/` and bare `png` accepted |
+| `TestResourceLinkResultSize` | green, characterization |
+| `TestResourceLinkResultSummary` | green, characterization |
+| `TestResultHelpersCallerMetaSurvives` | green, characterization |
+| `TestResourceLinkResultSummaryOverBound` | red: recovered panic, frame 67108865 against the 4194304 limit; not `ErrProtocol` |
+| `TestTextResultOverBoundPanics` | green, characterization |
+| `TestCallToolParamsMetaRoundTrip` | green |
+| `TestToolWrapperHidesMetaKey` | green. Middleware `Parameters()` still held the grant on both calls |
+| `TestToolProgressReachesClient` | green, string and integer tokens |
+| `TestResourceErrorWire`, `TestResourceErrorKeepsHandlerMessage`, `TestResourceErrorURIInputs` | red in the scratch clone: `-32603`, `mcp: tool call error: resource handler failed`, no `data`. The tool case was an `isError` result, not a JSON-RPC error |
+| `TestResourceHandlerErrorsUnchanged` | green on modern and legacy stream |
+
+### Phase 2 (2026-12-18)
+
+`go test -count=1 ./mcp` exit 0. Plants P1 to P14, P23 to P27 and P42 to P46
+were each seen failing in a scratch copy. P15, a scratch inventory naming
+`TestDoesNotExist`, failed the unit leaf's inventory accounting
+(`missing required passing test`). Repeat race, `GOMAXPROCS=2`, `-race -count=50`,
+on this macOS machine through `run-heavy` (exit 0, 85.762s) and on the Linux
+machine through `run-on-host` (exit 0, 179.045s). The diff names only Scope files
+plus `tools/test-inventory.json`.

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json/jsontext"
+	"mime"
 	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
@@ -43,6 +44,13 @@ func ErrorResult(message string) *p.CallToolResult {
 // rejection. A result that does not fit the call's frame is rejected per request
 // when it is sent.
 func ImageResult(mimeType, data string) (*p.CallToolResult, error) {
+	if data == "" {
+		return nil, typed(ErrProtocol, "empty image data", nil)
+	}
+	media, _, err := mime.ParseMediaType(mimeType)
+	if err != nil || !strings.HasPrefix(media, "image/") {
+		return nil, typed(ErrProtocol, "image mimeType rejected", nil)
+	}
 	block, err := p.ContentBlockFromImageContent(p.ImageContent{Type: "image", MIMEType: mimeType, Data: data})
 	if err != nil {
 		return nil, typed(ErrProtocol, "image content rejected", err)
@@ -55,20 +63,34 @@ func ImageResult(mimeType, data string) (*p.CallToolResult, error) {
 // the caller's, including a digest kept in the link's _meta. The summary is
 // used as the text block and is not given that digest or any file bytes.
 func ResourceLinkResult(link p.ResourceLink, summary string) (*p.CallToolResult, error) {
+	if mimeType, ok := link.MIMEType.Get(); ok {
+		media, _, err := mime.ParseMediaType(mimeType)
+		if err != nil || !strings.Contains(media, "/") {
+			return nil, typed(ErrProtocol, "resource link mimeType rejected", nil)
+		}
+	}
 	link.Type = "resource_link"
 	block, err := p.ContentBlockFromResourceLink(link)
 	if err != nil {
 		return nil, typed(ErrProtocol, "resource link rejected", err)
 	}
-	return &p.CallToolResult{ResultType: "complete", Content: []p.ContentBlock{block, textBlock(summary)}}, nil
+	summaryBlock, err := textBlockResult(summary)
+	if err != nil {
+		return nil, typed(ErrProtocol, "resource link rejected", err)
+	}
+	return &p.CallToolResult{ResultType: "complete", Content: []p.ContentBlock{block, summaryBlock}}, nil
 }
 
 // textBlock builds a text content block. Invalid UTF-8 is replaced with
 // U+FFFD, so construction cannot fail for any string.
 func textBlock(text string) p.ContentBlock {
-	block, err := p.ContentBlockFromTextContent(p.TextContent{Type: "text", Text: strings.ToValidUTF8(text, "�")})
+	block, err := textBlockResult(text)
 	if err != nil {
-		panic(err) // unreachable: every string is valid text content
+		panic(err) // TextResult and ErrorResult keep this panic; a handler recovers it
 	}
 	return block
+}
+
+func textBlockResult(text string) (p.ContentBlock, error) {
+	return p.ContentBlockFromTextContent(p.TextContent{Type: "text", Text: strings.ToValidUTF8(text, "�")})
 }
