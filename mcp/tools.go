@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -116,7 +117,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 			return toolErrorResult(argumentViolation(err)), nil
 		}
 		var in In
-		if err := codec.Unmarshal(raw, &in, codec.DefaultBounds()); err != nil {
+		if err := codec.Unmarshal(raw, &in, validation.MessageBounds()); err != nil {
 			return nil, typed(ErrProtocol, "typed tool arguments rejected", err)
 		}
 		params, err := sdkbridge.FromSDK[p.CallToolRequestParams](request.Params)
@@ -164,7 +165,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 				// Apply property defaults here; the outer result guard performs the
 				// single final schema check after every user transformation.
 				var decoded any
-				if err = codec.Unmarshal(raw, &decoded, codec.DefaultBounds()); err == nil {
+				if err = codec.Unmarshal(raw, &decoded, validation.MessageBounds()); err == nil {
 					if decoded == nil {
 						if object, ok := output.document.(map[string]any); ok && object["type"] == "object" {
 							decoded = map[string]any{}
@@ -262,7 +263,7 @@ func deterministicJSON(value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := codec.ValidateRaw(body, codec.DefaultBounds()); err != nil {
+	if _, err := codec.ValidateRaw(body, validation.MessageBounds()); err != nil {
 		return nil, err
 	}
 	return body, nil

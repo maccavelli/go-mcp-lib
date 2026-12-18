@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 )
 
@@ -21,12 +22,12 @@ func InputRequired[SDK any](source *p.InputRequiredResult) (*SDK, error) {
 	if source == nil {
 		return nil, fmt.Errorf("mcp: missing input-required result")
 	}
-	body, err := codec.Marshal(source, codec.DefaultBounds())
+	body, err := codec.Marshal(source, validation.MessageBounds())
 	if err != nil {
 		return nil, err
 	}
 	var object map[string]any
-	if err := codec.Unmarshal(body, &object, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &object, validation.MessageBounds()); err != nil {
 		return nil, err
 	}
 	if state, _ := object["requestState"].(string); state != "" && object["inputRequests"] == nil {
@@ -42,7 +43,7 @@ func InputRequired[SDK any](source *p.InputRequiredResult) (*SDK, error) {
 			request["params"] = map[string]any{}
 		}
 	}
-	body, err = codec.Marshal(object, codec.DefaultBounds())
+	body, err = codec.Marshal(object, validation.MessageBounds())
 	if err != nil {
 		return nil, err
 	}

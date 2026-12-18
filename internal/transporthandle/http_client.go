@@ -219,7 +219,7 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 	if body, err = t.raw.strip(body); err != nil {
 		return nil, t.failure.Fail(err)
 	}
-	if len(body) > t.limits.frame {
+	if len(body) > t.limits.frame || overValueCap(body) {
 		return nil, oversizeLimitError()
 	}
 	message, err := t.limits.check(body, t.era, true)

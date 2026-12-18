@@ -168,6 +168,33 @@ func TestNativeInputAbort(t *testing.T) {
 }
 
 func TestNativeStreamOwnership(t *testing.T) {
+	if os.Getenv("GO_MCP_STDIO_LIMITS_CHILD") == "1" {
+		runStdioLimitsOwnershipChild()
+		return
+	}
+	t.Run("constructor", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestNativeStreamOwnership$")
+		command.Env = append(os.Environ(), "GO_MCP_STDIO_LIMITS_CHILD=1")
+		stdout, err := command.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(stdout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := command.Wait(); err != nil {
+			t.Errorf("FAIL constructor-restore: %v", err)
+		}
+		if !bytes.Contains(body, []byte("limits-output-still-open")) {
+			t.Errorf("FAIL constructor-restore: %q", body)
+		}
+	})
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -312,6 +339,28 @@ func runStdioAbortChild() {
 	_, _ = fmt.Fprintln(os.Stderr, "closed-and-joined")
 	if _, err := io.WriteString(os.Stdout, "borrowed-output-still-open"); err != nil {
 		fail(err)
+	}
+	os.Exit(0)
+}
+
+func runStdioLimitsOwnershipChild() {
+	handle, err := StdioWithLimits(Limits{})
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "FAIL constructor-restore:", err)
+		os.Exit(1)
+	}
+	connection, err := Unwrap(handle).Connect(context.Background())
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "FAIL constructor-restore:", err)
+		os.Exit(1)
+	}
+	if err := connection.Close(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "FAIL constructor-restore:", err)
+		os.Exit(1)
+	}
+	if _, err := io.WriteString(os.Stdout, "limits-output-still-open"); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "FAIL constructor-restore:", err)
+		os.Exit(1)
 	}
 	os.Exit(0)
 }

@@ -26,6 +26,18 @@ func Stdio() Handle {
 	return transporthandle.Stdio()
 }
 
+// StdioWithLimits is Stdio with explicit limits. A nil limits selects the
+// defaults. The limits are copied and resolved at construction; a later change
+// to the caller's integers has no effect. An invalid value returns the
+// resolution error and no handle.
+func StdioWithLimits(limits *Limits) (Handle, error) {
+	var options Limits
+	if limits != nil {
+		options = *limits
+	}
+	return transporthandle.StdioWithLimits(options)
+}
+
 // Limits are explicit positive limits; nil fields select bounded defaults.
 //
 // The default frame is 4 MiB (4 << 20 in codec.DefaultBounds and resolveLimits).

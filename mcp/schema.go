@@ -217,7 +217,7 @@ func (d *propertyDefaults) apply(value any) error {
 
 func (d *declaredSchema) normalize(raw []byte, output bool) ([]byte, error) {
 	var value any
-	if err := codec.Unmarshal(raw, &value, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(raw, &value, validation.MessageBounds()); err != nil {
 		return nil, err
 	}
 	if output && value == nil {
@@ -231,7 +231,7 @@ func (d *declaredSchema) normalize(raw []byte, output bool) ([]byte, error) {
 	if err := d.compiled.Validate(value); err != nil {
 		return nil, err
 	}
-	return codec.Marshal(value, codec.DefaultBounds())
+	return codec.Marshal(value, validation.MessageBounds())
 }
 
 func checkHeaderDeclarations(schema map[string]any, seen map[string]bool) error {

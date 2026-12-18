@@ -9,6 +9,7 @@ import (
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -323,7 +324,7 @@ func (s *ServerSession) EndSubscription(ctx context.Context, params *p.Cancelled
 	}
 	meta.IoModelcontextprotocolSubscriptionID = p.Present(snapshot.RequestID)
 	snapshot.Meta = p.Present(meta)
-	body, err := codec.Marshal(p.CancelledNotification{JSONRPC: "2.0", Method: "notifications/cancelled", Params: *snapshot}, codec.DefaultBounds())
+	body, err := codec.Marshal(p.CancelledNotification{JSONRPC: "2.0", Method: "notifications/cancelled", Params: *snapshot}, validation.MessageBounds())
 	if err != nil {
 		return typed(ErrProtocol, "cancellation notification rejected", err)
 	}
@@ -347,6 +348,9 @@ func (s *ServerSession) EndSubscription(ctx context.Context, params *p.Cancelled
 	if err := c.failure.Emit(ctx, body); err != nil {
 		if c.failure != nil && c.failure.Err() != nil {
 			op.cancel()
+		}
+		if errors.Is(err, transporthandle.ErrLimit) {
+			return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
 		}
 		return operationError(ctx, ErrTransport, "subscription cancellation emission failed", err)
 	}

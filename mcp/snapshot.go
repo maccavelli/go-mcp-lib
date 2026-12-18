@@ -1,12 +1,15 @@
 package mcp
 
-import "github.com/maccavelli/go-mcp-lib/codec"
+import (
+	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
+)
 
 func cloneValue[T any](source T) (T, error) {
 	var result T
-	body, err := codec.Marshal(source, codec.DefaultBounds())
+	body, err := codec.Marshal(source, validation.MessageBounds())
 	if err == nil {
-		err = codec.Unmarshal(body, &result, codec.DefaultBounds())
+		err = codec.Unmarshal(body, &result, validation.MessageBounds())
 	}
 	return result, err
 }

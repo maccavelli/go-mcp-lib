@@ -331,6 +331,9 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			}
 			frame, oversized = stripped, len(stripped) > w.limits.frame
 		}
+		if !oversized && overValueCap(frame) {
+			oversized = true
+		}
 		if oversized {
 			// FA21: a response over the limit is replaced by an error for the
 			// same request; any other message is refused to its sender. The

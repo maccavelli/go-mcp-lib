@@ -8,6 +8,7 @@ import (
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -63,22 +64,22 @@ func (s *ClientSession) peerTools(ctx context.Context, result *sdk.ListToolsResu
 		}
 	}
 	var fields map[string]legacyjson.RawMessage
-	if err := codec.Unmarshal(exact, &fields, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(exact, &fields, validation.MessageBounds()); err != nil {
 		return nil, typed(ErrToolCall, "list tools", err)
 	}
 	var tools []legacyjson.RawMessage
-	if err := codec.Unmarshal(fields["tools"], &tools, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(fields["tools"], &tools, validation.MessageBounds()); err != nil {
 		return nil, typed(ErrToolCall, "list tools", err)
 	}
 	stubs := make([]map[string]legacyjson.RawMessage, 0, len(tools))
 	delivered := make([]mcplib.Tool, 0, len(tools))
 	for _, body := range tools {
 		var members map[string]legacyjson.RawMessage
-		if err := codec.Unmarshal(body, &members, codec.DefaultBounds()); err != nil {
+		if err := codec.Unmarshal(body, &members, validation.MessageBounds()); err != nil {
 			return nil, typed(ErrToolCall, "list tools", err)
 		}
 		var name string
-		if err := codec.Unmarshal(members["name"], &name, codec.DefaultBounds()); err != nil {
+		if err := codec.Unmarshal(members["name"], &name, validation.MessageBounds()); err != nil {
 			return nil, typed(ErrToolCall, "list tools: tool without a name", err)
 		}
 		if kept[name] == 0 {
@@ -93,7 +94,7 @@ func (s *ClientSession) peerTools(ctx context.Context, result *sdk.ListToolsResu
 		delete(stub, "outputSchema")
 		stubs = append(stubs, stub)
 		var tool mcplib.Tool
-		if err := codec.Unmarshal(body, &tool, codec.DefaultBounds()); err != nil {
+		if err := codec.Unmarshal(body, &tool, validation.MessageBounds()); err != nil {
 			return nil, typed(ErrToolCall, "list tools", err)
 		}
 		if err := conformingTool(fields, body); err != nil {
@@ -101,7 +102,7 @@ func (s *ClientSession) peerTools(ctx context.Context, result *sdk.ListToolsResu
 		}
 		delivered = append(delivered, tool)
 	}
-	stubbed, err := codec.Marshal(stubs, codec.DefaultBounds())
+	stubbed, err := codec.Marshal(stubs, validation.MessageBounds())
 	if err != nil {
 		return nil, typed(ErrToolCall, "list tools", err)
 	}

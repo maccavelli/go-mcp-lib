@@ -92,14 +92,14 @@ func decodeExact(input any) (any, error) {
 	case json.RawMessage:
 		raw = typed
 	default:
-		marshaled, err := codec.Marshal(input, codec.DefaultBounds())
+		marshaled, err := codec.Marshal(input, validation.MessageBounds())
 		if err != nil {
 			return nil, err
 		}
 		raw = marshaled
 	}
 	var out any
-	if err := codec.Unmarshal(raw, &out, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(raw, &out, validation.MessageBounds()); err != nil {
 		return nil, err
 	}
 	return out, nil

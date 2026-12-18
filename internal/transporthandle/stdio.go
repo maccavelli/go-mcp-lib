@@ -12,6 +12,7 @@ type stdioTransport struct {
 	failure *Failure
 	era     *Era
 	raw     *RawResults
+	limits  limits
 }
 
 func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
@@ -26,10 +27,7 @@ func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 	if err != nil {
 		return nil, errors.Join(err, reader.Close())
 	}
-	bounds, err := resolveLimits(Limits{})
-	if err != nil {
-		return nil, errors.Join(err, reader.Close(), writer.Close())
-	}
+	bounds := t.limits
 	writerGuard := &frameWriter{source: writer, limits: bounds, failure: t.failure, era: t.era, raw: t.raw}
 	t.failure.BindEmitter(writerGuard.emit)
 	frames := newFrameReader(ctx, reader, bounds, t.failure, false, false)
@@ -49,10 +47,24 @@ func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 // Stdio defers native stream acquisition until the handle is connected.
 // The original SDK connection is returned unchanged by guardedTransport.
 func Stdio() Handle {
+	handle, err := StdioWithLimits(Limits{})
+	if err != nil {
+		panic(err) // defaults resolve
+	}
+	return handle
+}
+
+// StdioWithLimits is Stdio with limits resolved once at construction.
+// A later change to the caller's pointed-to integers has no effect.
+func StdioWithLimits(options Limits) (Handle, error) {
+	bounds, err := resolveLimits(options)
+	if err != nil {
+		return Handle{}, err
+	}
 	failure := NewFailure()
 	era := NewEra(nil)
 	raw := NewRawResults()
-	handle := New(&guardedTransport{source: &stdioTransport{failure: failure, era: era, raw: raw}, failure: failure})
+	handle := New(&guardedTransport{source: &stdioTransport{failure: failure, era: era, raw: raw, limits: bounds}, failure: failure})
 	handle.state.failure, handle.state.era, handle.state.stream, handle.state.raw = failure, era, true, raw
-	return handle
+	return handle, nil
 }

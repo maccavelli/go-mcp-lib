@@ -10,6 +10,7 @@ import (
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -494,12 +495,12 @@ func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
-	body, err := codec.Marshal(arguments, codec.DefaultBounds())
+	body, err := codec.Marshal(arguments, validation.MessageBounds())
 	if err != nil {
 		return nil, typed(ErrProtocol, "tool arguments rejected", err)
 	}
 	var value mcplib.CallToolRequestParamsFieldsArguments
-	if err := codec.Unmarshal(body, &value, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &value, validation.MessageBounds()); err != nil {
 		return nil, typed(ErrProtocol, "tool arguments rejected", err)
 	}
 	return s.CallToolWithParams(ctx, &mcplib.CallToolRequestParams{Name: name, Arguments: mcplib.Present(value)})

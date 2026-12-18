@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	"errors"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -290,6 +292,9 @@ func (s *ClientSession) NotifyProgress(ctx context.Context, parameters *p.Progre
 		return typed(ErrProtocol, "progress parameters rejected", err)
 	}
 	if err := s.sdk.NotifyProgress(ctx, snapshot); err != nil {
+		if errors.Is(err, transporthandle.ErrLimit) {
+			return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
+		}
 		return operationError(ctx, ErrTransport, "progress notification failed", err)
 	}
 	return nil

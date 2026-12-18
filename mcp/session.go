@@ -60,6 +60,9 @@ func (s *ServerSession) NotifyProgressWithParams(ctx context.Context, params *mc
 	}
 	err = s.sdk.NotifyProgress(ctx, snapshot)
 	if err != nil {
+		if errors.Is(err, transporthandle.ErrLimit) {
+			return typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
+		}
 		return typed(ErrTransport, "notify progress", err)
 	}
 	return nil
@@ -89,6 +92,9 @@ func (s *ServerSession) Elicit(ctx context.Context, message string, schema any) 
 		RequestedSchema: schema,
 	})
 	if err != nil {
+		if errors.Is(err, transporthandle.ErrLimit) {
+			return nil, typed(ErrResourceLimit, "request exceeds the transport frame limit", err)
+		}
 		return nil, typed(ErrToolCall, "elicit", err)
 	}
 	return result, nil

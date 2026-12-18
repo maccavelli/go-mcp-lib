@@ -60,7 +60,7 @@ func (value *Field[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		return nil
 	}
 	var next T
-	if err := codec.Unmarshal(body, &next, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &next, validation.MessageBounds()); err != nil {
 		return err
 	}
 	*value = Present(next)
@@ -163,7 +163,7 @@ func validateBinding(pointer string, body []byte) error {
 	}
 	// One production raw/number policy runs before canonical validation.
 	var instance any
-	if err := codec.Unmarshal(body, &instance, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &instance, validation.MessageBounds()); err != nil {
 		return err
 	}
 	identity := fmt.Sprintf("%x", sha256.Sum256([]byte(pointer)))
@@ -178,7 +178,7 @@ func validateBinding(pointer string, body []byte) error {
 }
 
 func marshalOwned[T any](encoder *jsontext.Encoder, pointer string, value T) error {
-	body, err := codec.Marshal(value, codec.DefaultBounds())
+	body, err := codec.Marshal(value, validation.MessageBounds())
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func unmarshalOwned[T any](decoder *jsontext.Decoder, pointer string, value *T) 
 		return err
 	}
 	var next T
-	if err := codec.Unmarshal(body, &next, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &next, validation.MessageBounds()); err != nil {
 		return err
 	}
 	*value = next
@@ -254,6 +254,6 @@ func decodeVariant[T any](body jsontext.Value, pointer, kind string) (T, error) 
 			return value, fmt.Errorf("protocol: value does not match %s branch", kind)
 		}
 	}
-	err := codec.Unmarshal(body, &value, codec.DefaultBounds())
+	err := codec.Unmarshal(body, &value, validation.MessageBounds())
 	return value, err
 }

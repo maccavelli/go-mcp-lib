@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	"github.com/maccavelli/go-mcp-lib/mcp/internal/sdkbridge"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,7 +26,7 @@ func validateProgress(parameters *p.ProgressNotificationParams) error {
 	if parameters == nil {
 		return typed(ErrProtocol, "progress parameters are required", nil)
 	}
-	_, err := codec.Marshal(&p.ProgressNotification{JSONRPC: "2.0", Method: "notifications/progress", Params: *parameters}, codec.DefaultBounds())
+	_, err := codec.Marshal(&p.ProgressNotification{JSONRPC: "2.0", Method: "notifications/progress", Params: *parameters}, validation.MessageBounds())
 	if err != nil {
 		return typed(ErrProtocol, "progress parameters rejected", err)
 	}

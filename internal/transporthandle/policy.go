@@ -1,9 +1,12 @@
 package transporthandle
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 )
@@ -59,13 +62,43 @@ func resolveLimits(options Limits) (limits, error) {
 	return result, nil
 }
 
+const maxJSONValues = 2_097_152
+
 func (l limits) raw(body []byte) error {
+	if overValueCap(body) {
+		return &Error{Kind: ErrLimit, Message: "frame exceeds the JSON value cap"}
+	}
 	bounds := codec.DefaultBounds()
 	bounds.MaxFrameBytes, bounds.MaxDepth = l.frame, l.depth
 	if _, err := codec.ValidateRaw(body, bounds); err != nil {
 		return &Error{Kind: ErrWire, Cause: err, Message: "strict JSON rejected"}
 	}
 	return nil
+}
+
+// overValueCap reports whether body holds more than maxJSONValues JSON values.
+// A value is one token other than a closing bracket; member names count. It
+// stops at the first value over the cap. A syntax error is left to ValidateRaw.
+func overValueCap(body []byte) bool {
+	decoder := jsontext.NewDecoder(bytes.NewReader(body))
+	count := 0
+	for {
+		token, err := decoder.ReadToken()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return false
+		}
+		switch token.Kind() {
+		case ']', '}':
+			continue
+		}
+		count++
+		if count > maxJSONValues {
+			return true
+		}
+	}
 }
 
 type envelope struct {

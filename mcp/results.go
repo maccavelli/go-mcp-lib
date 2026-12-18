@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 )
 
@@ -20,7 +21,7 @@ func TextResult(text string) *p.CallToolResult {
 // Out (see ToolHandler); a json.Number or jsontext.Value keeps its exact
 // spelling. A value that does not encode is an ErrProtocol error.
 func JSONResult(value any) (*p.CallToolResult, error) {
-	body, err := codec.Marshal(value, codec.DefaultBounds())
+	body, err := codec.Marshal(value, validation.MessageBounds())
 	if err != nil {
 		return nil, typed(ErrProtocol, "JSON result value rejected", err)
 	}

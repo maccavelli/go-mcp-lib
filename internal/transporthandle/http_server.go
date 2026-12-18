@@ -383,6 +383,9 @@ func (w *responseGuard) write(body []byte) (int, error) {
 				break
 			}
 			frame := w.pending[:end+2]
+			if _, after, ok := bytes.Cut(frame, []byte("data:")); ok && overValueCap(bytes.TrimSpace(after)) {
+				return w.oversize(frame, true)
+			}
 			reader := newFrameReader(context.Background(), io.NopCloser(bytes.NewReader(frame)), w.limits, w.failure, true, false)
 			reader.era, reader.outbound = w.era, true
 			checked, err := io.ReadAll(reader)
@@ -516,6 +519,13 @@ func (w *responseGuard) finish() {
 		return
 	}
 	if len(w.pending) != 0 && (w.status == 0 || w.status >= 200 && w.status < 300) {
+		if overValueCap(w.pending) {
+			if w.requestID == nil {
+				w.rejectResponse(oversizeLimitError())
+				return
+			}
+			w.pending = oversizeReply(w.requestID)
+		}
 		if _, err := w.limits.check(w.pending, w.era, true); err != nil {
 			w.rejectResponse(err)
 			return

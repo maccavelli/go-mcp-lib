@@ -605,6 +605,40 @@ to agree with V56; V16, V31 and V36 are annotated to point to V56. The PLAN
 gains V56's tests (Phase 1), its code (Phase 2), the comments (Phase 4) and
 plants P45 and P46.
 
+### Amendment: Phase 3 deviation D2, 2026-12-18
+
+This amendment records the owner's ruling on a deviation found while executing
+the PLAN's Phase 3. The record's status stays `accepted`. Historical rationale
+is not rewritten; the correction is this section.
+
+Finding. `declaredSchema.normalize` (`mcp/schema.go:220,234`) is the live tool
+argument path (`mcp/tools.go:366`), not a registration-schema load. It still
+passed `codec.DefaultBounds()`, so a 5 MiB argument was rejected before the
+handler. The PLAN's step 1 had classed those two calls as library-owned
+("registration schemas"). V45 says server tool arguments follow the frame, and
+V44 says an over-frame value is schema-validated in process and then fails at
+send. The embedded schema document stays on `codec.DefaultBounds()` at its own
+call (`protocol/codecs.go` `validateBinding`).
+
+Ruling, the owner, 2026-12-18, verbatim: "option 1 for both". Option 1 for this
+deviation, as put: reclassify those two calls as message-path and switch them
+to `validation.MessageBounds()`. Registration schema documents stay at 4 MiB.
+
+Resolution. `schema.normalize` takes the message bound. `TestLargeArgumentsFollowFrame`
+pins delivery of a 5 MiB argument at a 16 MiB frame. `TestMessageBoundSites`
+expects `validation.MessageBounds()` at those two calls.
+
+The same ruling's second option 1 covers the unfinished V54 pins, not a change
+to the error-kind rule. Elicitation is pinned by `TestElicitOverFrame`: a raw
+legacy peer (`2025-11-25`, elicitation declared) on a stream, because a
+`ProtocolVersions` list that drops `2026-07-28` is rejected. Subscription-end
+is pinned by `TestSubscriptionEndOverFrame`: an active listen whose oversized
+cancellation is refused as `ErrResourceLimit`. HTTP JSON pins the
+client-originated kinds (arguments, prompt arguments, client progress).
+Server progress stays on stream: a modern HTTP session has no server-to-client
+stream, so a notification there is `stream not connected`, not an over-frame
+refusal. V54's kind, code and message are unchanged.
+
 ### Amendment: 0025 folds into `v0.2.0`, 2026-12-15
 
 Status: ~~awaiting the owner's re-acceptance~~ re-accepted by the owner on

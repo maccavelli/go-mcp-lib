@@ -845,3 +845,61 @@ were each seen failing in a scratch copy. P15, a scratch inventory naming
 on this macOS machine through `run-heavy` (exit 0, 85.762s) and on the Linux
 machine through `run-on-host` (exit 0, 179.045s). The diff names only Scope files
 plus `tools/test-inventory.json`.
+
+### Phase 3 (2026-12-18), deviation D2 ruled
+
+*Amended 2026-12-18.* The owner ruled D2 and the unfinished V54 pins, verbatim:
+"option 1 for both". `schema.normalize`'s two codec calls are message-path and
+take `validation.MessageBounds()`. `TestElicitOverFrame` and
+`TestSubscriptionEndOverFrame` are the pins named in the MADR amendment of the
+same date. Step 1's library-owned label for `mcp/schema.go:220,234` is corrected
+by that amendment; the lines are not rewritten here.
+
+### Phase 3 (2026-12-18), incomplete; deviation D2 open
+
+Red-first tests against unmodified `478b2e5`, except tests that name
+`MessageBounds` or `StdioWithLimits`, which were red in a scratch clone with
+those stubs. Production code then landed for the message bound, the generator
+publication, the value cap and `StdioWithLimits`. Phase 3 has not exited.
+
+| Test | On unmodified `478b2e5` |
+| :--- | :--- |
+| `TestMessageBoundSites` | red: message-path calls still pass `codec.DefaultBounds()` |
+| `TestMessageCeiling` | red: a 5 MiB value is rejected at construction |
+| `TestLargeJSONResultFollowsFrame` | red: same rejection |
+| `TestLargeResultsFollowFrame` | red: the 5 MiB and 20 MiB results are not delivered |
+| `TestLargeArgumentsFollowFrame` | red: `ErrProtocol` `tool arguments rejected` |
+| `TestReceiverOverFrameEndsSession` | red: the client session does not end |
+| `TestDefaultFrameErrorKinds` | red: arguments and progress are `ErrProtocol` with the codec error in the chain |
+| `TestOutboundValueBound` | red: `ErrProtocol` `tool arguments rejected` |
+| `TestInboundValueBound` | red: `limits.raw` returns nil |
+| `TestMessageBoundsKeepDefaults` | red: frame is 4,194,304 |
+| `TestStdioWithLimits` `nil-limits`, `default-unchanged` | green |
+| `TestStdioWithLimits` `invalid`, `frame-raised` | red: the stub ignores `Limits`; frame-raised returned 61 bytes |
+| `TestOverFrameResultFailsRequest` | green, characterization |
+
+Generator, each command alone through `run-heavy`: `mcpgen check` exit 1,
+drift exactly `codecs.go` and `generated-manifest.json`, six compile reports
+passed; the migration was archived as `tools/r2-candidate-migration-pre-0024.json`
+and replaced; `mcpgen generate` exit 0, `data.changed` those two files, published
+SHA-256 equal to `proposed-sha256`; `make generate-check` exit 0.
+
+After that publication, the tests above except `TestLargeArgumentsFollowFrame`
+are green on the working tree. `TestLargeArgumentsFollowFrame` stays red:
+`schema.normalize` (`mcp/schema.go:220,234`) still unmarshals and marshals the
+live tool arguments with `codec.DefaultBounds()`, so a 5 MiB argument is
+rejected as an input-schema failure before the handler. Step 1 classifies those
+two calls as library-owned. V45 says server tool arguments follow the frame.
+Those two statements disagree. Deviation D2: no change to `schema.go` until the
+pair is amended and the amendment is approved.
+
+Not yet run: plants P22 and P28 to P41, the inventory leaf, `make conformance`,
+and the repeat race. `TestDefaultFrameErrorKinds` pins arguments, prompt and
+progress. It does not yet pin elicitation or subscription-end: a legacy-only
+`ProtocolVersions` list is rejected, and a modern HTTP session has no
+server-to-client stream for a progress notification (`stream not connected`).
+
+D2 ruling applied the same day. `schema.normalize` takes `validation.MessageBounds()`.
+`go test -count=1 -run 'TestLargeArgumentsFollowFrame|TestElicitOverFrame|TestSubscriptionEndOverFrame|TestMessageBoundSites' ./mcp`
+exit 0. Elicitation is a raw legacy peer on a stream. Subscription-end is an
+active listen. HTTP JSON still pins only the client-originated kinds.

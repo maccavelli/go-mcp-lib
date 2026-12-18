@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
+	"github.com/maccavelli/go-mcp-lib/internal/validation"
 	mcplib "github.com/maccavelli/go-mcp-lib/protocol"
 )
 
@@ -352,12 +353,12 @@ func stateBinding[P any](r *RequestContext[P], principal string) ([]byte, error)
 // 2.0 are different parameters and a state sealed for one does not open for
 // the other.
 func salientDigest(params any) ([sha256.Size]byte, error) {
-	body, err := codec.Marshal(params, codec.DefaultBounds())
+	body, err := codec.Marshal(params, validation.MessageBounds())
 	if err != nil {
 		return [sha256.Size]byte{}, typed(ErrProtocol, "request parameters do not encode", nil)
 	}
 	var object map[string]any
-	if err := codec.Unmarshal(body, &object, codec.DefaultBounds()); err != nil {
+	if err := codec.Unmarshal(body, &object, validation.MessageBounds()); err != nil {
 		return [sha256.Size]byte{}, typed(ErrProtocol, "request parameters do not decode", nil)
 	}
 	delete(object, "_meta")

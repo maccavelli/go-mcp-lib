@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -204,5 +205,24 @@ func TestSubscriptionReadyReentrant(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Error("FAIL SE04.reentrant-deadlock")
+	}
+}
+
+// TestSubscriptionEndOverFrame pins V54 for a cancellation whose encoding
+// exceeds the default frame. The listen is active. The emitter refuses the
+// oversized body as a transport limit, which is the over-frame branch.
+func TestSubscriptionEndOverFrame(t *testing.T) {
+	id := subscriptionTestID(t, `"listen"`)
+	session, _ := endTestSession(t, id, func(context.Context, []byte) error {
+		return &transporthandle.Error{Kind: transporthandle.ErrLimit, Message: "outbound message exceeds the transport frame limit"}
+	})
+	err := session.EndSubscription(t.Context(), &p.CancelledNotificationParams{
+		RequestID: id, Reason: p.Present(strings.Repeat("r", 5<<20)),
+	})
+	if err == nil || !errors.Is(err, ErrResourceLimit) || !errors.Is(err, transporthandle.ErrLimit) || !strings.Contains(err.Error(), "request exceeds the transport frame limit") {
+		t.Errorf("FAIL subscription-end: want ErrResourceLimit, got %v", err)
+	}
+	if err := session.Err(); err != nil {
+		t.Errorf("FAIL subscription-end: session ended: %v", err)
 	}
 }
