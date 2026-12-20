@@ -141,7 +141,16 @@ H02). B, the literal form of the ruling's "pre-observation hook", and C are not
 built.
 
 The owner also ruled H12 ("Broker scrubs by value (Recommended)") and H26
-("Fold into v0.2.0 (Recommended)") on 2026-12-15. No row is open. The owner
+("Fold into v0.2.0 (Recommended)") on 2026-12-15. ~~No row is open.~~ *(Amended
+2026-12-19: none of this record's rows is open; ~~0024's row V58, the tag push
+and the `verify` run of C, is open and gates this record's tag push; see H35.~~
+*ruled 2026-12-19:* 0024's row V58 is decided, verbatim: "Tag waits for green
+verify (Recommended)"; this record's tag push follows it (H35). The
+single-certification amendment is ruled and the front matter stays
+`accepted`. 0024's row V63, added the same day, ~~is open there and gates the
+joint tag push only when a `verify` run ends neither green nor red~~ *is ruled
+there, verbatim: "One rerun if outside tests (Recommended)"; this record
+follows it (H35); no row of this record is open.)* The owner
 accepted this record and its PLAN on 2026-12-15, verbatim: "Accept all, commit
 (Recommended)", given subject to a final delta check after this record pass.
 Each PLAN phase waits for the owner's `do phase N`.
@@ -179,15 +188,17 @@ never in the tree.
 | H23 | Compatibility | decided: additive. No exported declaration of `mcp`, `protocol`, `transport` or `codec` is removed or changes signature; this record adds exactly `Server.RedactMeta` and `RedactedMeta`. With 0024 under H26, the names the joint candidate adds against 0024's Phase 0 HEAD output are exactly four: `mcp.ResourceError`, `transport.StdioWithLimits`, `(*Server).RedactMeta` and `RedactedMeta` | `go doc -all` of the four packages at the base and at the candidate, compared (PLAN Phases 0 and 4, the latter run as 0024's Phase 5 step 2); `TestOwnedPublicAPI`; plant P16 |
 | H24 | go-sdk reachability | decided: neither name exposes a go-sdk type; `jsontext.Value` is standard library | `TestOwnedPublicAPI`'s reachability walk (`mcp/api_external_test.go:73-98`) |
 | H25 | Dependencies | decided: none added, removed or re-versioned; go-sdk stays | `git diff` of both modules' `go.mod` and `go.sum` empty at the candidate |
-| H26 | Release | decided (owner ruling, 2026-12-15, verbatim: "Fold into v0.2.0 (Recommended)"): this record ships in `v0.2.0` together with 0024: one candidate, one gate pair, one tag. 0024 is amended (dated; re-accepted 2026-12-15): its API list is four names (`mcp.ResourceError`, `transport.StdioWithLimits`, `(*Server).RedactMeta`, `RedactedMeta`); V01, V24, V31, V35 and its PLAN's Scope are updated; its Phase 5 step 2 expects the four names; its tag waits for this record's build (0024 row V57). Landing order: this PLAN's Phases 1 to 3 land after 0024's Phase 4 and before 0024's Phase 5; this PLAN's Phases 4 to 7 run as 0024's Phases 5 to 8, once. Shared files, in order: `mcp/api_external_test.go` (0024 Phase 2 registers `ResourceError`, then this PLAN's Phase 2 registers `RedactedMeta`); `tools/test-inventory.json` (0024 Phases 2 and 3, then this PLAN's Phase 2); `CHANGELOG.md` (0024 Phase 4 writes the `[0.2.0]` entry, then this PLAN's Phase 3 adds its Added item to that entry). A later edit adds to the earlier one and never rewrites it | 0024 Phase 5 step 2's comparison lists exactly the four added names; H31's check over both Scope lists; plant P16 |
+| H26 | Release | decided (owner ruling, 2026-12-15, verbatim: "Fold into v0.2.0 (Recommended)"): this record ships in `v0.2.0` together with 0024: one candidate, ~~one gate pair~~ *(amended 2026-12-19, H35: one gate run, not a pair)*, one tag. 0024 is amended (dated; re-accepted 2026-12-15): its API list is four names (`mcp.ResourceError`, `transport.StdioWithLimits`, `(*Server).RedactMeta`, `RedactedMeta`); V01, V24, V31, V35 and its PLAN's Scope are updated; its Phase 5 step 2 expects the four names; its tag waits for this record's build (0024 row V57). Landing order: this PLAN's Phases 1 to 3 land after 0024's Phase 4 and before 0024's Phase 5; this PLAN's Phases 4 to 7 run as 0024's Phases 5 to 8, once. Shared files, in order: `mcp/api_external_test.go` (0024 Phase 2 registers `ResourceError`, then this PLAN's Phase 2 registers `RedactedMeta`); `tools/test-inventory.json` (0024 Phases 2 and 3, then this PLAN's Phase 2); `CHANGELOG.md` (0024 Phase 4 writes the `[0.2.0]` entry, then this PLAN's Phase 3 adds its Added item to that entry). A later edit adds to the earlier one and never rewrites it | 0024 Phase 5 step 2's comparison lists exactly the four added names; H31's check over both Scope lists; plant P16 |
 | H27 | Docs and CHANGELOG | decided: godoc on both names states H04, H07, H08, H10 and H14; `docs/architecture.md:104-110` says the registered `_meta` keys are removed before trusted observation; `CHANGELOG.md` gains an Added item naming both, in the `[0.2.0]` entry 0024's Phase 4 writes (H26) | read back in full; `make docs-check`, `make markdownlint` exit 0 |
 | H28 | Tests, repeat race and hosts | decided: single-package `go test ./mcp` may run on the session host; every suite, gate and `-race` run goes through `run-heavy` or `run-on-host`, one heavy run per host, nothing on WSL. The new tests that start goroutines (every test above except `TestStripMetaFailsClosed`; `TestRedactMetaRegistration` is included, because its `after-connect` case needs a connected pair) run `-race -count=50` with `GOMAXPROCS=2` on this macOS machine and the Linux machine before the commit. Each new test is added to `tools/test-inventory.json`; coverage stays at or above 80% | the run logs; `make inventory-check`, `make coverage-check` exit 0 |
-| H29 | Gates, tag and proxy | decided: as 0024 V30, V39, V40, V29 and V34, run once for the joint candidate as 0024's Phases 6 to 8 (H26): three-host `make preflight`, `make vuln-evidence`, `make verify-receipt` and the disclosure guard before the `main` push and again before the tag push; an annotated tag the owner cuts and pushes on an explicit ask; the version resolvable through the public proxy | PLAN Phases 5 to 7 |
+| H29 | Gates, tag and proxy | decided: as 0024 V30, V39, V40, V29 and V34, run once for the joint candidate as 0024's Phases 6 to 8 (H26): three-host `make preflight`, `make vuln-evidence`, `make verify-receipt` and the disclosure guard before the `main` push ~~and again before the tag push~~ *(amended 2026-12-19, H35: one certification covers both pushes; the tag is cut before `verify-receipt`, which reads the `main` line and the tag line in one run)*; an annotated tag the owner cuts and pushes on an explicit ask; the version resolvable through the public proxy | PLAN Phases 5 to 7 |
 | H30 | Identifiers | decided: committed text names no host, account or real-machine path; hosts are described, scratch paths are `<scratch>/…` | the global pre-push disclosure guard before each push |
 | H31 | Scope of the lifted pause | decided: the build touches only the PLAN's Scope files; nothing else in go-mcp-lib moves under this record. For the joint candidate (H26), `git diff --name-only 23c8bca` names only files in the union of this PLAN's Scope and 0024's PLAN Scope (0024 V35) | `git diff --name-only` at the candidate, checked against both Scope lists together |
 | H32 | How `hfscmcp` uses it | out of scope here, 0044's P5: `hfscmcp` calls `RedactMeta("io.github.maccavelli/hfscGrant")` when it registers its tools and reads `RedactedMeta` in its handler wrapper; the facts are reported (More Information) | none here |
 | H33 | A registered key's value sent as an HTTP request header | out of scope: `RedactMeta` covers params `_meta` only, and a header is not redacted. Headers reach every layer's view and the handler's `ToolRequest` (`mcp/middleware_bridge.go:59-63`, `mcp/tools.go:126`). HFSC grants travel on stdio only (magictools 0044 crypto review C11, section 9 `:1161-1162`), so no header carries one. A header-borne secret needs its own record | none |
 | H34 | 0025's build stops after H26 joined the releases | decided (the H26 ruling's fallback, 2026-12-15): if this record's build stops (a blocker in its Phases 0 to 3) and the owner invokes this fallback, 0024 tags `v0.2.0` alone with its two names: its V01 and V24 expected set is two names again and its V35 check uses its own Scope only. Any 0025 commit already on `main` is reverted by the owner with a revert commit (no history rewrite) before 0024's Phase 5. This record moves to `v0.3.0`: its API base is `v0.2.0` (PLAN Phase 0 step 3), and its Phases 4 to 7 run on their own | if invoked: 0024 Phase 5 step 2 lists exactly `ResourceError` and `StdioWithLimits`; `git diff --name-only 23c8bca` names only 0024's Scope; this PLAN's Phase 4 then compares against `v0.2.0` |
+| H35 | One certification for the `main` push and the tag (added 2026-12-19) | decided (owner ruling, 2026-12-19, verbatim: "do this, yes", to "Should I amend 0024 and 0025 so one three-host preflight certifies both the main push and the v0.2.0 tag (dropping P7's re-run), and let 0024 P4 and 0025 P0 run side by side?"): as 0024 rows V39, V40 and V59 to V61, run once for the joint candidate: no second preflight and no second `vuln-evidence`; the tag is cut at C, and one `verify-receipt` run reads the `main` line and the tag line (the receipt is keyed to the commit, the evidence is single use); both pushes fall inside the hour. ~~0024 V58, whether the tag push waits for `verify` on C, is **open** and is ruled there; this record's tag push waits for it~~ *Ruled 2026-12-19 (0024 V58, owner ruling verbatim: "Tag waits for green verify (Recommended)"):* the owner pushes `main`, the `verify` run of C finishes green, and only then is the tag pushed, inside the hour; past the hour, the three-host preflight and `vuln-evidence` run once more and `verify-receipt` reads the tag line alone; no red commit is tagged. A run neither green nor red is 0024 V63 (~~open~~ *ruled 2026-12-19, verbatim: "One rerun if outside tests (Recommended)"*): one `gh run rerun --failed` on C, only when no step named `Pre-add check`, `Coverage check`, `Race` or `Conformance` failed in `gh run view --json jobs`; a test-step failure, or a second non-green run, is red | PLAN Phases 5 and 6; 0024's plants P20, P21, P53, P54 *(and P55, 2026-12-19; P56 and P57, V63)* |
+| H36 | Phase 0 beside 0024's Phase 4 (added 2026-12-19) | decided (the same ruling; 0024 row V62): Phase 0 may start once 0024's Phase 3 is committed (`5fe2224`). It writes no file in the tree and reads a scratch clone of the committed `HEAD`; its record entry waits for 0024's Phase 4 commit. Phase 1 still waits for that commit (both write `CHANGELOG.md` and docs). The only paths 0024's Phase 4 writes are `CHANGELOG.md`, `docs/README.md`, doc comments in source files, the 0016 and 0019 records and its own pair; this record's Phase 0 reads none of them from the working tree | PLAN Phase 0 step 1 (amended); `git status --porcelain` after Phase 0 lists no path it wrote |
 
 ### Ruled rows: options as put to the owner
 
@@ -403,3 +414,25 @@ release is confirmed by H29's tag and proxy reads.
   rejection for `notifications/initialized` sent without params (PR-2).
   Reported to the coordinator; no row here.
 * Grounding is at `9873368` and is re-checked in the PLAN's Phase 0.
+
+### Amendment: one certification, and Phase 0 beside 0024's Phase 4, 2026-12-19
+
+The owner's ruling is quoted at row H35. The evidence (the receipt is keyed to
+the commit, a tag line peels to it, the evidence is single use so both lines go
+in one `verify-receipt` run, `verify.yml` has no tag trigger and no release
+job) is in
+[0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md](0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md),
+its amendment of the same date. Rows H26 and H29 are amended (the struck text
+stays); H35 and H36 are added. The cases the single certification could miss,
+the tag before `main`, a rejected `main` push, CI red after the tag exists and
+the hour lapsing between the pushes, are 0024's rows V58 to V61, which this
+record follows. ~~Its open row V58 is the only open item; this record does not
+restate it.~~ *(V58 and V63 are both ruled in 0024; this record does not restate
+them.)*
+
+*Ruled 2026-12-19.* The owner ruled 0024's V58, verbatim: "Tag waits for green
+verify (Recommended)"; H35 is annotated to mirror it. The amendment is ruled in
+full and this record keeps `accepted`. 0024's missing-case review added V63 (a
+`verify` run that ends neither green nor red), ~~open in 0024 and followed
+here~~ *ruled in 0024 the same day, verbatim: "One rerun if outside tests
+(Recommended)", and followed here (H35).*

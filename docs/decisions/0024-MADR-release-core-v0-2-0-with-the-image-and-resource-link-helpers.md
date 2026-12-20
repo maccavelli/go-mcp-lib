@@ -41,7 +41,9 @@ files are named by it):
   go-sdk (rows V22, V42, V43).
 * O4: 0019's built change ships in the tag (row V28).
 * Push gates: preflight, vulnerability evidence and receipt verification
-  before the `main` push and again before the tag push (rows V39, V40).
+  ~~before the `main` push and again before the tag push (rows V39, V40)~~
+  *(amended 2026-12-19: once, at the certified commit, for both the `main` push
+  and the tag push; rows V39, V40, V58 to V61)*.
 
 The owner's further rulings of 2026-12-15, on the record review of the second
 draft:
@@ -211,7 +213,24 @@ ships in `v0.2.0` with this record, verbatim: "Fold into v0.2.0
 (Recommended)". The release adds four exported names, and its tag waits for
 0025's build (row V57; the amendment below). The owner re-accepted this record
 with the amendment on 2026-12-15, verbatim: "Accept all, commit
-(Recommended)". No row is open.
+(Recommended)". ~~No row is open.~~
+
+*Amended 2026-12-19 (single certification, V40; owner ruling quoted there).*
+~~Row V58 (does the tag push wait for `verify` on C) is **open**: until the owner
+rules on it, the release gate of Phases 6 and 7 is not decided, and by the
+record format this record is `proposed` for that row. No other row is open;
+V59 to V62 are decided. The `status` field is left to the coordinator, who
+commits the amendment.~~
+
+*Ruled 2026-12-19.* The owner ruled V58, verbatim: "Tag waits for green verify
+(Recommended)" (row V58). With it the single-certification amendment is ruled
+in full: V39, V40 and V58 to V62 are decided, and the front matter stays
+`accepted`. The missing-case review of the same pass added V63 (a `verify` run
+that ends neither green nor red), ~~which is **open**; by the record format this
+record is `proposed` for that row until the owner rules it, and the `status`
+field is left to the coordinator, who commits the amendment~~ *ruled the same
+day, verbatim: "One rerun if outside tests (Recommended)" (row V63). No row of
+this record is open, and the front matter stays `accepted`.*
 
 ### State table
 
@@ -255,13 +274,13 @@ never in the tree.
 | V32 | `fleet/` tags | decided: none. `fleet/v0.1.0` is historical, stays on `e63626a` and is never moved (0016 FR22, FR60). This repository has had no fleet module since `23c8bca`, and cuts no `fleet/*` tag | `git tag -l 'fleet/*'` and `git ls-remote --tags origin 'refs/tags/fleet/*'` list only `fleet/v0.1.0`, before and after |
 | V33 | How magictools picks up `v0.2.0` | out of scope here, 0044's work: P5's first step moves `fleet/go.mod` to `v0.2.0` (F7), and the root require arrives with 0044's S4 and P6 change (K1). duckduckgo, pinned to `fleet/v0.1.0` at the old path, resolves root `v0.1.0` and is unaffected until its own record raises it | none here; 0044 F7's entry check |
 | V34 | `v0.2.0` resolvable through the public proxy | decided: after the tag push, in an empty scratch module with `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` empty, `GOFLAGS=-mod=mod` and `GOWORK=off` (0016 FR50's environment): `go list -m github.com/maccavelli/go-mcp-lib@v0.2.0` prints exactly `github.com/maccavelli/go-mcp-lib v0.2.0`; `go list -m -retracted -json` of it has no `Retracted` field; `@latest` names `v0.2.0` (read once; if stale, one bounded 300-second wait and one more read; stale twice is a deviation) | the three reads; plant: the same command at `v0.9.9` fails at resolution naming `v0.9.9` |
-| V35 | Scope of the lifted pause | decided (0044 F7: "it lifts the hub's go-mcp-lib pause for this purpose only"; widened by the rulings on O2, O3, O6, V53 and V54): the build touches only the files the PLAN's Scope names. 0016 Phase 6, 0019 Phase 4 (S5), 0020 Phase 3, 0023's open cases, the tasks extension, the WSL analysis and any other API stay paused. *Amended 2026-12-15 (0025 H26, H31):* the joint candidate also carries the files of 0025's PLAN Scope, and nothing else | `git diff --name-only 23c8bca` at the candidate names only ~~the Scope's files~~ files in the union of this PLAN's Scope and 0025's PLAN Scope (*amended 2026-12-15*; this Scope alone under 0025's fallback, V57); *amended 2026-12-18 (D3):* `CLAUDE.md` (`573ac17`, a separate owner commit) is left out of the check |
+| V35 | Scope of the lifted pause | decided (0044 F7: "it lifts the hub's go-mcp-lib pause for this purpose only"; widened by the rulings on O2, O3, O6, V53 and V54): the build touches only the files the PLAN's Scope names. 0016 Phase 6, 0019 Phase 4 (S5), 0020 Phase 3, 0023's open cases, the tasks extension, the WSL analysis and any other API stay paused. *Amended 2026-12-15 (0025 H26, H31):* the joint candidate also carries the files of 0025's PLAN Scope, and nothing else. *Note, 2026-12-19 (no outcome changes):* "0019 Phase 4 (S5)" is now [0026-MADR-answer-malformed-params-without-ending-the-session.md](0026-MADR-answer-malformed-params-without-ending-the-session.md) and its PLAN's Phase 1, moved by the owner's ruling on 0019's R19, verbatim: "Move S5 to a new pair 0026 (Recommended)"; it stays paused under this row, and 0026's files are outside both Scope lists | `git diff --name-only 23c8bca` at the candidate names only ~~the Scope's files~~ files in the union of this PLAN's Scope and 0025's PLAN Scope (*amended 2026-12-15*; this Scope alone under 0025's fallback, V57); *amended 2026-12-18 (D3):* `CLAUDE.md` (`573ac17`, a separate owner commit) is left out of the check |
 | V36 | Heavy runs and hosts | decided: a single-package `go test` may run on the session host; every suite, gate, generator (`mcpgen check`, `mcpgen generate`, `make generate-check`), `make vuln-evidence` or `-race` run goes through `run-heavy` or `run-on-host`, one heavy run per host; `make preflight` runs from this macOS machine unwrapped, because it refuses a queued worker and queues its own legs (0022 W15); nothing runs on WSL. The new tests that start goroutines (V17, V21, V42, V43, V45 to V48, V50, V53 to V55) also run `-race -count=50` with `GOMAXPROCS=2` on this macOS machine and the Linux machine before the commit; `TestMessageCeiling` (one 64 MiB value, no goroutines) is not repeated. *Amended 2026-12-15 (D1):* nor are V56's two tests, which each build one text over the 64 MiB ceiling; the recovery path they observe is FA07's, whose own tests are unchanged. *Amended 2026-12-18 (D6):* the large-payload tests, those that carry a payload of 4 MiB or more over a live transport (`TestLargeArgumentsFollowFrame`, `TestLargeJSONResultFollowsFrame`, `TestLargeResultsFollowFrame`, `TestOverFrameResultFailsRequest`, `TestReceiverOverFrameEndsSession`, `TestDefaultFrameErrorKinds`, `TestElicitOverFrame`, `TestSubscriptionEndOverFrame`, `TestOutboundValueBound`, `TestInboundValueBound`, `TestStdioWithLimits`), repeat `-race -count=6` with `GOMAXPROCS=2`; every other test this row names keeps fifty (of Phase 3's, `TestMessageBoundSites`, `TestInboundOversizeClassified` and `TestNativeStreamOwnership`). The count comes from a measured iteration; see Amendment D6. *Amended 2026-12-18 (D8):* `TestSubscriptionEndOverFrame` moves to the set that keeps fifty: since D7 it carries at most 16 KiB, on stream and on HTTP, so by the rule above it is not a large-payload test | the run logs; `run-heavy --status` before each heavy run |
 | V37 | Coverage and inventory | decided: every package stays at or above 80% (`make coverage-check`); each new test is added to `tools/test-inventory.json` under its module, and `make inventory-check` exits 0 | both exit 0; plant: a scratch inventory naming a test that does not exist fails the test leaf |
 | V38 | Identifiers | decided: committed text names no host, account or real-machine path; hosts are described ("this macOS machine", "the Linux machine", "the Windows laptop in native Windows") | the global pre-push disclosure guard over the outgoing commits, run before each push |
-| V39 | Gate before the `main` push | decided (owner ruling, 2026-12-15, verbatim: "Gate both pushes (Recommended)"): at the owner's commit C, in this order: `make preflight` on three hosts (V30); then `make vuln-evidence` (through `run-heavy`); then `make verify-receipt` fed, on stdin from a file, the one pre-push line `refs/heads/main <C> refs/heads/main <origin/main SHA>`; then the disclosure guard (V38). The owner pushes `main` within the hour: the receipt and the evidence each expire after 3,600 s (`tools/cicd-profile.json:607,641`), and a successful `verify-receipt` consumes the evidence (`scripts/cicd_receipt.py:274-276,372`). Past the hour, the three steps run again | preflight exit 0 with three legs; `make vuln-evidence` exit 0; `make verify-receipt` exit 0 printing `accept refs/heads/main <C>`; plant P20: `make verify-receipt` fed the line of a commit with no receipt exits 1 naming the missing receipt |
-| V40 | Gate before the tag push | decided (the same ruling): after `main`'s `verify` run of C is green and the owner has created the annotated tag `v0.2.0` on C (V29), with `HEAD` still at C: `make preflight` on three hosts again; `make vuln-evidence` again (the first evidence was consumed); `make verify-receipt` fed the tag's line `refs/tags/v0.2.0 <tag object SHA> refs/tags/v0.2.0 0000000000000000000000000000000000000000`; the disclosure guard. An annotated tag's line is accepted (`scripts/test_cicd_receipt.py:214-222`). The owner pushes the tag within the hour | as V39, with `accept refs/tags/v0.2.0 <C>`; the V31 date check (V41) before the tag is created |
-| V41 | Preflight goes red, or the `verify` run is red, after the owner's commit | decided: the fix is a new commit on top (amending is barred: the owner commits with `--no-edit` and the global rules allow `--amend` only for an identifier fix); the PLAN's local-gates phase and three-host phase run again at the new commit, which becomes the certified commit. The CHANGELOG date follows the certified, tagged commit's committer date, not the date of the first commit: a fix commit on a later day carries the date correction in the same commit. Before the tag is created, the date is compared with `git show -s --format=%cs <C>` | the date comparison before the tag (PLAN Phase 7 step 1); plant P21: the same comparison over a scratch CHANGELOG with another date reports the mismatch |
+| V39 | Gate before the `main` push | decided (owner ruling, 2026-12-15, verbatim: "Gate both pushes (Recommended)"): at the owner's commit C, in this order: `make preflight` on three hosts (V30); then `make vuln-evidence` (through `run-heavy`); then `make verify-receipt` fed, on stdin from a file, the one pre-push line `refs/heads/main <C> refs/heads/main <origin/main SHA>`; then the disclosure guard (V38). The owner pushes `main` within the hour: the receipt and the evidence each expire after 3,600 s (`tools/cicd-profile.json:607,641`), and a successful `verify-receipt` consumes the evidence (`scripts/cicd_receipt.py:274-276,372`). Past the hour, the three steps run again. *Amended 2026-12-19 (owner ruling, V40):* this one run also certifies the tag. The `verify-receipt` step is fed both ref lines in one file (V40), and the owner pushes `main` and then the tag, both inside the hour that starts when steps 1 and 2 finish (V58 to V61) | preflight exit 0 with three legs; `make vuln-evidence` exit 0; `make verify-receipt` exit 0 printing `accept refs/heads/main <C>` (*amended 2026-12-19:* and `accept refs/tags/v0.2.0 <C>`); plant P20: `make verify-receipt` fed the line of a commit with no receipt exits 1 naming the missing receipt |
+| V40 | Gate before the tag push | ~~decided (the same ruling): after `main`'s `verify` run of C is green and the owner has created the annotated tag `v0.2.0` on C (V29), with `HEAD` still at C: `make preflight` on three hosts again; `make vuln-evidence` again (the first evidence was consumed); `make verify-receipt` fed the tag's line `refs/tags/v0.2.0 <tag object SHA> refs/tags/v0.2.0 0000000000000000000000000000000000000000`; the disclosure guard. An annotated tag's line is accepted (`scripts/test_cicd_receipt.py:214-222`). The owner pushes the tag within the hour~~ *Amended 2026-12-19 (owner ruling, verbatim: "do this, yes", to "Should I amend 0024 and 0025 so one three-host preflight certifies both the main push and the v0.2.0 tag (dropping P7's re-run), and let 0024 P4 and 0025 P0 run side by side?"):* decided: no second preflight and no second `vuln-evidence`. At C, after V39's steps 1 and 2 and the V41 date check, the owner creates the annotated tag `v0.2.0` on C on an explicit ask (V29), `HEAD` still at C. Then one `make verify-receipt` reads one file holding both lines: `refs/heads/main <C> refs/heads/main <origin/main SHA>` and `refs/tags/v0.2.0 <tag object SHA> refs/tags/v0.2.0 0000000000000000000000000000000000000000`; exit 0 and one `accept` line each. Both lines go in one run because a successful run consumes the evidence (`scripts/cicd_receipt.py:274-276`, `:372`): a second run for the tag, after `main`'s, fails with "already consumed". The receipt is keyed to the commit, not the ref: `receipt_path` is `receipts/<commit>.json` (`:139-140`) and `verify_push` peels the tag with `<sha>^{commit}` (`:339`), so C's receipt qualifies the tag line. Then the disclosure guard over both. The owner pushes `main`, then the tag, each on an explicit ask, inside the hour (V39, V59, V61). A tag push starts no workflow: `.github/workflows/verify.yml` runs on `pull_request` and `push` to branch `main` only, and the repository has no release job. The tag's first use is the Go module proxy request of V34 | as V39, with `accept refs/tags/v0.2.0 <C>` in the same run; the V31 date check (V41) before the tag is created; plant P53: in a scratch clone, `verify-receipt` run for `main`'s line and then, separately, for the tag's line exits 1 on the second run naming "already consumed" |
+| V41 | Preflight goes red, or the `verify` run is red, after the owner's commit | decided: the fix is a new commit on top (amending is barred: the owner commits with `--no-edit` and the global rules allow `--amend` only for an identifier fix); the PLAN's local-gates phase and three-host phase run again at the new commit, which becomes the certified commit. The CHANGELOG date follows the certified, tagged commit's committer date, not the date of the first commit: a fix commit on a later day carries the date correction in the same commit. Before the tag is created, the date is compared with `git show -s --format=%cs <C>` | the date comparison before the tag (PLAN ~~Phase 7 step 1~~ *amended 2026-12-19:* Phase 6 step 3); plant P21: the same comparison over a scratch CHANGELOG with another date reports the mismatch |
 | V42 | `ResourceError`'s wire form and message | decided (O3 ruling: "emits -32602 with `data: {"uri": …}` and keeps the handler's message"): `ResourceError(uri)` returns a `*TypedError` of kind `ErrProtocol` with the message `resource not found`, so its text is `mcp: protocol error: resource not found`; its cause carries the `-32602` code, the `data` and a private marker (V55). When a resource handler's returned error has that marker in its chain, the bridge at `mcp/resources.go:224-226` does not re-wrap it as `ErrToolCall` "resource handler failed": the wire error is `code` `-32602`, `data` exactly `{"uri":<uri>}` and nothing else, and `message` `mcp: protocol error: <M>`. `M`, the handler message, is the returned error's text with its last occurrence of `mcp: protocol error: resource not found` replaced by `resource not found`; a returned error whose text does not contain it is used as it is. So the prefix never appears twice: unwrapped gives `mcp: protocol error: resource not found`; `fmt.Errorf("part 3 expired: %w", mcp.ResourceError(uri))` gives `mcp: protocol error: part 3 expired: resource not found`, not `mcp: protocol error: part 3 expired: mcp: protocol error: resource not found`. `M` is bounded by the library's public-message rule (the first 200 runes; control and format characters become spaces; `mcp/errors.go:89-103`), so a 300-rune wrapper keeps its first 200 runes and a newline becomes a space. The same on both protocol eras, on stream and HTTP, for `AddResource` and `AddResourceTemplate` handlers. Every other resource handler error keeps today's wire form (P-f; V55). `errors.Is(err, mcp.ErrProtocol)` holds for the returned value | `TestResourceErrorWire` (new; modern and legacy eras, stream and HTTP JSON; reads `code`, `message` and the raw `data` bytes); `TestResourceErrorKeepsHandlerMessage` (new: unwrapped, wrapped with `part 3 expired: %w`, a 300-rune wrapper, a wrapper with a newline, each `message` compared byte for byte with the strings above) |
 | V43 | `ResourceError` inputs and other callers | decided: the `uri` is not validated (it is the requested URI the handler echoes); `""` gives `{"uri":""}`; invalid UTF-8 becomes U+FFFD in `data`, and construction never fails; a URI with `"` or `\` is escaped as JSON. Returned from a tool or prompt handler, it gives the same `-32602` with `data` (no special case; the godoc names resource handlers as its use) | `TestResourceErrorURIInputs` (new: empty, invalid UTF-8, quote and backslash, a 0044-style `mcp://` URI; one tool-handler case) |
 | V44 | Where the effective message bound comes from | decided (owner ruling on O5, 2026-12-15, verbatim: "Frame + fixed 64 MiB (Recommended)"; option (a) with the review's two cost corrections in O5): the session's `FrameBytes`, enforced in the transport as today, is the one per-message size bound. Every message-path codec call (V45) takes `validation.MessageBounds()`, one function of the internal package `internal/validation` (new file `bounds.go`, which the generated code's existing import reaches) that returns `codec.DefaultBounds()` with `MaxFrameBytes` `64 << 20` and the depth, numeric-token and exponent bounds unchanged. No exported name, no new package, no global, no change to the generated API, the default frame or the hard caps. A value over the session's frame is built and schema-validated in process, then fails at send (V46); measured end to end, that work allocates up to 364× the value for a dense value (P-i) | `TestMessageBoundsKeepDefaults` (new, `internal/validation/bounds_test.go`: frame 64 MiB, depth 64, token 256, exponent 1,024, and a fresh value on every call); `TestMessageBoundSites` (V45); plant P32 |
@@ -278,6 +297,12 @@ never in the tree.
 | V55 | Resource handler errors other than `ResourceError` | decided: P-f's wire forms hold on both eras. A plain error answers `-32603`, message `mcp: tool call error: resource handler failed`, no `data`; a `TypedError` of kind `ErrProtocol` answers `-32602` with the same message; the same with a go-sdk `jsonrpc.Error` cause carrying `{"uri":…}` answers `-32602`, that `data` and the same message. `ResourceError` is detected by a private marker, an unexported type in its cause chain found with `errors.As`, and never by matching a `TypedError` of kind `ErrProtocol` with a `jsonrpc.Error` cause: P-f's third case has exactly that shape and keeps today's form | `TestResourceHandlerErrorsUnchanged` (new, `mcp/resource_error_test.go`: P-f's three cases on the modern and legacy eras, reading `code`, `message` and the raw `data` bytes); plants P42, P43 |
 | V56 | A text block whose encoding exceeds the in-process codec bound: `ResourceLinkResult`'s `summary`, `TextResult`'s `text`, `ErrorResult`'s `message` (added 2026-12-15, Phase 0 deviation D1) | decided (owner ruling on D1, 2026-12-15, verbatim: "Error where possible (Recommended)"): the bound is 4 MiB (4,194,304 bytes) of encoded block until V44 lands, and the 64 MiB in-process ceiling (`validation.MessageBounds()`) after it. `ResourceLinkResult` returns a nil result and an error for which `errors.Is(err, mcp.ErrProtocol)` holds, with the codec's frame error in the chain, and never panics: its summary block is built by an error-returning form of `textBlock`. `TextResult` and `ErrorResult` return no error and cannot without changing a `v0.1.0` signature (V24), so they keep the panic, and their comments say so: called directly, the call panics; inside a tool handler the panic is recovered as FA07 provides, so the client receives an `isError` result "tool handler panicked; the failure was recorded by the server", the server's `Diagnostics` receives a `tool-panic` event, and the session survives (PLAN Phase 0 pass 1 probe, at 5 MiB). Invalid UTF-8 stays V16; a summary within the bound is unchanged | `TestResourceLinkResultSummaryOverBound` (new, `mcp/result_helpers_v020_test.go`: a summary whose block encodes to 64 MiB + 1 returns nil and `ErrProtocol`, with a recovered panic reported as a FAIL line; a 1 MiB summary is built; red before the change); `TestTextResultOverBoundPanics` (new, same file: `TextResult` and `ErrorResult` over 64 MiB + 1 panic when called directly; a tool handler returning `TextResult` over the bound gives the client that `isError` result and a `tool-panic` diagnostic, and the next call succeeds; green before the change, a characterization); plants P45, P46 |
 | V57 | 0025's API ships in this release (added 2026-12-15, 0025 H26) | decided (owner ruling on 0025 H26, 2026-12-15, verbatim: "Fold into v0.2.0 (Recommended)"; this record re-accepted 2026-12-15, verbatim: "Accept all, commit (Recommended)"): `v0.2.0` carries 0025's `(*Server).RedactMeta` and `RedactedMeta`, decided and tested under 0025; this record changes none of 0025's rows. Landing order: this PLAN's Phases 1 to 4, then 0025's Phases 1 to 3, then this PLAN's Phases 5 to 8, which are 0025's Phases 4 to 7, run once for the joint candidate. The tag waits for 0025's build. Shared files, in order: `mcp/api_external_test.go` (this PLAN's Phase 2, then 0025's Phase 2), `tools/test-inventory.json` (this PLAN's Phases 2 and 3, then 0025's Phase 2), `CHANGELOG.md` (this PLAN's Phase 4 writes the `[0.2.0]` entry, then 0025's Phase 3 adds its Added item); a later edit adds to the earlier one and never rewrites it. Fallback (0025 H34): if 0025's build stops and the owner invokes the fallback, this record tags `v0.2.0` alone with its two names (V01 and V24's expected set is two names; V35's check uses this PLAN's Scope alone), any 0025 commit on `main` is reverted by the owner with a revert commit before this PLAN's Phase 5, and 0025 moves to `v0.3.0` | PLAN Phase 5 step 2: the comparison lists exactly the four added names (two under the fallback), and `git diff --name-only 23c8bca` names only files in the union of both Scope lists; plant P47 |
+| V58 | The tag push and the `verify` run of C (added 2026-12-19) | ~~**open.** V40's old order pushed the tag after `main`'s `verify` run of C was green. The owner's ruling puts both pushes inside the hour of the one certification, and CI's job timeouts are 120 minutes (`.github/workflows/verify.yml`), so the run may not be green, or even finished, when the tag push is due. Options in "Open rows" below~~ **decided (owner ruling, 2026-12-19, verbatim: "Tag waits for green verify (Recommended)"; option (a) below).** The owner pushes `main` (V59), the `verify` run of C must finish green, and only then is the tag pushed, inside the hour of V39 and V61. The owner was told that the last 7 green `verify` runs took 30 to 37 minutes and one took 62 minutes, so `main` is pushed promptly after the certification. If the green run comes after the hour, V61 applies once: Phase 6 steps 1 and 2 (the three-host preflight and `make vuln-evidence`) run again at C, and `verify-receipt` is fed the tag line alone. No red commit is tagged: a red run is V41 (a fix commit, a new C, and the unpushed local tag deleted per V60). A run neither green nor red (cancelled, or failed outside the tests) is V63. If the green run also misses the repeated hour, the phase stops for the owner (the ruling says "repeat … once") | before the tag push, `gh run list --workflow verify.yml --branch main --commit <C> --json conclusion,status` shows one run with `status` `completed` and `conclusion` `success`; the clock against Phase 6's log (V61); plant P55: the same read against a scratch fixture whose run is `failure`, or `in_progress`, is reported as not green and the tag push is refused |
+| V59 | Order of the two pushes (added 2026-12-19) | decided (settled by V29, which puts the tag on a commit that is on `main`, and by V41): `main` is pushed first. Before the tag push, `git ls-remote origin refs/heads/main` prints C. A rejected `main` push (origin moved) or a tag pushed alone is never followed by the tag push. The tag, once pushed, is never moved or deleted (V29) | PLAN Phase 7 step 1; plant P54: the same read against a scratch remote whose `main` holds another commit reports that it is not C |
+| V60 | `main` push rejected, or C changes before either push (added 2026-12-19) | decided (settled by V41): the certification belongs to C alone (the receipt is keyed to the commit: `scripts/cicd_receipt.py:139-140`, and a receipt of another commit is refused, `scripts/test_cicd_receipt.py` `test_receipt_for_another_commit_and_every_outgoing_tip`). A rejected `main` push, a fix commit, or any change of C voids the run. The unpushed local tag is deleted by the owner on an explicit ask (it was never published, so V29's never-move rule does not bind it); the PLAN's Phases 5 and 6 run again at the new commit, which gets a new tag | that test; PLAN Phase 6 step 1 reads `HEAD` equal to C before the tag is created |
+| V61 | The hour lapses between the two pushes (added 2026-12-19) | decided (extends V39): the hour counts from the end of Phase 6 steps 1 and 2 (the receipt's and the evidence's `completed_at`), and both pushes fall inside it. If `main` is pushed inside the hour and the tag push is due past it, Phase 6 steps 1 and 2 run again at C and `verify-receipt` is fed the tag line alone (a fresh evidence, so it is not "already consumed"). Nothing in git enforces the hour at push time: the global pre-push hook is the disclosure guard only (V38), so the owner's push timing and `verify-receipt`'s age check (3,599 s accepted, 3,600 s refused: `scripts/test_cicd_receipt.py:162`) are the controls | that test; PLAN Phase 7 step 3 reads the clock against Phase 6's log |
+| V62 | 0025's Phase 0 beside this PLAN's Phase 4 (added 2026-12-19) | decided (owner ruling, 2026-12-19, verbatim: "do this, yes", quoted at V40): 0025's Phase 0 may start once this PLAN's Phase 3 is committed (`5fe2224`), while Phase 4 is under way. Phase 0 writes no file in the tree: it reads a scratch clone of the committed `HEAD`, and its record entry goes into 0025's PLAN after this PLAN's Phase 4 is committed. This PLAN's Phase 4 writes `CHANGELOG.md`, doc comments in source files, annotations in the 0016 and 0019 records, this pair's statuses and `docs/README.md`; no 0025 file, and nothing Phase 0 reads at the clone. 0025's Phase 1 still waits for this PLAN's Phase 4 to be committed (both write `CHANGELOG.md` and docs). Refines V57's landing order; nothing else in V57 moves | 0025 PLAN Phase 0 steps 1 and 4 (amended); `git status --porcelain` after Phase 0 shows no path written by Phase 0 |
+| V63 | The `verify` run of C ends neither green nor red: cancelled, timed out at the job bound, or failed in a step outside the tests (runner lost, setup or checkout failure) (added 2026-12-19, missing-case review of V58) | ~~**open.** V58 says "no red commit is tagged" and the tag waits for green; it does not say whether such a run may be re-run on C, which is unchanged, or counts as red. Options in "Open rows" below~~ **decided (owner ruling, 2026-12-19, verbatim: "One rerun if outside tests (Recommended)"; option (a) below).** When the `verify` run of C ends neither green nor red, the owner (or the coordinator on the owner's ask) runs one `gh run rerun <run-id> --failed`, and only when the failure is outside the test steps; a failure in a test step is red (V41). "Outside the test steps" is decided from the failed jobs' step names, read from `gh run view <run-id> --json attempt,status,conclusion,jobs`. The test steps are the four of `.github/workflows/verify.yml` at C that run the suites: `Pre-add check` and `Coverage check` (job `native`), `Race` (job `race`) and `Conformance` (job `conformance`). The failure is outside the tests when no step of any job has `conclusion` `failure` under one of those four names: a failed step named `Check out`, `Set up Python`, `Set up Node`, `Set up the preferred Go for tool preparation`, `Prepare pinned tools, dependencies and the conformance runner`, `Set up the cell's Go`, `Set up Go` or `Check native identity`, a job with `conclusion` `failure` and no steps (runner lost before the job began), or a run `cancelled`, or a test step `cancelled` at the job bound with no test step `failure`. The `summary` job's `Fail unless every required job succeeded` step fails whenever another job does, so it is ignored. A failed step whose name is in neither list stops for the owner. The rerun's green counts as V58's green, inside the same hour or V61's one repeat. A second non-green run (`attempt` 2 not green) is red: V41 applies, and no second rerun is issued | before the rerun, `gh run view <run-id> --json attempt,status,conclusion,jobs` is read and every failed step name is matched against the two lists (PLAN Phase 7 step 4 (ii)); after it, `attempt` is 2 and the run is `completed` and `success`; plant P56: the same read over a scratch fixture whose `Race` step has `conclusion` `failure` is classified red and no rerun is issued; plant P57: a fixture whose attempt 2 is `failure` is classified red and a second rerun is refused |
 
 ### Open rows: options as put to the owner
 
@@ -452,6 +477,59 @@ accepted and still allocates about 1.15 GB.
   every `Bounds` literal reviewed, and in-process values the application builds
   are limited too.
 
+**V58, the tag push and the `verify` run of C (~~open,~~ added 2026-12-19).**
+
+*Ruled 2026-12-19, verbatim: "Tag waits for green verify (Recommended)":
+option (a), put with the measured durations (the last 7 green `verify` runs
+took 30 to 37 minutes, one 62 minutes), which answer (c)'s read. Row V58.*
+
+The
+owner's single-certification ruling (V40) fixes one preflight and both pushes
+inside one hour. It does not say whether the tag push waits for `verify` on C.
+Local evidence: `verify.yml` has no tag trigger and no release job, so a tag
+push cannot fail or start anything in CI; the risk is only a published tag on a
+commit whose CI turns red. Per V29 a pushed tag is never moved, so the repair
+would be `v0.2.1` with a `retract v0.2.0` line (PLAN Rollback). I did not read
+a recent `verify` run's duration.
+
+* (a) **The tag push waits for a green `verify` run of C; recommended.** If the
+  run is green inside the hour, push the tag; if not, V61 applies: Phase 6
+  steps 1 and 2 run again at C and the tag line is verified alone. Cost: when CI
+  takes most of the hour, the three-host preflight repeats (the dominant cost of
+  this gate), but no red commit is ever tagged. This keeps V40's original
+  guarantee.
+* (b) **The tag push follows the `main` push inside the hour, whether or not
+  `verify` has finished.** Cost: a red run after the push leaves a public
+  `v0.2.0` on a red commit; the fix is `v0.2.1` and the retraction. This is the
+  literal reading of "within the same hour" and the cheapest in compute.
+* (c) **Measure first, then choose.** Read the duration of the last green
+  `verify` run on `main` (`gh run list`, read-only); if it is under about 40
+  minutes, take (a), otherwise (b). Cost: one read before the ruling; the
+  threshold is a judgement, so the owner would still confirm it.
+
+**V63, a `verify` run of C that ends neither green nor red (~~open,~~ added
+2026-12-19, missing-case review of V58).**
+
+*Ruled 2026-12-19, verbatim: "One rerun if outside tests (Recommended)":
+option (a). Row V63, which also says how "outside the test steps" is decided.*
+
+A run can be cancelled, stop at a
+job's 120-minute bound, or fail in a step that runs no test (runner lost,
+checkout or setup-go failure). C is unchanged, so V41's fix commit has nothing
+to fix.
+
+* (a) *Recommended:* one re-run of the failed jobs on C (`gh run rerun
+  <run-id> --failed`), and only when every failed job's log shows the failure
+  outside the test steps; its green counts as V58's green, inside the same
+  hour or V61's one repeat. A failing test step, or a second non-green run, is
+  red (V41). Cost: a judgement on the log per failure; one more CI run's wait.
+* (b) Any non-green run counts as red: the owner makes a new commit (V41) and
+  the certification runs again. Cost: a full three-host preflight for an
+  infrastructure fault, with no code change to make, so the "fix" commit would
+  be empty or cosmetic.
+* (c) Stop for the owner on each such run and decide then. Cost: the release
+  waits on the owner's next turn, and the hour may lapse (V61).
+
 ## Consequences
 
 * Good, because 0044 P5 gets a released, proxy-resolvable core with the two
@@ -605,6 +683,32 @@ lines match the certified commit and V34's three reads hold.
   1.27.5 floor, and now `StdioWithLimits`, the error-kind change and the value
   cap (0046's rebuild at the move covers it).
 * Grounding is at `23c8bca` and is re-checked in the PLAN's Phase 0.
+* *Note, 2026-12-19 (no row of this record changes).* The owner ruled, verbatim:
+  "Cut go-mcp-lib v0.1.1 now (Recommended)": ~~a release branch from `v0.1.0`
+  carrying `53010eb`~~ *(struck 2026-12-19, text-only fix pass: 0019's R6 ruled
+  no branch and R1 fixes four commits; see the follow-up below)*, tagged `v0.1.1` on the owner's word, recorded in
+  [0019-MADR-accept-a-legacy-ping-that-carries-no-params.md](0019-MADR-accept-a-legacy-ping-that-carries-no-params.md)
+  (amendment of 2026-12-19, rows R1 to R23) and its PLAN's Phase 5. If that tag
+  is pushed before `v0.2.0`, three statements here read differently, and are
+  for this record's own next pass to reconcile: V28 and the O4 discussion
+  present `v0.2.0` as the release that publishes 0019's fix, which `v0.1.1`
+  would publish first; V31's Fixed item for the tolerance would repeat a fix
+  already released in `v0.1.1`, and `main`'s CHANGELOG has no `[0.1.1]` section
+  (~~0019's open question R10~~ *0019's R10, settled 2026-12-19 as the
+  coordinator's default: `v0.1.1` carries its own `[0.1.1]` entry*); and 0016 FR40's "0019's fix stays unpublished",
+  which V28 plans to annotate, would point at `v0.1.1` as well. V24's
+  comparison against `v0.1.0` is unaffected (`v0.1.1` adds no exported
+  declaration, 0019 R2), as are V29 (an annotated `v0.2.0`), V32 (no fleet tag)
+  and V34 (`@latest` names `v0.2.0` once it exists, since Go orders `v0.1.1`
+  below it). V35's pause of "0019 Phase 4 (S5)" is unchanged; 0019's open
+  question R19 may move S5 to a new number, which V35 would then point to.
+  *Follow-up, 2026-12-19:* R19 was ruled ("Move S5 to a new pair 0026
+  (Recommended)"); V35 carries the dated pointer to
+  [0026-MADR-answer-malformed-params-without-ending-the-session.md](0026-MADR-answer-malformed-params-without-ending-the-session.md).
+  0019's R6 was ruled "Tag only (Recommended)", so `v0.1.1` is a tag with no
+  release branch, and R8 "Backport the 1.27.5 pin move (Recommended)", so
+  `v0.1.1` also says `go 1.27.5`; V25's statement about `v0.2.0`'s `go` line is
+  unaffected.
 
 ### Amendment: Phase 0 deviation D1, 2026-12-15
 
@@ -853,3 +957,55 @@ Resolution, recorded in this record:
   and the Completion Criteria.
 
 No other row changes. 0025's rows are decided and tested under 0025.
+
+### Amendment: one certification for the `main` push and the tag, 2026-12-19
+
+The owner answered "do this, yes" to: "Should I amend 0024 and 0025 so one
+three-host preflight certifies both the main push and the v0.2.0 tag (dropping
+P7's re-run), and let 0024 P4 and 0025 P0 run side by side?"
+
+Evidence, read-only, in a scratch clone of `5fe2224` with a fabricated receipt
+and evidence (the fixtures of `scripts/test_cicd_receipt.py`), on this macOS
+machine:
+
+* The receipt is keyed to the commit (`receipts/<commit>.json`,
+  `scripts/cicd_receipt.py:139-140`), not to the ref. `verify_push` resolves a
+  tag line with `<sha>^{commit}` (`:339`). One run fed the `main` line and the
+  annotated-tag line printed `accept` for both and exited 0.
+* The evidence is single use (`:372`, `:276`). `main` verified alone and then
+  the tag line in a second run exited 1: "vulnerability evidence already
+  consumed by an earlier push". A tag line with fresh evidence and the same
+  receipt exited 0. At 3,710 s both receipt and evidence were refused as
+  expired. So the two lines must share one run (row V40), which means the tag
+  exists before `verify-receipt` runs.
+* `.github/workflows/verify.yml` triggers on `pull_request` and `push` to
+  `main`; a tag push starts no workflow, and no release job exists. The global
+  pre-push hook is the disclosure guard only, so it checks both pushes for
+  identifiers and enforces no hour.
+
+Rows changed: V39 and V40 (V40's old steps struck), V41's check cell (the date
+check moves to Phase 6 step 3). Rows added: V58 (~~open~~ *ruled 2026-12-19, "Tag waits for green verify
+(Recommended)"*: whether the tag push waits for `verify` on C), V59 (main first), V60 (main rejected or C changes),
+V61 (the hour lapses between the pushes), V62 (0025's Phase 0 beside this
+PLAN's Phase 4). V29 and V30 stand as written: V29's "after V40's gate" now
+reads as the single certification, and V30's "the sequences before each push
+are V39 and V40" still names the right rows. Plants P16, P19, P20 and P21 stand;
+P16 stays at the tag check, P21 moves to Phase 6 step 3; P53 and P54 are added *(P53 and P54 were added
+by D10; the PLAN's Completion Criteria carry them, and V58's ruling added P55,
+2026-12-19)*.
+Mirror: 0025 H29, H26 and the new H35, H36.
+
+What the single certification does not cover, and where it lands:
+
+* The tag pushed before `main`, or `main` rejected: V59, V60.
+* CI red on C after the tag exists: V58 (~~open~~ *ruled, below*). If the tag was only local, V60.
+  *Amended 2026-12-19:* V58 is ruled ("Tag waits for green verify
+  (Recommended)"): the tag is pushed only after a green run of C, so a red run
+  meets only a local tag (V60, V41). A run neither green nor red is V63
+  (*ruled 2026-12-19:* one `gh run rerun --failed` when the failure is outside
+  the test steps; a test-step failure is red).
+* The hour lapsing between the pushes: V61.
+* C changed by a fix commit after the tag was created locally: V60 (delete the
+  unpushed tag, recut).
+* The tag created before `verify-receipt` runs, for an unpushed commit: harmless
+  locally; the date check (V41) and `HEAD` equal to C come first.

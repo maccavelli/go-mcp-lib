@@ -120,12 +120,17 @@ a deviation. All at `9873368`, whose source equals `23c8bca`'s:
   or `do phase N`.
 * The 0024 amendment is re-accepted (2026-12-15), and 0024's Phase 4 is
   complete before this PLAN's Phase 1 starts; this PLAN's Phases 0 to 3
-  complete before 0024's Phase 5 starts (H26).
+  complete before 0024's Phase 5 starts (H26). *Amended 2026-12-19 (H36):*
+  this PLAN's Phase 0 may start once 0024's Phase 3 is committed (`5fe2224`),
+  beside 0024's Phase 4; Phase 1 still waits for 0024's Phase 4 to be
+  committed.
 * Phase 4 here is 0024's Phase 5, and needs both PLANs' Phases 1 to 3 (0024's
   1 to 4) complete. Phase 5 needs the owner's commit of Phase 4, the three
   hosts reachable through `run-heavy` and `run-on-host`, and no other heavy
-  run queued on any of them. Phase 6 needs the owner's annotated tag on the
-  certified commit.
+  run queued on any of them. ~~Phase 6 needs the owner's annotated tag on the
+  certified commit.~~ *Amended 2026-12-19 (H35):* Phase 5 needs the owner's
+  annotated tag on the certified commit (its step 3), and Phase 6 starts after
+  `main` is pushed.
 
 ## Implementation Steps
 
@@ -140,13 +145,31 @@ never in the tree, and each is seen failing. Heavy runs follow MADR H28.
 
 ### Phase 0: re-ground and probes (read-only, plus a scratch clone)
 
-1. `git status --porcelain` is empty; `git log --name-only` from `9873368` to
+1. ~~`git status --porcelain` is empty;~~ `git log --name-only` from `9873368` to
    HEAD lists only records and the files of 0024's PLAN Scope. Read every
    Grounding Reference line at HEAD; record drift as a deviation (drift that
    0024's Phases 1 to 4 caused, where the cited code keeps its meaning, is
-   recorded with its new line numbers, and is not a stop). Confirm in 0024's
+   recorded with its new line numbers, and is not a stop). ~~Confirm in 0024's
    PLAN Execution Record that its Phase 4 is complete and its Phase 5 has not
-   started; otherwise this PLAN's Phase 1 waits.
+   started; otherwise this PLAN's Phase 1 waits.~~ *Amended 2026-12-19 (H36):*
+   this phase runs beside 0024's Phase 4 and writes no file in the tree. It
+   reads the committed `HEAD` through a scratch clone (`git clone` of the
+   working repository, so uncommitted Phase 4 edits are not in it), and
+   `git rev-parse HEAD` is `5fe2224` or a descendant whose log names only
+   records and Scope files. The working tree's `git status --porcelain` may
+   list only paths 0024's Phase 4 writes (`CHANGELOG.md`, `docs/README.md`,
+   doc comments in the files its steps 1 and 3 name, the 0016 and 0019 records
+   and 0024's own pair; *added 2026-12-19, text-only fix pass, owner ruling
+   "Text-only fix, I re-check (Recommended)": also the 0025 and 0026 pairs and
+   the `docs/README.md` rows for them, which are record edits; if they are
+   committed before Phase 0 runs, they do not appear at all*); any other path is
+   a stop. Confirm in 0024's PLAN
+   Execution Record that Phase 3 is complete and committed and that its Phase 5
+   has not started. This PLAN's Phase 1 waits for 0024's Phase 4 commit; at its
+   start it re-reads the Grounding Reference lines for `CHANGELOG.md` and
+   `docs/architecture.md`, which Phase 4 changes and a clone of `5fe2224` does
+   not show. The record entry for this phase goes into this PLAN's Execution
+   Record only after 0024's Phase 4 is committed.
 2. In a scratch clone of HEAD, repeat PR-1 to PR-4 (MADR) and add: PR-2's
    frames on a modern-era raw session (H12, H13), recording the reply as the
    client's error returns it; PR-1's prototype on `prompts/get`,
@@ -162,10 +185,15 @@ never in the tree, and each is seen failing. Heavy runs follow MADR H28.
    and `./codec` in scratch clones of the base tag and of HEAD (the base is
    `v0.1.0` under H26; `v0.2.0` under H34's fallback), each to a scratch file;
    `git diff --no-index` per package, each read in full.
-4. `run-heavy --status` and the fleet queues hold no other heavy run.
+4. `run-heavy --status` and the fleet queues hold no other heavy run
+   *(amended 2026-12-19, H36: this phase starts no heavy run: step 2's tests
+   are single-package `go test ./mcp` on the session host (H28), and step 3
+   reads `go doc`; the status is read and recorded only, because 0024's
+   Phase 4 may hold a `run-heavy` slot)*.
 
 Exit criterion: no blocker; drift, probe results and the API baseline
-recorded.
+recorded *(amended 2026-12-19: and `git status --porcelain` lists no path this
+phase wrote)*.
 
 ### Phase 1: red-first tests
 
@@ -293,31 +321,62 @@ This phase is 0024's Phase 6 (H26).
    through `run-on-host`). Nothing runs on WSL. Exit 0, exactly three legs, no
    log line naming `wsl` or `--distro`.
 2. `make vuln-evidence` through `run-heavy`, exit 0.
-3. Write the line `refs/heads/main <C> refs/heads/main <origin/main SHA>` to a
+3. ~~Write the line `refs/heads/main <C> refs/heads/main <origin/main SHA>` to a
    scratch file with the file tool; `make verify-receipt` with that file on
-   stdin, exit 0 and `accept refs/heads/main <C>`.
+   stdin, exit 0 and `accept refs/heads/main <C>`.~~ *Amended 2026-12-19 (H35;
+   0024 V40, V41, V59, V60):* as 0024's Phase 6 step 3: `HEAD` equals C; the
+   CHANGELOG date check (0024 V41, plant P21); the owner's annotated tag on C
+   on an explicit ask; then one file with both the `main` line and the tag
+   line, `make verify-receipt` with it on stdin, exit 0 and an `accept` line
+   for each (one run, because the evidence is single use). Plants are 0024's
+   P20, P21 and P53.
 4. The global pre-push disclosure guard over the outgoing commits (H30), fed
-   its ref line from a file.
-5. The owner pushes `main` on an explicit ask, within the hour of steps 1 and
+   its ref line from a file *(amended 2026-12-19: once per line)*.
+5. ~~The owner pushes `main` on an explicit ask, within the hour of steps 1 and
    2; past the hour, steps 1 to 3 repeat. The `verify` run of C is green; a
-   red run or a red preflight is a fix commit, then Phases 4 and 5 again.
+   red run or a red preflight is a fix commit, then Phases 4 and 5 again.~~
+   *Amended 2026-12-19 (H35):* as 0024's Phase 6 step 5: the owner pushes `main`
+   on an explicit ask inside the hour of steps 1 and 2; past the hour, steps 1
+   to 4 repeat; a rejected push or any change of C voids the run (the owner
+   deletes the unpushed local tag on an explicit ask, then Phases 4 and 5 run
+   again); a red preflight or red `verify` is a fix commit, then Phases 4 and 5
+   again.
 
-Exit criterion: certified three-leg receipt; `verify-receipt` accepted C;
-green `verify` run on C.
+Exit criterion: certified three-leg receipt; ~~`verify-receipt` accepted C;
+green `verify` run on C~~ *(amended 2026-12-19)* `verify-receipt` accepted the
+`main` line and the tag line of C in one run, and `main` pushed inside the
+hour.
 
-### Phase 6: the owner's tag, its gates and the tag push
+### Phase 6: the tag push and its check
 
-This phase is 0024's Phase 7 (H26).
+This phase is 0024's Phase 7 (H26). *Amended 2026-12-19 (H35):* it no longer
+gates; Phase 5 certified the tag. Steps 1 to 4 are struck and replaced.
 
-1. The CHANGELOG's version heading date equals `git show -s --format=%cs <C>`.
-2. The owner runs `git tag -a <version> <C>` on an explicit ask; `HEAD` stays
-   at C.
-3. `make preflight` again at C, checked as Phase 5 step 1; `make
+1. ~~The CHANGELOG's version heading date equals `git show -s --format=%cs <C>`.~~
+   Moved to Phase 5 step 3.
+2. ~~The owner runs `git tag -a <version> <C>` on an explicit ask; `HEAD` stays
+   at C.~~ Moved to Phase 5 step 3.
+3. ~~`make preflight` again at C, checked as Phase 5 step 1; `make
    vuln-evidence` again; `make verify-receipt` fed, from a file, the line
    `refs/tags/<version> <tag object SHA> refs/tags/<version> 0000000000000000000000000000000000000000`,
-   exit 0 and `accept refs/tags/<version> <C>`; the disclosure guard.
-4. The owner runs `git push origin <version>` on an explicit ask, within the
-   hour.
+   exit 0 and `accept refs/tags/<version> <C>`; the disclosure guard.~~ Dropped:
+   Phase 5's one run certifies the tag.
+4. ~~The owner runs `git push origin <version>` on an explicit ask, within the
+   hour.~~ *Amended:* as 0024's Phase 7 step 4: `git ls-remote origin
+   refs/heads/main` prints C (0024 V59, plant P54); the tag push waits as
+   0024's ~~open~~ row V58 ~~will rule~~ *rules (2026-12-19, verbatim: "Tag
+   waits for green verify (Recommended)"): for a green `verify` run of C, read
+   as 0024's Phase 7 step 4 (ii), plant P55; a red run is 0024 V41; a run
+   neither green nor red is 0024 V63 (~~open; until ruled it stops for the
+   owner~~ *ruled 2026-12-19, verbatim: "One rerun if outside tests
+   (Recommended)": one `gh run rerun --failed` only when no `Pre-add check`,
+   `Coverage check`, `Race` or `Conformance` step failed, read as 0024's Phase 7
+   step 4 (ii); plants P56 and P57; a test-step failure or a second non-green run
+   is red*)*; the clock reads inside the hour of Phase 5 steps 1 and 2, or those
+   steps run again (*once; a second lapse stops for the owner*) and
+   `verify-receipt` is fed the tag line alone (0024 V61); then the owner runs
+   `git push origin <version>` on an explicit ask. ~~Not executable until V58
+   is ruled.~~
 5. `git ls-remote --tags origin refs/tags/<version> 'refs/tags/<version>^{}'`
    prints two lines, and the `^{}` SHA equals C.
 
@@ -374,6 +433,8 @@ Exit criterion: the reads hold and the program builds.
 | H30 | disclosure guard | 5, 6 |
 | H31 | `git diff --name-only 23c8bca` against both Scope lists | 4 |
 | H34 | if invoked: 0024 Phase 5 step 2 lists two names; `git diff --name-only` within 0024's Scope; Phase 0 step 3 and Phase 4 against `v0.2.0` | 0, 4 |
+| H35 | one `verify-receipt` run over the `main` line and the tag line; 0024's P20, P21, P53, P54; 0024 rows V58 ~~(open)~~ (*ruled 2026-12-19: green `verify` of C before the tag push; P55*) to V61; 0024 V63 (~~open~~ *ruled 2026-12-19; P56, P57*) | 5, 6 |
+| H36 | Phase 0 step 1 as amended; `git status --porcelain` after Phase 0 lists no path it wrote | 0 |
 
 ## Verification
 
@@ -384,8 +445,12 @@ Exit criterion: the reads hold and the program builds.
   check-records`, `make markdownlint` exit 0; the four-name comparison; P16
   caught.
 * Phase 5: `make preflight` exit 0 with three legs; `make vuln-evidence` and
-  `make verify-receipt` exit 0; `verify` green on C.
-* Phases 6 and 7: the second gate, the `ls-remote` read and the proxy reads.
+  `make verify-receipt` exit 0; `verify` green on C *(amended 2026-12-19:
+  `verify-receipt` exit 0 over the `main` line and the tag line in one run;
+  `verify` per 0024 row V58)* *(amended 2026-12-19, V58 ruled: `verify` green
+  on C before the tag push)*.
+* Phases 6 and 7: ~~the second gate~~ *(amended 2026-12-19: the `main`-at-C read
+  and the clock check)*, the `ls-remote` read and the proxy reads.
 
 ## Rollback
 
@@ -410,8 +475,10 @@ Exit criterion: the reads hold and the program builds.
 * [ ] The repeat-race runs passed on this macOS machine and the Linux machine.
 * [ ] `make preflight` certified the joint candidate on three hosts; `verify`
   green.
-* [ ] The annotated tag on origin, peeled to the certified commit, after the
-  second gate.
+* [ ] The annotated tag on origin, peeled to the certified commit, ~~after the
+  second gate~~ *(amended 2026-12-19, H35: after the one certification, with
+  0024 row V58 ruled)* *(V58 ruled 2026-12-19: and after a green `verify` run
+  of C)*.
 * [ ] The proxy resolves the tag, `@latest` names it, and Phase 7's program
   builds.
 * [ ] The findings reported to the coordinator.
@@ -447,3 +514,33 @@ for the new facts were at `9873368` and in go-sdk `v1.8.0`'s module cache;
 magictools facts were read from a scratch copy of 0044 at `4544c76`. A scratch
 checker compared both pairs' state tables with their maps (results and checks
 in the hand-back to the coordinator).
+
+### Deviation (2026-12-19), ruled: one certification, and Phase 0 beside 0024's Phase 4
+
+Mirror of 0024 PLAN's deviation D10 (see that file's Execution Record); the
+evidence is there. The owner, 2026-12-19, verbatim: "do this, yes", to "Should I
+amend 0024 and 0025 so one three-host preflight certifies both the main push
+and the v0.2.0 tag (dropping P7's re-run), and let 0024 P4 and 0025 P0 run side
+by side?"
+
+Done (records only): Prerequisites; Phase 0 steps 1 and 4 and its exit
+criterion (Phase 0 may start once 0024's Phase 3 is committed, writes no tree
+file, and its record entry waits for 0024's Phase 4 commit; Phase 1 still
+waits for it); Phase 5 steps 3 to 5 and its exit criterion; Phase 6 steps 1 to
+4 struck (step 4 reworded); the row-to-check map (H35, H36); Verification and
+the Completion Criteria. Shared files between 0024's Phase 4 and this Phase 0:
+none (Phase 0 writes nothing; Phase 4 writes `CHANGELOG.md`, `docs/README.md`,
+source doc comments, the 0016 and 0019 records and 0024's pair). Not done: 0024
+row V58 (the tag push and the `verify` run of C) is open, so Phase 6 step 4 is
+not executable until the owner rules.
+
+Ruled, 2026-12-19 (records only): the owner ruled 0024's V58, verbatim: "Tag
+waits for green verify (Recommended)". Phase 6 step 4, the row-to-check map
+(H35), Verification and the Completion Criteria are annotated to mirror 0024;
+the MADR's H35 and its amendment note likewise. 0024's new open row V63 (a
+`verify` run neither green nor red) is followed here, not restated.
+
+Ruled, 2026-12-19, V63 (records only): the owner ruled 0024's V63, verbatim:
+"One rerun if outside tests (Recommended)". Phase 6 step 4 and the row-to-check
+map (H35) are annotated to mirror 0024; the MADR's H35 and its notes likewise.
+No row of this pair is open.
