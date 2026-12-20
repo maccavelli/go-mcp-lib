@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-19
+date: 2026-12-20
 associated-madr: "0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md"
 ---
 
@@ -97,6 +97,14 @@ In:
 * *Amended 2026-12-18 (deviation D3):* `CLAUDE.md`, changed by `573ac17` (the
   branch-gates wording), is a separate owner commit, recorded here and left
   outside the V35 scope check. It is not part of this build.
+* *Amended 2026-12-20 (MADR V64; owner ruling, verbatim: "Into 0024 Phase
+  4/5"):* `scripts/test_make_tasks.py`, for V64's test fix only (Phase 4 step
+  6): one helper that keeps the platform's home variables in a cleared
+  environment, its use at each cleared environment, and
+  `test_cleared_environment_keeps_home`. Nothing else in that file;
+  `scripts/make_tasks.py` stays out. The file is shared with the later 0027
+  pin commit (its CI goal's tests, 0027 N9), which adds to this edit and never
+  rewrites it.
 
 Out: every other source, test, script, gate, profile or workflow file; any
 emitter logic, profile, schema input, pin or exported declaration of the
@@ -192,6 +200,42 @@ deviation. All at `23c8bca`:
   Phase 3 is committed (`5fe2224`); 0025's Phase 1 waits for Phase 4's commit.
 * *Amended 2026-12-15 (V57):* Phase 5 starts only after 0025's Phases 1 to 3
   are complete, unless the owner has invoked 0025 H34's fallback.
+* *Amended 2026-12-20 (owner ruling, verbatim: "Move the pin to npm 12.2.3"):*
+  Phase 5 also starts only after the npm pin move of
+  [0027-PLAN-move-the-npm-pin-to-12-2-3.md](0027-PLAN-move-the-npm-pin-to-12-2-3.md)
+  is committed on `main` as its own commit, with its PLAN's exit criterion met.
+  Until then `setup.npm` and `setup.conformance` fail on every host whose npm is
+  12.2.3, and Phase 6's preflight runs setup on all three legs. ~~How the V35
+  scope check of Phase 5 step 2 treats that commit's paths is 0027's open row
+  N13; Phase 5 does not start while it is open.~~ *Amended 2026-12-20: 0027
+  N13 is ruled, verbatim "Skip the pin commit by SHA (Recommended)"; Phase 5
+  step 2 checks the ranges on either side of that commit (V35).*
+* *Added 2026-12-20 (owner ruling, verbatim: "Fix in v0.2.0 via a 0019 phase
+  (Recommended)"):* Phase 5 also starts only after the Phase 6 commit of
+  [0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md](0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md)
+  is on `main` (0019 rows L1 to L20; *amended 2026-12-20: L10 widened it from
+  L17 to L20*), ~~and after 0019's open row L13 (how Phase
+  5 step 2 treats that commit's paths) is ruled~~ *(amended 2026-12-20: L13 is
+  ruled, verbatim "Skip it by SHA, like the pin commit (Recommended)"; Phase 5
+  step 2 skips that commit by SHA, as it skips the 0027 pin commit)*.
+* *Added 2026-12-20: the phase order for `v0.2.0`* (the owner's "Switch to
+  v0.2.0 (Recommended)" drives 0024, 0025, 0019 and 0027 side by side; each
+  step waits for the owner's word for its phase, and each commit is the
+  owner's):
+  1. this PLAN's Phase 4, with V64's Windows test fix (step 6), committed;
+  2. 0019's Phase 6 (the outbound half of the ping fix), its own commit;
+  3. 0025's Phases 1 to 3 (0025's Phase 0 has run, beside Phase 4);
+  4. the 0027 npm pin commit;
+  5. the joint Phase 5 (0025's Phase 4), then Phase 6 (the single three-host
+     preflight that certifies the `main` push and the tag), Phase 7 (the tag
+     push) and Phase 8 (the proxy check).
+
+  Steps 2 and 3 are in this order because 0025 H06's `params-absent` case (a
+  legacy `ping` without params through installed layers) is green only once
+  0019's Phase 6 has landed; step 4 comes after them because the pin commit's
+  refresher publishes in the live checkout and runs only while it is clean
+  between two phases' commits (0027 N11); step 1 comes first so that the
+  Windows legs of 0027's gates and of Phase 6's preflight meet V64's fix.
 
 ## Implementation Steps
 
@@ -454,10 +498,31 @@ to P52); the diff names only Scope files.
 5. Report to the coordinator, without editing magictools: the MADR's facts for
    0044 (More Information), the A20 middleware observation (V21), and the 0046
    Y7 wording.
+6. *Added 2026-12-20 (V64; owner ruling, verbatim: "Into 0024 Phase 4/5").*
+   The Windows home-directory fix in `scripts/test_make_tasks.py`, test only:
+   (i) Re-read `scripts/make_tasks.py:190` and every `patch.dict(os.environ,
+   …, clear=True)` in the test file at HEAD (at `93a5d1f`: `:54`, `:62`,
+   `:80`, `:88`, `:169`, `:245`, `:253`, `:292`, and the CI cases at
+   `:406-432`). (ii) Red: at HEAD, `python -B scripts/test_make_tasks.py` on
+   the Windows laptop through `~/.agents/skills/available-dev-hosts/scripts/run-on-host
+   --need windows --with-git` (native, never WSL), output to a scratch log,
+   exit status captured first: exit 1 with `RuntimeError: Could not determine
+   home directory.` errors. (iii) Add one helper that returns the subset of
+   `os.environ` holding `HOME`, `USERPROFILE`, `HOMEDRIVE` and `HOMEPATH`
+   (each only when present), merge it into every cleared environment that
+   reaches `make_tasks.main`, and add `test_cleared_environment_keeps_home`.
+   (iv) Green: the same command on the Windows laptop, exit 0; `python3 -B
+   scripts/test_make_tasks.py` on this macOS machine, exit 0. (v) Plant P58,
+   on a scratch copy: the helper returns `{}`; `test_cleared_environment_keeps_home`
+   fails on this macOS machine with a `FAIL` naming the missing variable, and
+   on the Windows laptop the `Path.home()` errors return. (vi) `git diff --
+   scripts/test_make_tasks.py` changes only the helper, its uses and the new
+   test.
 
 Exit criterion: the CHANGELOG entry names both helpers, `ResourceError`,
 `StdioWithLimits`, the lift, the value cap, V54's error-kind changes and every
-behaviour ruled; the comments and annotations read back.
+behaviour ruled; the comments and annotations read back. *Added 2026-12-20:*
+and V64's red and green seen on the Windows laptop, P58 caught.
 
 *Amended 2026-12-15 (V57).* After this phase, 0025's Phases 1 to 3 run under
 0025's PLAN; 0025's Phase 3 adds its Added item (`RedactMeta`,
@@ -467,7 +532,11 @@ behaviour ruled; the comments and annotations read back.
 of the committed `HEAD`) may run while this phase is under way. This phase
 writes no 0025 file; Phase 0 writes no file in the tree. No tree file is shared:
 `docs/README.md` is written by this phase only, and 0025's record entry for
-Phase 0 goes in after this phase is committed. This phase's `docs-check` and
+Phase 0 goes in after this phase is committed. *(Note, 2026-12-20: overtaken.
+The owner's "Switch to v0.2.0 (Recommended)" drives the records side by side,
+and 0025's Phase 0 entry is recorded now, in a records-only pass; it changes
+no file this phase writes except the 0019, 0024, 0025 and 0027 records and
+their `docs/README.md` rows, which are record edits.)* This phase's `docs-check` and
 `markdownlint` runs go through `run-heavy` as before; Phase 0 starts no heavy
 run. 0025's Phase 1 still waits for this phase's commit.
 
@@ -480,7 +549,31 @@ run. 0025's Phase 1 still waits for this phase's commit.
 2. `git diff --name-only 23c8bca` names only Scope files (V35) *(amended
    2026-12-15, V57: files in the union of this Scope and 0025's PLAN Scope;
    amended 2026-12-18, D3: `CLAUDE.md` is left out of the check as a separate
-   owner commit)*;
+   owner commit)*; *amended 2026-12-20 (V35; 0027 N13, verbatim "Skip the pin
+   commit by SHA (Recommended)"):* with P the 0027 pin commit,
+   `git diff --name-only 23c8bca P^` and `git diff --name-only P <candidate>`
+   each name only files in that union (`CLAUDE.md` left out), and
+   `git diff --name-only P^ P` equals 0027's commit list (its PLAN's step 9).
+   ~~How 0019's Phase 6 commit is treated is 0019's row L13, written in here by
+   amendment once ruled.~~ *Amended 2026-12-20 (0019 L13, verbatim: "Skip it by
+   SHA, like the pin commit (Recommended)"):* with Q 0019's Phase 6 commit (it
+   lands after Phase 4 and before P; `git merge-base --is-ancestor Q P` exits
+   0), the check runs three ranges, `git diff --name-only 23c8bca Q^`,
+   `git diff --name-only Q P^` and `git diff --name-only P <candidate>`, each
+   naming only files in that union (`CLAUDE.md` left out); `git diff
+   --name-only Q^ Q` equals 0019 Phase 6's staged list (`mcp/middleware_bridge.go`,
+   `mcp/ping_params_test.go`, `tools/test-inventory.json`, the two 0019
+   records and `docs/README.md`); and `git diff --name-only P^ P` equals
+   0027's list. Plant P59, run before the check: a scratch name list
+   for the range after P with `scripts/prepare.py` added is reported as outside
+   Scope, and a scratch list for P with one extra path is reported as unequal
+   to 0027's list; *plant P60 (added 2026-12-20), also run before the check:* a
+   scratch check with Q left out of the skip (the two ranges `23c8bca P^` and
+   `P <candidate>` only) reports `mcp/middleware_bridge.go` and
+   `mcp/ping_params_test.go` as outside Scope; a scratch list for the range
+   `Q P^` with `scripts/prepare.py` added is reported as outside Scope; a
+   scratch list for Q with one extra path (`mcp/dispatch.go`) is reported as
+   unequal to 0019's list;
    `git diff 23c8bca -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is
    empty (V26); V24's comparison repeated at the candidate, whose added names
    against Phase 0's HEAD output are exactly `mcp.ResourceError` and
@@ -496,7 +589,8 @@ run. 0025's Phase 1 still waits for this phase's commit.
 This phase is 0025's Phase 4 (V57); its gates include 0025's tests.
 
 Exit criterion: all gates exit 0; staged set equals Scope (*amended
-2026-12-15:* lies within both Scope lists); P47 caught.
+2026-12-15:* lies within both Scope lists); P47 caught (*added 2026-12-20:*
+and P59 and P60).
 
 ### Phase 6: three-host gates and the `main` push (V39)
 
@@ -667,7 +761,8 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 | V62 | 0025 Phase 0 writes no tree file; `git status --porcelain` after it | 4 |
 | V31, V41 | CHANGELOG read back; markdownlint; docs-check; the date check; P21 | 4, 5, ~~7~~ 6 (*amended 2026-12-19*) |
 | V34 | proxy reads; P17 | 8 |
-| V35 | `git diff --name-only 23c8bca` (*amended 2026-12-15:* against the union of both Scope lists; *amended 2026-12-18, D3:* `CLAUDE.md` excluded) | 5 |
+| V35 | `git diff --name-only 23c8bca` (*amended 2026-12-15:* against the union of both Scope lists; *amended 2026-12-18, D3:* `CLAUDE.md` excluded; *amended 2026-12-20, 0027 N13:* the ranges either side of the pin commit P, and P's own list equal to 0027's; P59; ~~0019's Phase 6 commit per 0019 L13 once ruled~~ *amended 2026-12-20, 0019 L13 ruled:* the three ranges around Q and P, Q's own list equal to 0019 Phase 6's, `Q` an ancestor of `P`; P60) | 5 |
+| V64 | the Windows red and green of `scripts/test_make_tasks.py`; `test_cleared_environment_keeps_home`; P58 (added 2026-12-20) | 4 |
 | V36 | run logs; `run-heavy --status` | 0, 2, 3, 6, 7 |
 | V37 | `make coverage-check`, `make inventory-check`; P15 | 2, 3, 5 |
 | V38 | disclosure guard | 6, 7 |
@@ -722,13 +817,13 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 ## Completion Criteria
 
 * [ ] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
-* [ ] Every decided row ~~V01 to V56~~ ~~V01 to V57~~ V01 to V63 (*amended
+* [ ] Every decided row ~~V01 to V56~~ ~~V01 to V57~~ ~~V01 to V63~~ V01 to V64 (*amended 2026-12-20: V64*; *amended
   2026-12-15; amended 2026-12-19, text-only fix pass, owner ruling "Text-only fix,
   I re-check (Recommended)": V58 to V63 are decided rows of the MADR, and no
   row's decision changes*)
   checked or recorded out of scope with its reason.
-* [ ] ~~P1 to P46~~ ~~P1 to P47~~ ~~P1 to P49~~ ~~P1 to P52~~ ~~P1 to P54~~ ~~P1 to P55~~ P1
-  to P57 (*amended 2026-12-15; amended 2026-12-18, D8; amended 2026-12-19, D9;
+* [ ] ~~P1 to P46~~ ~~P1 to P47~~ ~~P1 to P49~~ ~~P1 to P52~~ ~~P1 to P54~~ ~~P1 to P55~~ ~~P1
+  to P57~~ ~~P1 to P59~~ P1 to P60 (*amended 2026-12-20: P58 (V64), P59 (V35) and P60 (V35, 0019 L13)*; *amended 2026-12-15; amended 2026-12-18, D8; amended 2026-12-19, D9;
   amended 2026-12-19, D10: P53 and P54; amended 2026-12-19, V58 ruled: P55;
   amended 2026-12-19, V63 ruled: P56 and P57*)
   seen failing on scratch copies.
@@ -2157,3 +2252,30 @@ plants P56 and P57), its options section and the "does not cover" list
 annotated; this PLAN's Phase 7 step 4 (ii), the row-to-check map and the
 Completion Criteria (P1 to P57) amended; 0025 H35 mirrors it. No row of this
 pair is open. Not done: P56 and P57 are not run (plants run at execution).
+
+### Record pass, 2026-12-20 (records only): the `v0.2.0` path
+
+Owner rulings of 2026-12-20, verbatim: "Into 0024 Phase 4/5" (the Windows
+test defect); "Skip the pin commit by SHA (Recommended)" (0027 N13); "Fix in
+v0.2.0 via a 0019 phase (Recommended)" (0019's outbound half); "Split H13 into
+two eras (Recommended)" (0025 only). Done: MADR row V64 added and V35 amended,
+a dated More Information note; this PLAN's Scope (`scripts/test_make_tasks.py`),
+Prerequisites (the 0027 N13 bullet, the 0019 Phase 6 prerequisite, the phase
+order), Phase 4 step 6 and its exit criterion, Phase 4's V62 note, Phase 5
+step 2 and its exit criterion, the row-to-check map (V35, V64) and the
+Completion Criteria (V01 to V64, P1 to P59; *P60 added by the second pass of the same day below*). The MADR and this PLAN stay
+`accepted`: every row is decided, and Phase 5's start waits on 0019's open row
+L13 through the Prerequisites, not on a row of this pair. Not done: nothing
+built; P58 and P59 run at execution.
+
+### Record pass, 2026-12-20, second (records only): 0019 L13 ruled
+
+The owner ruled 0019's L13, verbatim: "Skip it by SHA, like the pin commit
+(Recommended)". Done: MADR row V35 amended (its check text: three ranges around
+Q, 0019's Phase 6 commit, and P, the 0027 pin commit, Q's own list equal to
+0019 Phase 6's, Q an ancestor of P; plant P60); this PLAN's Prerequisites (the
+0019 bullet: L13 ruled, the rows widened to L1 to L20 by L10's ruling "Cover
+both in Phase 6 (Recommended)"), Phase 5 step 2 and its exit criterion, the
+row-to-check map (V35) and the Completion Criteria (P1 to P60). Phase 5 no
+longer waits on L13. The MADR and this PLAN stay `accepted`. Not done: nothing
+built; P60 runs at execution with P59.

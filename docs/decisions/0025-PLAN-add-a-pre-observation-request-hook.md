@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-15
+date: 2026-12-20
 associated-madr: "0025-MADR-add-a-pre-observation-request-hook.md"
 ---
 
@@ -131,6 +131,25 @@ a deviation. All at `9873368`, whose source equals `23c8bca`'s:
   certified commit.~~ *Amended 2026-12-19 (H35):* Phase 5 needs the owner's
   annotated tag on the certified commit (its step 3), and Phase 6 starts after
   `main` is pushed.
+* *Amended 2026-12-20 (owner ruling, verbatim: "Move the pin to npm 12.2.3"):*
+  Phase 4 (0024's Phase 5) also starts only after the npm pin move of
+  [0027-PLAN-move-the-npm-pin-to-12-2-3.md](0027-PLAN-move-the-npm-pin-to-12-2-3.md)
+  is committed on `main` as its own commit, with its PLAN's exit criterion met,
+  and after 0027's open row N13 (how the scope check of Phase 4 step 2 treats
+  that commit's paths) is ruled. 0024's PLAN carries the same prerequisite.
+  *Amended 2026-12-20: N13 is ruled, verbatim "Skip the pin commit by SHA
+  (Recommended)" (Phase 4 step 2, H31).*
+* *Added 2026-12-20 (owner ruling on 0019, verbatim: "Fix in v0.2.0 via a 0019
+  phase (Recommended)"):* Phase 1 also waits for the Phase 6 commit of
+  [0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md](0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md):
+  H06's `params-absent` case sends a legacy `ping` without params through
+  installed layers, which `93a5d1f` refuses (Phase 0's corrected N1). ~~Phase 4
+  also waits for 0019's open row L13 to be ruled.~~ *(Amended 2026-12-20: L13
+  is ruled, verbatim "Skip it by SHA, like the pin commit (Recommended)"; Phase
+  4 step 2 skips 0019's Phase 6 commit by SHA.)* The full phase order for
+  `v0.2.0` is in 0024's PLAN Prerequisites: 0024 Phase 4, 0019 Phase 6, this
+  PLAN's Phases 1 to 3, the 0027 pin commit, then the joint Phase 4 (0024's
+  Phase 5) and Phases 5 to 7.
 
 ## Implementation Steps
 
@@ -169,7 +188,10 @@ never in the tree, and each is seen failing. Heavy runs follow MADR H28.
    start it re-reads the Grounding Reference lines for `CHANGELOG.md` and
    `docs/architecture.md`, which Phase 4 changes and a clone of `5fe2224` does
    not show. The record entry for this phase goes into this PLAN's Execution
-   Record only after 0024's Phase 4 is committed.
+   Record only after 0024's Phase 4 is committed. *(Note, 2026-12-20: overtaken
+   by the owner's "Switch to v0.2.0 (Recommended)", which drives the records
+   side by side; the entry was recorded on 2026-12-20, before that commit, in a
+   records-only pass. See the dated note in the Execution Record.)*
 2. In a scratch clone of HEAD, repeat PR-1 to PR-4 (MADR) and add: PR-2's
    frames on a modern-era raw session (H12, H13), recording the reply as the
    client's error returns it; PR-1's prototype on `prompts/get`,
@@ -211,7 +233,15 @@ phase wrote)*.
    recorded as characterizations: H06, H11 (no value is quoted today, PR-2),
    H12 and H13 (go-sdk's refusal and the unchanged reply), H19 (the stub
    forwards the same value), H21. Any other result is recorded with its
-   reason; production code is not broken to make a red.
+   reason; production code is not broken to make a red. *Amended 2026-12-20
+   (H06, H12, H13 as ruled):* H13's three cases are green characterizations
+   (`meta-string-legacy` answered `-32602`; `meta-string-modern` ends the
+   session with no reply; `name-number` answered `-32602` in both eras);
+   H12's `reply-unchanged` is checked on the error chain; H06's
+   `params-absent` and `params-absent-null` cases are green only because
+   0019's Phase 6 is on `main` (a red there means that prerequisite is
+   missing: stop); H06's in-package typed-nil case is red against the stub
+   only if the stub reads `_meta`, and is otherwise green.
 
 Exit criterion: every decided row has a test; every red is the red the row
 expects.
@@ -266,14 +296,18 @@ expects.
      added names, reports `RedactedMeta` missing (H23, H26). Run with Phase 4.
    * P17: with nothing registered, the strip helper returns a copy of the
      request: `TestRedactMetaUnusedUnchanged` fails on identity (H19).
+   * P18 (*added 2026-12-20, H06*): the `paramsAbsent` test removed from the
+     strip, so it calls `GetMeta()` on a typed-nil params value:
+     `TestRedactMetaEveryMethod`'s in-package typed-nil case fails (the panic
+     is recovered and reported as a `FAIL` line naming the case).
 4. Repeat race (H28): every new test that starts goroutines
    (`TestRedactMetaRegistration` included; `TestStripMetaFailsClosed`
    excluded), `-race -count=50` with `GOMAXPROCS=2`, on this macOS machine
    through `run-heavy` and on the Linux machine through `run-on-host`, one at
    a time. Exit 0 each.
 
-Exit criterion: `go test ./mcp` green; P1 to P15 and P17 caught (P16 in Phase
-4); both repeat-race runs exit 0.
+Exit criterion: `go test ./mcp` green; P1 to P15, P17 and (*added 2026-12-20*)
+P18 caught (P16 in Phase 4); both repeat-race runs exit 0.
 
 ### Phase 3: docs, comments and CHANGELOG
 
@@ -300,7 +334,15 @@ This phase is 0024's Phase 5 for the joint candidate (H26), run once.
    generate-check`, `make docs-check`; then `make check-records` and `make
    markdownlint`. Exit 0 each.
 2. `git diff --name-only 23c8bca` names only files in the union of this
-   PLAN's Scope and 0024's PLAN Scope (H31, 0024 V35); both modules' `go.mod`
+   PLAN's Scope and 0024's PLAN Scope (H31, 0024 V35) *(amended 2026-12-20,
+   0027 N13, verbatim "Skip the pin commit by SHA (Recommended)": checked as
+   0024's Phase 5 step 2 now reads, over the ranges on either side of the 0027
+   pin commit, with that commit's own list equal to 0027's; plant 0024 P59;
+   ~~0019's Phase 6 commit as 0019's row L13 rules~~ *amended 2026-12-20, 0019
+   L13 ruled, verbatim "Skip it by SHA, like the pin commit (Recommended)":*
+   with Q 0019's Phase 6 commit, the three ranges `23c8bca Q^`, `Q P^` and `P
+   <candidate>` each within the union, `git diff --name-only Q^ Q` equal to
+   0019 Phase 6's list, `Q` an ancestor of `P`; plant 0024 P60)*; both modules' `go.mod`
    and `go.sum` unchanged (H25); the `go doc` comparison repeated at the
    candidate against 0024's Phase 0 HEAD output: no removed or changed
    declaration, and the added names are exactly `mcp.ResourceError`,
@@ -408,14 +450,14 @@ Exit criterion: the reads hold and the program builds.
 | H03 | `TestOwnedPublicAPI`; the `go doc` comparison; Phase 7 step 2 | 0, 2, 4, 7 |
 | H04 | `TestRedactMetaRunsBeforeEveryLayer`; P1; repeat race | 1, 2 |
 | H05 | `TestRedactMetaEveryMethod`; P15; Phase 0 probe | 0, 1, 2 |
-| H06 | `TestRedactMetaEveryMethod` cases `key-absent`, `meta-absent`, `params-absent` | 1, 2 |
+| H06 | `TestRedactMetaEveryMethod` cases `key-absent`, `meta-absent`, `params-absent` (*added 2026-12-20:* `params-absent-null`, the in-package typed-nil case; P18; green only with 0019's Phase 6 on `main`) | 1, 2 |
 | H07 | `TestRedactedKeyNeverInLayers` (raw-frame cases `duplicate-key`, `escaped-key`); P2; Phase 0 probe; repeat race | 0, 1, 2 |
 | H08 | `TestRedactedMetaReachesHandler`; P3; repeat race | 1, 2 |
 | H09 | `TestRedactedMetaMatchesUnredactedProjection` (the grant-object vector first); P4; Phase 0 probe | 0, 1, 2 |
 | H10 | `TestRedactedMetaNotPrinted`; P5 | 1, 2 |
 | H11 | `TestRedactMetaRejectionPaths` | 1, 2 |
-| H12 | the owner's ruling (2026-12-15); `TestRedactMetaSDKPreDecode` cases `reply-quotes-params`, `reply-unchanged`; P12; Phase 0 modern-era probe | 0, 1, 2 |
-| H13 | `TestRedactMetaSDKPreDecode`; Phase 0 modern-era probe | 0, 1, 2 |
+| H12 | the owner's ruling (2026-12-15); `TestRedactMetaSDKPreDecode` cases `reply-quotes-params`, `reply-unchanged` (*amended 2026-12-20, D2:* asserted on the unwrapped chain); P12; Phase 0 modern-era probe | 0, 1, 2 |
+| H13 | `TestRedactMetaSDKPreDecode` (*amended 2026-12-20, owner ruling "Split H13 into two eras (Recommended)":* cases `meta-string-legacy`, `meta-string-modern`, `name-number` in both eras); Phase 0 modern-era probe | 0, 1, 2 |
 | H14, H15 | `TestRedactMetaRegistration` (every input case; `after-connect`); P6, P13, P14; repeat race | 1, 2 |
 | H16, H17 | `TestRedactMetaConcurrentRequests` (the `Admission` barrier), `TestRedactMetaReceivedRequestUnchanged`; P7, P8; Phase 0 barrier probe; repeat race | 0, 1, 2 |
 | H18 | `TestStripMetaFailsClosed` (observation gets `RequestContext[p.JSONValue]{}`; no canary in `%+v`); P9, P10 | 1, 2 |
@@ -431,14 +473,14 @@ Exit criterion: the reads hold and the program builds.
 | H28 | run logs; `make inventory-check`, `make coverage-check` | 2, 4 |
 | H29 | Phases 5 to 7 | 5, 6, 7 |
 | H30 | disclosure guard | 5, 6 |
-| H31 | `git diff --name-only 23c8bca` against both Scope lists | 4 |
+| H31 | `git diff --name-only 23c8bca` against both Scope lists (*amended 2026-12-20, 0027 N13:* the ranges either side of the pin commit, its own list equal to 0027's; 0024 P59; ~~0019's Phase 6 commit per 0019 L13~~ *amended 2026-12-20, 0019 L13 ruled:* the three ranges around Q and P, Q's own list equal to 0019 Phase 6's; 0024 P60) | 4 |
 | H34 | if invoked: 0024 Phase 5 step 2 lists two names; `git diff --name-only` within 0024's Scope; Phase 0 step 3 and Phase 4 against `v0.2.0` | 0, 4 |
 | H35 | one `verify-receipt` run over the `main` line and the tag line; 0024's P20, P21, P53, P54; 0024 rows V58 ~~(open)~~ (*ruled 2026-12-19: green `verify` of C before the tag push; P55*) to V61; 0024 V63 (~~open~~ *ruled 2026-12-19; P56, P57*) | 5, 6 |
 | H36 | Phase 0 step 1 as amended; `git status --porcelain` after Phase 0 lists no path it wrote | 0 |
 
 ## Verification
 
-* Phase 2: `go test -count=1 ./mcp` exit 0; P1 to P15 and P17 each caught; the
+* Phase 2: `go test -count=1 ./mcp` exit 0; P1 to P15, P17 and P18 each caught; the
   two repeat-race runs exit 0.
 * Phase 4: `make pre-add-check`, `make coverage-check`, `make
   inventory-check`, `make generate-check`, `make docs-check`, `make
@@ -471,7 +513,7 @@ Exit criterion: the reads hold and the program builds.
 
 * [x] The MADR `accepted`, with H02, H12 and H26 ruled (2026-12-15).
 * [ ] Every decided row checked, or recorded out of scope with its reason.
-* [ ] P1 to P17 seen failing on scratch copies.
+* [ ] ~~P1 to P17~~ P1 to P18 (*amended 2026-12-20: P18, H06*) seen failing on scratch copies.
 * [ ] The repeat-race runs passed on this macOS machine and the Linux machine.
 * [ ] `make preflight` certified the joint candidate on three hosts; `verify`
   green.
@@ -486,7 +528,8 @@ Exit criterion: the reads hold and the program builds.
 
 ## Execution Record
 
-Not started. No phase has run.
+~~Not started. No phase has run.~~ Phase 0 pass 1 ran on 2026-12-20 (below);
+its D1 and D2 are ruled.
 
 Record pass 1, 2026-12-15, at `9873368` (`main`, clean), records only, nothing
 staged. Read-only: file reads, `git log`, `git grep`, and `python3
@@ -544,3 +587,155 @@ Ruled, 2026-12-19, V63 (records only): the owner ruled 0024's V63, verbatim:
 "One rerun if outside tests (Recommended)". Phase 6 step 4 and the row-to-check
 map (H35) are annotated to mirror 0024; the MADR's H35 and its notes likewise.
 No row of this pair is open.
+
+*Recorded 2026-12-20, records only (dated note).* Phase 0 step 1 and H36 say
+this entry goes in only after 0024's Phase 4 is committed. The owner's ruling
+"Switch to v0.2.0 (Recommended)" drives 0024, 0025, 0019 and 0027 side by side,
+so the entry is recorded now, in a records-only pass, before that commit. It
+is pasted as the phase wrote it, except N1, which is struck and corrected in
+place. Nothing else in Phase 0's rule changes: the phase wrote no tree file.
+
+### Phase 0, pass 1 (2026-12-20), stopped on D1; Phase 1 waits for the owner's ruling
+
+Read-only plus scratch clones (`<scratch>/gml0025-p0/head` at `93a5d1f`, `base` at
+`v0.1.0` = `e63626a`, `old` at `9873368` and then `23c8bca`); nothing in the tree
+was written and nothing was staged, committed or pushed. This phase ran beside
+0024's Phase 4 (H36). Probes were throwaway in-package test files in the `head`
+clone, `env GOWORK=off CGO_ENABLED=0 go test -count=1 -v -run 'TestProbe' ./mcp`
+(single package, session host, this macOS machine), exit 0 on every run; no
+heavy run was started. Logs and probe sources are in `<scratch>/gml0025-p0/`.
+
+**Step 1: re-ground.** `git rev-parse HEAD` is `93a5d1f`, a descendant of
+`5fe2224`. `git diff --name-only 9873368 93a5d1f` names 43 non-record files; every
+one is in 0024's PLAN Scope (checked by script; `CLAUDE.md` through 0024's D3
+amendment). 0024's Execution Record: Phase 3 complete and committed
+(`ee7a367`, `f633045`, `5fe2224`), Phase 5 not started. The working tree's
+`git status --porcelain` lists only record files (0019 pair, 0024 pair, 0025
+PLAN), all allowed by step 1. Grounding Reference at `93a5d1f`: of 32 in-repository
+file:line citations, 29 are byte-identical (their files are unchanged since
+`9873368`) and 3 drifted by one line with the same meaning; of 3 go-sdk
+`v1.8.0` citations, 0 drifted; the magictools `4544c76` citations (0044 MADR
+`:1150`, `:1161-1162`, `:1168-1173`, `:2257`, `:2323`, `:2398-2399`, rows A1,
+A20, F7; PLAN `:949-982`, `:1086-1093`) hold at that commit. Drift, same meaning
+(an import line added by 0024 Phase 3):
+
+| Citation | At `9873368` | At `93a5d1f` |
+| :--- | :--- | :--- |
+| `mcp/tools.go` tool bridge, `FromSDK` call, headers (H33) | `:103-128`, `:122-127`, `:126` | `:104-129`, `:123-128`, `:127` |
+| `mcp/requeststate.go` digest, `delete(object, "_meta")` (H21) | `:347-369`, `:363` | `:348-372`, `:364` |
+| `mcp/api_external_test.go` `TestOwnedPublicAPI`, reachability walk (H24) | `:19-99`, `:73-98` | `:19-100`, `:74-99` (`ResourceError` is at `:56`, 0024 V01 says `:55`) |
+
+Everything else (`middleware.go`, `server.go`, `dispatch.go`,
+`middleware_bridge.go`, `request.go`, `transport_lifecycle.go`, `codec.go`,
+`owned.go`, `schema.json:2065`, `diagnostics.go`, `docs/architecture.md:104-110`,
+CHANGELOG `[Unreleased]`) is unchanged. The H12 control (`git grep -E
+'Logger|EventStore'` over production `mcp` and `internal/transporthandle` files)
+finds none at both commits (exit 1); the `ServerOptions` control finds six
+files at both `9873368` and `93a5d1f`, not five as the MADR says (record
+note N3).
+
+**Step 2: probes.** Controls first: without the prototype strip every layer and
+the handler see the key (the detector works); with it none does.
+
+| Probe | Result at `93a5d1f` | Against the MADR |
+| :--- | :--- | :--- |
+| PR-1 | Without: order pre-site, observe, authorize, admission, user1, user2, handler, all see `"grant-canary-probe"`. With: value is a Go `string` at the site; no layer and not the handler's `Params` see the key (`%+v` included); handler's other `_meta` member intact (`additionalKeys=[other/member]`); the context value is visible in every layer and the handler | as written |
+| PR-2, legacy and modern raw sessions, no strip | `progressToken` an object, `arguments` a string: wire `-32602` "mcp: protocol error: rejected before user middleware", observation's view empty (`*protocol.JSONValue`), no canary in reply, error chain or diagnostics (0 events). Unknown tool: "Unknown tool: nosuchtool", canary absent. Legacy `notifications/initialized` without params: observation records a rejection (the aside) | as written, both eras |
+| PR-3 | `string` prints `...WithValue(mcp.k, grant-canary-probe)`; unexported struct, `%v` and `%+v`, prints only `mcp.probeHeld` (a pointer to it prints `*mcp.probeHeld`) | as written |
+| PR-4 (no strip, via the client) | `9007199254740993` arrives as `9007199254740992`; `1.5e300` as `1.5e+300`; `{"b":1,"a":"<x>"}` as `{"a":"\u003cx\u003e","b":1}`; `null`; `"café <tag>"` as `"café \u003ctag\u003e"`; an array `[1,"\u003c",2]`. Identical at `9873368` | values as written; the MADR cell prints `<x>` and `<tag>` unescaped, H09's text says escaped, the bytes are escaped (record note N2) |
+| H05 | prompts/get, resources/read, completion/complete (handler `Params` and layers) and `notifications/progress` raw frames, both eras: the key is stripped from every layer, the handler (the `Progress` callback for the notification) and the sibling member kept; the value is on the context. Notifications run through every layer (their `Parameters()` is `*mcp.ProgressNotificationParams`, a go-sdk type) | as written |
+| H07 over `transport.IO`, both eras | key twice in `_meta`: the transport ends the connection with no reply, before any layer; recorded failure `TypedError(connection terminated) <- transporthandle.Error(strict JSON rejected) <- codec.Error("duplicate or escaped-equivalent member name \"io.github.maccavelli/hfscGrant\"")`, names the key, never a value, no canary. Key spelled `io.github.maccavelli\/hfscGrant`: decoded to the registered key, seen by every layer without a strip, removed with one | as written (the refusal is a closed connection, not a reply) |
+| PR-2 on a modern raw session, H12 | `"name":5`: reply `-32602` "handling 'tools/call': invalid params: unmarshaling \"{...canary...}\" into a *mcp.CallToolParamsRaw: ...", canary quoted, no layer ran, no diagnostic, session stays open. Legacy: same | as written |
+| H13, `_meta` a string, **legacy** | `-32602`, message quotes the raw params, canary included; no layer ran | as written |
+| H13, `_meta` a string, **modern** | no reply: the transport ends the connection (`transporthandle.Error("transport: missing or unsupported request revision")`), no canary anywhere, no layer ran | **differs: D1** |
+| Client's error for the H12 frame (client, rewriting proxy, server over pipes) | `err.Error()` is the sanitized `mcp: tool call error: request failed`; the go-sdk message, canary included, is in the unwrapped chain (`*fmt.wrapError` and `*jsonrpc2.WireError`), unchanged. For `_meta` a string on the modern session the client's chain is `calling "tools/call": EOF`, no canary, and the server session ends | refines H12: **D2** |
+| H16 (64 calls, an `Admission` barrier, per-message context holder, in-memory and `transport.IO` stream pairs) | all 64 reached the barrier together on both pairs; 0 failed calls; no layer view shows the key or canary; each handler read its own grant (64 of 64 matched its call's argument) | as written |
+| H09 (raw frame, modern, no strip) | `{ "secret": "<43 x A>", "grantId": "0011...eeff", "expiresAt": "2026-12-15T10:00:00Z" }` arrives as `{"expiresAt":"2026-12-15T10:00:00Z","grantId":"00112233445566778899aabbccddeeff","secret":"AAAA...A"}`: members sorted, no whitespace, each value byte for byte; `progressToken` intact | as written |
+| H16/H18 Go types | all 19 methods of go-sdk's server method table were driven (both eras; `subscriptions/listen` with subscriptions on). Each request is `*mcp.ServerRequest[*T]` with an exported, settable pointer field `Params` (the copy condition of `cloneMiddlewareRequest` holds for all 19). `T` is `CallToolParamsRaw` (tools/call), `GetPromptParams`, `ReadResourceParams`, `CompleteParams`, `ListToolsParams`, `ListPromptsParams`, `ListResourcesParams`, `ListResourceTemplatesParams`, `DiscoverParams`, `InitializeParams`, `InitializedParams`, `PingParams`, `SetLoggingLevelParams`, `SubscribeParams`, `UnsubscribeParams`, `SubscriptionsListenParams`, `CancelledParams`, `ProgressNotificationParams`, `RootsListChangedParams`. With params absent, `GetParams()` is a non-nil interface holding a typed-nil pointer for `ping`, `notifications/initialized` and `notifications/roots/list_changed`; `GetMeta()` on each panics (nil dereference, confirmed) | the strip needs the `paramsAbsent` guard (H06, H18); no row contradicted |
+
+**Step 3: API baseline (H23).** `go doc -all` of `./mcp`, `./protocol`,
+`./transport`, `./codec` at `v0.1.0` and at `93a5d1f`, one file each, `git diff
+--no-index` per package, read in full; no declaration is removed or changed.
+Added names against `v0.1.0`: `mcp`: `ImageResult`, `ResourceError`,
+`ResourceLinkResult` (plus doc text on `ClientSession.Capabilities`);
+`transport`: `StdioWithLimits` (plus doc text on `Limits`); `protocol` and
+`codec`: empty diff. `ImageResult` and `ResourceLinkResult` were already on
+`main` at `23c8bca` (commit `2773211`); against `23c8bca` the added names are
+exactly `mcp.ResourceError` and `transport.StdioWithLimits`, the two 0024 adds
+(V01, V24). Phase 4's comparison against `v0.1.0` must list those two helpers
+as 0024's, not as an unexpected name.
+
+**Step 4: queue.** `run-heavy --status`: one running job (another stream's
+plant run in a different repository), none waiting, none stale; recorded only.
+
+**Deviations.**
+
+* **D1, H13, modern era.** The MADR says `_meta` a string is answered `-32602`
+  by go-sdk before any layer, on both eras (PR-2 ran on legacy frames). On a
+  modern session the transport refuses the frame first and ends the connection
+  with no reply (above). No value leaks and no layer runs, so H11 and H12 hold;
+  the row's wording and `TestRedactMetaSDKPreDecode`'s expectation do not.
+  Resolution: amend H13 and the test to the two eras (legacy: `-32602`, params
+  quoted; modern: connection ended, no reply, no layer, no canary); no code. Phase 1
+  waits for it.
+* **D2, H12's `reply-unchanged`.** The broker's client `Error()` text is
+  sanitized (`mcp: tool call error: request failed`); go-sdk's message with the
+  quoted params is in the private unwrapped chain only. The case must assert on
+  the chain (`errors.As` to the wire error), not on `Error()`. Report to magictools
+  0044: a value scrub of `err.Error()` alone sees nothing; one that formats the
+  chain sees the canary.
+
+**Record notes (no behaviour difference).** N1 (*corrected 2026-12-20, in the
+records-only pass that recorded this entry*): ~~`ping` without params on a
+legacy session is rejected `-32602` "middleware parameters" at `93a5d1f` (0019's
+S1); H06's `params-absent` case needs 0019's code fix landed, or a different
+absent-params method.~~ A legacy `ping` without params is refused at `93a5d1f`
+only when a link is installed. With no link it is answered `{}` (0019's S1
+holds); with one `UseMiddleware` link or one `Observation` installed, absent
+and null params get `-32602` "mcp: protocol error: middleware parameters" and
+`{}` is answered (the probe server of this phase had layers installed). This
+is the outbound half of 0019's fix: `ownedNext` re-clones the synthesized zero
+params (`mcp/middleware_bridge.go:367`, wrapped at `:369`). It is fixed under
+[0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md](0019-PLAN-accept-a-legacy-ping-that-carries-no-params.md)
+Phase 6 (0019 MADR rows L1 to L17; *L1 to L20 since 2026-12-20*), which lands before this PLAN's Phase 1;
+H06's `params-absent` case then runs as written. N2: PR-4's cell shows `<` unescaped; the bytes are escaped
+(as H09 says). N3: the `ServerOptions` control count is six, not five.
+
+Exit criterion: no blocker (D1 stops Phase 1 until ruled); drift, probe results
+and the API baseline recorded; `git status --porcelain` in the working tree lists
+no path this phase wrote.
+
+### Deviations D1 and D2 (2026-12-20), ruled: H13 in two eras; Phase 0 exits
+
+The owner ruled, verbatim: "Split H13 into two eras (Recommended)". The option
+read: "A record edit only: H13 and TestRedactMetaSDKPreDecode get a legacy case
+(-32602, params quoted) and a modern case (connection ends, no layer runs).
+Also fold in the chain-assertion and nil-guard notes."
+
+Done (records only): MADR H13 in two eras with three cases of
+`TestRedactMetaSDKPreDecode` (`meta-string-legacy`, `meta-string-modern`,
+`name-number` in both eras); H12's `reply-unchanged` asserts on the unwrapped
+chain (`errors.As` to the wire error), never on `Error()` (D2); H06 gains the
+`paramsAbsent` guard before `GetMeta()` (the H16/H18 types row), a
+`params-absent-null` case, an in-package typed-nil case and plant P18; this
+PLAN's Prerequisites, Phase 1 step 2, Phase 2 step 3 (P18), Phase 4 step 2,
+the row-to-check map and the Completion Criteria. The owner's ruling on 0027
+N13, verbatim "Skip the pin commit by SHA (Recommended)", amends H31 and Phase
+4 step 2. No code changes.
+
+Phase 0's exit criterion is met: D1 is ruled, so it no longer blocks; drift,
+probes and the API baseline are recorded above; Phase 0 wrote no tree file.
+Phase 1 waits for 0024's Phase 4 commit and 0019's Phase 6 commit (the phase
+order in 0024's PLAN Prerequisites), and for the owner's `do phase 1`.
+D2's report to magictools 0044 (a value scrub of `err.Error()` alone sees
+nothing) is the coordinator's to relay.
+
+*2026-12-20, second record pass of the day (records only).* The owner ruled
+0019's L13, verbatim: "Skip it by SHA, like the pin commit (Recommended)".
+H31 (MADR) and Phase 4 step 2 and the row-to-check map (this PLAN) carry the
+amended check: 0019's Phase 6 commit is skipped by SHA, and 0024's plant P60
+covers it. 0019's L10 was ruled too ("Cover both in Phase 6 (Recommended)"):
+Phase 6 there also tolerates absent or null params for
+`notifications/initialized` and `notifications/roots/list_changed`, with no
+change to its file list; H06's `params-absent` case is unaffected. Phase 4's
+start no longer waits on L13. No code is changed.
