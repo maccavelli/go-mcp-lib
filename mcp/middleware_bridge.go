@@ -111,6 +111,11 @@ func middlewareRequest(ctx context.Context, method string, source sdk.Request) (
 		// The legacy revisions make ping's params optional (PingRequest requires only "method"), and the stock
 		// SDK clients send none. The 2026-07-28 revision removes ping, so this serves legacy sessions only.
 		return ownedOptionalMiddlewareRequest[p.JSONValue](ctx, source)
+	case "notifications/initialized":
+		// Params are optional here too (InitializedNotification requires only "method"; 0019-MADR, L18).
+		return ownedOptionalMiddlewareRequest[p.JSONValue](ctx, source)
+	case "notifications/roots/list_changed":
+		return ownedOptionalMiddlewareRequest[p.JSONValue](ctx, source)
 	default:
 		// The SDK's auxiliary methods and extension payloads have no canonical
 		// parameter binding in this schema. Keep them opaque and SDK-free.
@@ -140,6 +145,20 @@ func cloneMiddlewareRequest(source sdk.Request, parameters any) (sdk.Request, er
 		return nil, errors.New("mcp: unsupported SDK request representation")
 	}
 	return result, nil
+}
+
+// zeroJSONValue reports a forwarded view whose parameters are a p.JSONValue holding no value.
+func zeroJSONValue(parameters any) bool {
+	value, ok := parameters.(*p.JSONValue)
+	return ok && value != nil && reflect.ValueOf(value).Elem().IsZero()
+}
+
+// copiedMiddlewareRequest returns a shallow copy of source; its Params are left as received.
+func copiedMiddlewareRequest(source sdk.Request) sdk.Request {
+	original := reflect.ValueOf(source)
+	clone := reflect.New(original.Elem().Type())
+	clone.Elem().Set(original.Elem())
+	return clone.Interface().(sdk.Request)
 }
 
 func middlewareResult(method string, source sdk.Result) (any, error) {
@@ -364,9 +383,18 @@ func receivingMiddleware(link Middleware) sdk.Middleware {
 				if forwarded != method || request == nil || reflect.TypeOf(request.Parameters()) != parameterType {
 					return nil, typed(ErrProtocol, "middleware changed request method or parameter type", nil)
 				}
-				translated, err := cloneMiddlewareRequest(source, request.Parameters())
-				if err != nil {
-					return nil, typed(ErrProtocol, "middleware parameters", err)
+				var translated sdk.Request
+				if zeroJSONValue(request.Parameters()) && paramsAbsent(source.GetParams()) {
+					// A zero p.JSONValue has no encoding, so cloning it can only fail: when the params were
+					// received absent, forward the request with them as received, absent staying absent. Populated
+					// params that a link zeroed still fail closed below (0019-MADR, L1 and its 2026-12-20 amendment).
+					translated = copiedMiddlewareRequest(source)
+				} else {
+					var cloneErr error
+					translated, cloneErr = cloneMiddlewareRequest(source, request.Parameters())
+					if cloneErr != nil {
+						return nil, typed(ErrProtocol, "middleware parameters", cloneErr)
+					}
 				}
 				result, err := next(ctx, method, translated)
 				if err != nil {

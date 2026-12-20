@@ -1426,6 +1426,18 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
         "test": "TestConsumerStdioSlowStartup"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacyPingThroughLinks"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacyNotificationThroughLinks"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOwnedNextForwardsAbsentParams"
       }
     ],
     "generator": [
