@@ -2279,3 +2279,61 @@ both in Phase 6 (Recommended)"), Phase 5 step 2 and its exit criterion, the
 row-to-check map (V35) and the Completion Criteria (P1 to P60). Phase 5 no
 longer waits on L13. The MADR and this PLAN stay `accepted`. Not done: nothing
 built; P60 runs at execution with P59.
+
+### Phase 4, pass 1 (2026-12-20)
+
+Owner words, verbatim: "Switch to v0.2.0 (Recommended)" and "Accept 0019; build
+v0.2.0 in order (Recommended)"; this phase is first in that order. Built on
+`main` at `43af330`, nothing staged or committed.
+
+* **Step 1, comments.** The `Limits` comments in `transport/transport.go` and
+  `internal/transporthandle/policy.go` are rewritten (V51) and read back; the
+  two bodies are byte for byte equal (a Python comparison of the text from
+  `// Limits are` to `type Limits`, 1,758 characters each, `True`). Both now
+  open with the same first sentence (the second differed). Added: the frame
+  bounds both directions and in-process coding follows it to 64 MiB; the
+  receiver rule; peers raise it together, and `EventBytes` on HTTP;
+  `InMemory` and `Stdio()` at the defaults; `StdioWithLimits`; V50's value cap
+  in both directions. The `ImageResult`, `TextResult`, `ErrorResult` and
+  `ResourceLinkResult` comments (V04, V05, V12, V14 to V17, V56) and
+  `textBlock`'s are rewritten and read back. `gofmt -l`, `go build ./...` and
+  `go vet` over the three packages exit 0.
+* **Step 2, CHANGELOG.** An empty `## [Unreleased]` above `## [0.2.0] -
+  2026-12-20`. Added: `ImageResult`, `ResourceLinkResult`, `ResourceError`,
+  `StdioWithLimits`. All four are new against the `v0.1.0` tag, which is what
+  the entry is read against; 0025 Phase 0's finding (against `23c8bca` only
+  `ResourceError` and `StdioWithLimits` are new, `ImageResult` and
+  `ResourceLinkResult` having landed in `2773211`) is a different baseline, so
+  V31 is followed as written and nothing conflicts. Changed: the two direct
+  requirements, the lift, the value cap, V54's error kinds, the D8 emit
+  change, the panic documentation. Fixed: 0019's tolerance, worded for
+  `ping`, `notifications/initialized` and `notifications/roots/list_changed`
+  with absent or null params, with or without layers. 0019 L11 says its
+  Phase 6 makes no CHANGELOG edit and the read-back is at Phase 5, so this
+  phase writes the bullet and no conflict arises. `RedactMeta` and
+  `RedactedMeta` are left for 0025's Phase 3. The date is the day the owner is
+  expected to commit (V41 corrects it if the certified commit is dated
+  otherwise).
+* **Step 3, annotations.** 0016 MADR rows FA39, FA40, FA42 and FR40, and 0019
+  MADR (before its Consequences), each dated 2026-12-20 and each pointing to
+  the 0024 MADR by full filename; the decided text above each stands.
+* **Step 4, statuses.** The pair stays `accepted`; the `docs/README.md` row of
+  this PLAN records the phase.
+* **Step 5, report.** Given in the hand-back, not edited into magictools; the
+  facts are those of the MADR's More Information.
+* **Step 6, V64.** `scripts/test_make_tasks.py`: `home_environment()` (the
+  four variables, each only when present) merged into all 13 cleared
+  environments, and `test_cleared_environment_keeps_home`. Red at `HEAD` on
+  the Windows laptop (native): exit 1, four errors (`Could not determine home
+  directory.`) and one failure. Green: the Windows laptop exit 0, this macOS
+  machine exit 0 (27 tests). Plant P58 (the helper returns `{}`), on a scratch
+  clone: this macOS machine exit 1, `FAIL cleared environment lost HOME`; the
+  Windows laptop exit 1, the `Path.home()` errors return with the same FAIL
+  line. `git diff -- scripts/test_make_tasks.py` changes only the helper, its
+  uses and the new test.
+* **Gates.** `make inventory-check`, `make check-records`, `make markdownlint`
+  and `make docs-check` exit 0 (65 files linted, 0 issues). No full preflight:
+  that is Phase 6. The inventory does not name Python tests, so no entry is
+  added.
+
+Exit criterion met, awaiting the owner's commit.

@@ -747,6 +747,8 @@ Rows L10, L18 to L20.*
   record, and 0025 H06's `params-absent` case stays red through 0025's
   Phases 1 to 3.
 
+*Annotated 2026-12-20 (owner ruling O4 of [0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md](0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md), row V28, verbatim: "Let 0019's built rows ship (Recommended)"):* `v0.2.0` tags `main` as it stands, so this record's built change (`53010eb`, rows S1 to S4 and S6) ships in it with S5 still open (moved to 0026). The `[0.2.0]` CHANGELOG entry lists the tolerance under Fixed, in wording that covers `ping`, `notifications/initialized` and `notifications/roots/list_changed` with absent or null params (L10, L11); the Phase 6 commit of this pair makes that wording true. The decision above stands as written.
+
 ## Consequences
 
 * Good, because a stock legacy client's health ping succeeds against a server

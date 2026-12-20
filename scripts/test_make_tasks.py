@@ -15,6 +15,18 @@ import gate_common
 import make_tasks
 
 
+HOME_VARIABLES = ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH")
+
+
+def home_environment():
+    """The home-directory variables of the real environment, each only when present.
+
+    A cleared environment that reaches make_tasks.main must keep them: Path.home() cannot answer on
+    Windows without USERPROFILE (or HOMEDRIVE and HOMEPATH), and on POSIX it needs HOME.
+    """
+    return {name: os.environ[name] for name in HOME_VARIABLES if name in os.environ}
+
+
 class TestMakeFoundation(unittest.TestCase):
     def test_combined_goals_share_owners(self):
         goals = ["pre-add-check", "lint", "vet", "test", "docs-check", "check-records", "markdownlint", "generate-check", "build-check"]
@@ -51,15 +63,28 @@ class TestMakeFoundation(unittest.TestCase):
             self.assertEqual(make_tasks.main([]), 0)
             help_text.assert_called_once()
             execute.assert_not_called()
-        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+        with patch.dict(os.environ, home_environment(), clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(make_tasks.main(["--worker", "test"]), 1)
         self.assertIn("queue ticket", output.getvalue())
         print("CONTROL unadmitted-worker: FAIL heavy worker requires queue ticket")
 
+    def test_cleared_environment_keeps_home(self):
+        original = {name: os.environ[name] for name in HOME_VARIABLES if name in os.environ}
+        if not original:
+            self.fail("FAIL this environment sets none of " + ", ".join(HOME_VARIABLES))
+        cleared = home_environment()
+        for name, value in original.items():
+            with self.subTest(variable=name):
+                if cleared.get(name) != value:
+                    self.fail(f"FAIL cleared environment lost {name}")
+        with patch.dict(os.environ, cleared, clear=True):
+            self.assertEqual(set(os.environ), set(original), "FAIL cleared environment holds more than the home variables")
+            self.assertIsInstance(Path.home(), Path)
+
     def test_heavy_goal_without_ticket_runs_on_session_host_queue(self):
         runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
         for goals in (["test"], ["generate-check"], ["setup-network"], ["gate-selftest"], ["lint-selftest"], ["pre-add-check"]):
-            with self.subTest(goals=goals), patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+            with self.subTest(goals=goals), patch.dict(os.environ, home_environment(), clear=True), patch.object(Path, "is_file", return_value=True), \
                     patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run, \
                     patch.object(make_tasks, "execute") as execute:
                 self.assertEqual(make_tasks.main(["--module", "runtime", *goals]), 7)
@@ -77,7 +102,7 @@ class TestMakeFoundation(unittest.TestCase):
         self.assertNotIn("coverage", make_tasks.selections(["pre-add-check"])[1])
         self.assertEqual(make_tasks.selections(["pre-add-check", "coverage-check"])[1], {"coverage"})
         runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
-        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+        with patch.dict(os.environ, home_environment(), clear=True), patch.object(Path, "is_file", return_value=True), \
                 patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 3)) as run, \
                 patch.object(make_tasks, "execute") as execute:
             self.assertEqual(make_tasks.main(["--module", "runtime", "coverage-check"]), 3)
@@ -85,7 +110,7 @@ class TestMakeFoundation(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
                                                  "python3", "-B", "scripts/make_tasks.py", "--worker",
                                                  "--module", "runtime", "coverage-check"])
-        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+        with patch.dict(os.environ, home_environment(), clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(make_tasks.main(["--worker", "coverage-check"]), 1)
         self.assertIn("queue ticket", output.getvalue())
         print("CONTROL unadmitted-coverage-worker: FAIL heavy worker requires queue ticket")
@@ -166,12 +191,12 @@ class TestMakeFoundation(unittest.TestCase):
         print("CONTROL coverage-failure-full-output: FAIL truncated module output reported")
 
     def test_heavy_goal_without_runner_fails_and_ticket_runs_locally(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=False), \
+        with patch.dict(os.environ, home_environment(), clear=True), patch.object(Path, "is_file", return_value=False), \
                 patch.object(make_tasks.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(make_tasks.main(["test"]), 1)
         run.assert_not_called()
         self.assertIn("fleet runner unavailable", output.getvalue())
-        with patch.dict(os.environ, {"DEV_HOST_QUEUE_TICKET": "t"}, clear=True), patch.object(make_tasks.subprocess, "run") as run, \
+        with patch.dict(os.environ, {**home_environment(), "DEV_HOST_QUEUE_TICKET": "t"}, clear=True), patch.object(make_tasks.subprocess, "run") as run, \
                 patch.object(make_tasks, "execute", return_value=0) as execute:
             self.assertEqual(make_tasks.main(["--worker", "--module", "runtime", "test"]), 0)
         run.assert_not_called()
@@ -242,7 +267,7 @@ class TestConformanceLeaf(unittest.TestCase):
         for goal in ("pre-add-check", "gate-selftest", "coverage-check", "test"):
             self.assertNotIn("conformance", make_tasks.selections([goal])[1], f"FAIL {goal} runs conformance")
         runner = Path.home() / ".agents/skills/available-dev-hosts/scripts/run-heavy"
-        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+        with patch.dict(os.environ, home_environment(), clear=True), patch.object(Path, "is_file", return_value=True), \
                 patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 5)) as run, \
                 patch.object(make_tasks, "execute") as execute:
             self.assertEqual(make_tasks.main(["conformance"]), 5)
@@ -250,7 +275,7 @@ class TestConformanceLeaf(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [make_tasks.sys.executable, str(runner), "--label", "mcp-make", "--",
                                                  "python3", "-B", "scripts/make_tasks.py", "--worker",
                                                  "--module", "all", "conformance"])
-        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+        with patch.dict(os.environ, home_environment(), clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(make_tasks.main(["--worker", "conformance"]), 1)
         self.assertIn("queue ticket", output.getvalue())
         print("CONTROL unadmitted-conformance-worker: FAIL heavy worker requires queue ticket")
@@ -289,7 +314,7 @@ class TestModuleSelection(unittest.TestCase):
                 gate_common.selected_modules(name)
 
     def test_fleet_module_flag_rejected(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(Path, "is_file", return_value=True), \
+        with patch.dict(os.environ, home_environment(), clear=True), patch.object(Path, "is_file", return_value=True), \
                 patch.object(make_tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run, \
                 patch.object(make_tasks, "execute", return_value=0) as execute, \
                 contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as stopped:
@@ -403,7 +428,7 @@ class TestDedicatedRunnerDispatch(unittest.TestCase):
 
     def test_dedicated_ci_runner_is_its_own_admitted_queue(self):
         for goals in (["setup-network"], ["pre-add-check"], ["coverage-check"], ["conformance"], ["check-records"]):
-            with self.subTest(goals=goals), patch.dict(os.environ, self.CI, clear=True), \
+            with self.subTest(goals=goals), patch.dict(os.environ, {**home_environment(), **self.CI}, clear=True), \
                     patch.object(Path, "is_file", return_value=False), \
                     patch.object(make_tasks.subprocess, "run") as run, \
                     patch.object(make_tasks, "execute", return_value=0) as execute:
@@ -411,13 +436,13 @@ class TestDedicatedRunnerDispatch(unittest.TestCase):
             run.assert_not_called()
             execute.assert_called_once()
             self.assertEqual(execute.call_args.args[:2], (goals, "all"))
-        with patch.dict(os.environ, self.CI, clear=True), patch.object(Path, "is_file", return_value=False), \
+        with patch.dict(os.environ, {**home_environment(), **self.CI}, clear=True), patch.object(Path, "is_file", return_value=False), \
                 patch.object(make_tasks, "execute", return_value=1):
             self.assertEqual(make_tasks.main(["pre-add-check"]), 1, "FAIL a failed gate passed on a dedicated runner")
 
     def test_dedicated_runner_switch_outside_ci_is_rejected(self):
         for env in ({"GO_MCP_DEDICATED_RUNNER": "1"}, {"GO_MCP_DEDICATED_RUNNER": "1", "CI": "false"}):
-            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), \
+            with self.subTest(env=env), patch.dict(os.environ, {**home_environment(), **env}, clear=True), \
                     patch.object(Path, "is_file", return_value=True), \
                     patch.object(make_tasks.subprocess, "run") as run, patch.object(make_tasks, "execute") as execute, \
                     contextlib.redirect_stdout(io.StringIO()) as output:
@@ -429,7 +454,7 @@ class TestDedicatedRunnerDispatch(unittest.TestCase):
 
     def test_dedicated_runner_switch_rejects_other_values(self):
         for value in ("0", "true", "yes", " 1"):
-            with self.subTest(value=value), patch.dict(os.environ, {"CI": "true", "GO_MCP_DEDICATED_RUNNER": value}, clear=True), \
+            with self.subTest(value=value), patch.dict(os.environ, {**home_environment(), "CI": "true", "GO_MCP_DEDICATED_RUNNER": value}, clear=True), \
                     patch.object(Path, "is_file", return_value=True), \
                     patch.object(make_tasks.subprocess, "run") as run, patch.object(make_tasks, "execute") as execute, \
                     contextlib.redirect_stdout(io.StringIO()) as output:

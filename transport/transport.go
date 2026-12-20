@@ -52,6 +52,18 @@ func StdioWithLimits(limits *Limits) (Handle, error) {
 // payload above roughly 12 MiB does not fit even there. Part reads stay the
 // supported path: they work at the default limits and at every size. Raising
 // limits is a documented configuration, not a substitute.
+//
+// FrameBytes bounds each message in both directions, and in-process encoding
+// and decoding follow it up to the 64 MiB hard cap. A message over the
+// receiver's frame ends the receiver's session, so peers raise FrameBytes
+// together, and on HTTP server-sent events EventBytes with it.
+// transport.InMemory and transport.Stdio stay at the defaults; a stdio server
+// raises its frame through transport.StdioWithLimits. Independent of the
+// frame, a frame that holds more than 2,097,152 JSON values (every JSON token
+// other than a closing bracket or brace, member names included) is refused in
+// both directions: an inbound one like an over-frame message, an outbound one
+// on the sender's over-frame path. A large string, such as base64 content, is
+// one value.
 type Limits = transporthandle.Limits
 
 // Error retains a private cause and flags interrupted calls with unknown outcome.

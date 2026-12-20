@@ -16,6 +16,44 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+The decision record for the result helpers, the frame-following codec and the
+stdio constructor is
+[0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md](docs/decisions/0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md).
+No exported declaration of `v0.1.0` is removed or changes signature.
+
+### Added
+
+- `mcp.ImageResult(mimeType, data)` returns a complete tool result holding one
+  `image` block. `data` must be canonical standard base64 and non-empty, and
+  `mimeType` must parse with `mime.ParseMediaType` and have a media type that
+  begins `image/`; the caller's spelling is kept on the block. Each rejection
+  returns a nil result and an `mcp.ErrProtocol` error, never
+  `mcp.ErrResourceLimit`. The block carries no annotations or `_meta`, and
+  `data` is never truncated.
+- `mcp.ResourceLinkResult(link, summary)` returns a complete tool result
+  holding the `resource_link` block, then one text block. The link's `type` is
+  always set to `resource_link`. `uri` must be an absolute URI, `mimeType`, when
+  present, must parse and have the `type/subtype` form, and `size`, when
+  present, must be an integer; each rejection is a nil result and an
+  `mcp.ErrProtocol` error. The link's other members, including unknown ones
+  and `_meta`, arrive as given. The summary is always a block, even when empty;
+  invalid UTF-8 in it becomes U+FFFD. A summary whose block encodes beyond the
+  in-process codec bound (64 MiB) is an `mcp.ErrProtocol` error, and the helper
+  never panics. Neither helper sets the result's `_meta`.
+- `mcp.ResourceError(uri)` is the error a resource handler returns for an
+  unknown, expired, foreign or out-of-range read. The wire error is JSON-RPC
+  `-32602` with `data` exactly `{"uri": <uri>}`, and the handler's message is
+  kept: an error that wraps it answers `mcp: protocol error: <message>`. Its
+  kind is `mcp.ErrProtocol`. The `uri` is not validated, and invalid UTF-8 in
+  it becomes U+FFFD. Every other handler error keeps today's wrapping.
+- `transport.StdioWithLimits(limits)` is `transport.Stdio` with explicit
+  `Limits`, so a stdio server can raise its frame above 4 MiB. A nil `limits`
+  selects the defaults, and an invalid value returns the resolution error and
+  no handle. The values are read once, at construction. `transport.Stdio()` is
+  unchanged and behaves as `StdioWithLimits(nil)`.
+
 ### Removed
 
 - The fleet helper module `github.com/maccavelli/go-mcp-lib/fleet` (`recall`,
@@ -29,8 +67,64 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 - The minimum Go version of every module is now 1.27.5, for the Go security
   advisories of 2026-12-11; the development and CI toolchain is go1.27.5.
+- `github.com/yosida95/uritemplate/v3` and `golang.org/x/sys` are now direct
+  requirements of the root module, as the code imports them. Their versions
+  are unchanged, and no dependency is added.
+- In-process encoding and decoding of a message follow the session's
+  `FrameBytes`, up to the 64 MiB hard cap, instead of a fixed 4 MiB codec
+  bound. This covers tool arguments (client and server), typed `In` and `Out`,
+  `JSONResult`, results, request snapshots, progress and cancellation
+  notifications, peer `tools/list` results, and the generated owned types. A
+  content block over 4 MiB is therefore no longer rejected at construction: a
+  value over the sender's frame is built, and then fails when sent, for that
+  request only, and the sender's session survives. Construction fails only
+  above 64 MiB, with `mcp.ErrProtocol`; `TextResult` and `ErrorResult`, which
+  return no error, panic there, and a tool handler's panic is recovered as
+  before. With no frame set, the default stays 4 MiB, and `codec.DefaultBounds`
+  and `codec.DuplicateNames` keep their 4 MiB limit. Both peers must raise
+  `FrameBytes` together: a message over the receiver's frame still ends the
+  receiver's session. The `Limits` documentation says so.
+- A frame that holds more than 2,097,152 JSON values (every token other than a
+  closing bracket or brace, member names included) is refused in both
+  directions, at every frame size. Inbound, it is rejected like an over-frame
+  frame, before any decode: it ends the connection, as `transport.ErrLimit`
+  and `mcp.ErrResourceLimit`. Outbound, it takes the sender's over-frame path:
+  a response becomes the transport's `-32603` reply for that request, any other
+  message is refused to its caller as `mcp.ErrResourceLimit`, and the sender's
+  session survives. A large string, such as base64 content, is one value. At
+  the default 4 MiB frame the cap is never reached.
+- Error kinds of over-frame messages, at every frame: every outbound message
+  the library sends that the transport refuses as over the sender's frame
+  (or over the value cap) returns an error for which both
+  `errors.Is(err, mcp.ErrResourceLimit)` and `errors.Is(err, transport.ErrLimit)`
+  hold, and the session survives. Over-frame tool arguments and an over-frame
+  progress notification were `mcp.ErrProtocol` and `mcp.ErrTransport`, and are
+  now `mcp.ErrResourceLimit`; so are server progress, client progress, the
+  server's elicitation request (was `mcp.ErrToolCall`) and the subscription-end
+  notification (was `mcp.ErrTransport`). An over-frame tool or resource-read
+  result is not refused to its caller: the client receives the transport's
+  `-32603` reply "result exceeds the transport frame limit", and returns it as
+  `mcp.ErrToolCall`, as before.
+- A notification over a stream or HTTP carrier's limit is refused before the
+  strict wire check and before the write, as `transport.ErrLimit` with a known
+  outcome. Previously the strict check returned `mcp.ErrWire`, so the
+  subscription-end call returned `mcp.ErrTransport`, and an over-limit write
+  was treated as outcome-unknown and ended the session.
+- `TextResult` and `ErrorResult` document that a block over the 64 MiB bound
+  panics when called directly (a tool handler recovers it). `ImageResult` and
+  `ResourceLinkResult` return errors instead.
 
 ### Fixed
+
+- A legacy-era server answers `ping`, and accepts `notifications/initialized`
+  and `notifications/roots/list_changed`, when `params` is absent or `null`,
+  with or without middleware, `Observation`, `Authorize` or `Admission`
+  layers installed. Previously `ping` without `params` was refused with
+  `canonical request rejected`, and, once any such layer was installed,
+  these three requests were refused before any user layer, so `Observation`
+  recorded a false rejection for each. A request whose `params` is `{}` or
+  populated, and every other method, is unchanged. This does not extend to a
+  modern-negotiated session, where the revision removes `ping`.
 
 - An operation whose response arrived keeps its result when the transport
   fails afterwards, for example a `transport.Command` child that answers and

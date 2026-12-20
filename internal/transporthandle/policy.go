@@ -11,7 +11,7 @@ import (
 	"github.com/maccavelli/go-mcp-lib/codec"
 )
 
-// Limits distinguish omitted defaults from explicitly invalid zero values.
+// Limits are explicit positive limits; nil fields select bounded defaults.
 //
 // The default frame is 4 MiB (4 << 20 in codec.DefaultBounds and resolveLimits).
 // Base64 expansion is 4/3. An explicit FrameBytes may be set up to 16 MiB
@@ -25,6 +25,18 @@ import (
 // payload above roughly 12 MiB does not fit even there. Part reads stay the
 // supported path: they work at the default limits and at every size. Raising
 // limits is a documented configuration, not a substitute.
+//
+// FrameBytes bounds each message in both directions, and in-process encoding
+// and decoding follow it up to the 64 MiB hard cap. A message over the
+// receiver's frame ends the receiver's session, so peers raise FrameBytes
+// together, and on HTTP server-sent events EventBytes with it.
+// transport.InMemory and transport.Stdio stay at the defaults; a stdio server
+// raises its frame through transport.StdioWithLimits. Independent of the
+// frame, a frame that holds more than 2,097,152 JSON values (every JSON token
+// other than a closing bracket or brace, member names included) is refused in
+// both directions: an inbound one like an over-frame message, an outbound one
+// on the sender's over-frame path. A large string, such as base64 content, is
+// one value.
 type Limits struct {
 	FrameBytes       *int
 	EventBytes       *int
