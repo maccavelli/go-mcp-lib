@@ -467,6 +467,16 @@ func (w *responseGuard) Flush() {
 }
 
 func (w *responseGuard) emit(ctx context.Context, body []byte) error {
+	// A notification over a limit is refused before the strict check reports
+	// it as a wire error and before commitEmission marks its outcome unknown:
+	// nothing was written, so the outcome is known and the session survives
+	// (FA21, 0024 V54). It is measured as write measures an event: its data
+	// against the frame (the event's check) and the whole event against the
+	// event limit. This writer adds no FA25 marker, so no allowance applies.
+	_, response := oversizeHead(body)
+	if !response && len(body) > w.limits.frame {
+		return oversizeLimitError()
+	}
 	if _, err := w.limits.message(body); err != nil {
 		return err
 	}
@@ -482,6 +492,9 @@ func (w *responseGuard) emit(ctx context.Context, body []byte) error {
 	}
 	defer w.scope.users.Done()
 	frame := append(append([]byte("event: message\ndata: "), body...), '\n', '\n')
+	if !response && len(frame) > w.limits.event {
+		return oversizeLimitError()
+	}
 	err := commitEmission(ctx, func() error {
 		if _, err := w.write(frame); err != nil {
 			return err

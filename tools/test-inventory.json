@@ -1045,6 +1045,62 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMessageBoundSites"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestMessageCeiling"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLargeJSONResultFollowsFrame"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLargeResultsFollowFrame"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOverFrameResultFailsRequest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLargeArgumentsFollowFrame"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestReceiverOverFrameEndsSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestDefaultFrameErrorKinds"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestElicitOverFrame"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestOutboundValueBound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestSubscriptionEndOverFrame"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestMessageBoundsKeepDefaults"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestInboundValueBound"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioWithLimits"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestBlobResourceRoundTrip"
       },
       {

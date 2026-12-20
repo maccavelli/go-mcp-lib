@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-15
+date: 2026-12-19
 associated-madr: "0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md"
 ---
 
@@ -58,6 +58,29 @@ In:
 * New test files `mcp/result_helpers_v020_test.go` (V02 to V18, V56),
   `mcp/call_meta_progress_test.go` (V21), `mcp/resource_error_test.go` (V42,
   V43, V55) and `mcp/message_bound_test.go` (V45 to V48, V50 outbound, V54).
+* *Amended 2026-12-18 (deviation D3, owner ruling "Add 3 test files; CLAUDE.md
+  apart (Recommended)"):* `mcp/message_bound_live_test.go` (the live tests of
+  V45 to V48, V50 outbound and V54), `mcp/subscriptions_test.go`
+  (`TestSubscriptionEndOverFrame`, named by D2) and
+  `cmd/mcpgen/candidate_runtime_test.go` (its owned-decoder plant anchor, which
+  follows the generated `validation.MessageBounds()` call).
+* *Amended 2026-12-18 (deviation D4 item 7, owner ruling "Complete the six
+  tests as written (Recommended)"):* `mcp/schema.go`, under D2: the two codec
+  calls of `normalize` take `validation.MessageBounds()`, as the D2 ruling
+  decided; nothing else in that file.
+* *Amended 2026-12-18 (deviation D5, owner ruling "Add a case so P33's named
+  test catches it"):* `mcp/oversize_test.go`, one case in
+  `TestInboundOversizeClassified`: a payload between one and four frames.
+  Nothing else in that file.
+* *Amended 2026-12-18 (deviation D8, owner ruling "Fix stream and HTTP emit
+  (Recommended)"):* the two notification emit paths, and only they:
+  `internal/transporthandle/stream.go` (`frameWriter.emit` and the helper it
+  calls, `frameWriter.overFrame`) and `internal/transporthandle/http_server.go`
+  (`responseGuard.emit`), which refuse a notification over the carrier's limit
+  before the strict check and the write as a known-outcome `ErrLimit`. These
+  join the V50 branch already named for those files; nothing else in them.
+  `mcp/subscriptions_test.go` (in Scope under D3) gains the HTTP leg of
+  `TestSubscriptionEndOverFrame`.
 * `tools/test-inventory.json`: the new tests (V37).
 * `CHANGELOG.md` (V31).
 * Annotations, not rewrites: 0016 MADR rows FA39 and FA40 (O1, O2), FA42 (its
@@ -71,6 +94,9 @@ In:
   `tools/test-inventory.json` (this PLAN's Phases 2 and 3, then 0025's Phase
   2); `CHANGELOG.md` (this PLAN's Phase 4, then 0025's Phase 3). A later edit
   adds to the earlier one and never rewrites it.
+* *Amended 2026-12-18 (deviation D3):* `CLAUDE.md`, changed by `573ac17` (the
+  branch-gates wording), is a separate owner commit, recorded here and left
+  outside the V35 scope check. It is not part of this build.
 
 Out: every other source, test, script, gate, profile or workflow file; any
 emitter logic, profile, schema input, pin or exported declaration of the
@@ -372,6 +398,9 @@ Written for the rulings of 2026-12-15: O5 (a) (V44), O6 (a) in both directions
     then the V45 to V48, V50, V53 and V54 tests with `-race -count=50` and
     `GOMAXPROCS=2` on this macOS machine through `run-heavy` and on the Linux
     machine through `run-on-host` (`TestMessageCeiling` excluded, V36).
+    *Amended 2026-12-18 (D6):* the large-payload tests repeat the count that
+    amended V36 states, not fifty; the others keep fifty. V36 names the two
+    sets, the count and the measurement behind it.
 11. Plants, each on a scratch clone, one at a time, each seen failing:
 
     | Plant | Expected failure |
@@ -384,20 +413,26 @@ Written for the rulings of 2026-12-15: O5 (a) (V44), O6 (a) in both directions
     | P32 the message bound's depth raised to 256 | `TestMessageBoundsKeepDefaults` |
     | P33 the transport's inbound reader allows four frames' length | `TestReceiverOverFrameEndsSession`; `TestInboundOversizeClassified` |
     | P34 `resolveLimits`' default frame set to 16 MiB | `TestDefaultFrameErrorKinds` |
-    | P35 the value-count check removed from `limits.raw` | `TestInboundValueBound`; `TestOutboundValueBound` |
+    | P35 the value-count check removed from `limits.raw` | `TestInboundValueBound`; ~~`TestOutboundValueBound`~~ (*amended 2026-12-18, D5 ruling for P35*: the outbound writers count values themselves, so that test cannot fail under P35; it is P40's) |
     | P36 `StdioWithLimits` ignores its `Limits` and resolves the defaults | `TestStdioWithLimits` case `frame-raised` |
     | P37 the `Field` decode call in `protocol/codecs.go` (`:63`) put back to `codec.DefaultBounds()` | `make generate-check` reports drift on `codecs.go`; `TestMessageBoundSites` |
     | P38 `limits.raw` passes `codec.DefaultBounds()` to `ValidateRaw`, dropping the session's frame and depth | `TestMessageBoundSites`; `TestLargeResultsFollowFrame` |
     | P39 `cloneValue` (`mcp/snapshot.go:7`) given the literal `codec.Bounds{MaxFrameBytes: 4 << 20, MaxDepth: 64, MaxTokenBytes: 256, MaxExponent: 1024}` | `TestMessageBoundSites`, naming `mcp/snapshot.go`, `cloneValue` and the literal |
     | P40 the outbound writers skip the count (inbound kept) | `TestOutboundValueBound` (the receiver ends its session instead) |
     | P41 `NotifyProgressWithParams` keeps `ErrTransport` for a transport `ErrLimit` | `TestDefaultFrameErrorKinds` case `server-progress` |
+    | P48 (*added 2026-12-18, D8*) `frameWriter.emit`'s early refusal removed | `TestSubscriptionEndOverFrame/stream` |
+    | P49 (*added 2026-12-18, D8*) `responseGuard.emit`'s early refusals removed, both measures | `TestSubscriptionEndOverFrame/http-frame` and `/http-event` |
+    | P50 (*added 2026-12-19, D9*) `oversizeReply`'s message changed (`internal/transporthandle/rawresult.go`; the review's M1b) | `TestDefaultFrameErrorKinds/stream` and `/http-json` (the over-frame result leg); `TestOutboundValueBound/stream` and `/http-json` (the result leg) |
+    | P51 (*added 2026-12-19, D9*) `oversizeReply`'s code set to `-32000` (the review's M1) | the same four subtests, the same legs |
+    | P52 (*added 2026-12-19, D9*) the over-cap branch of the stream writer's `write` turned off (`internal/transporthandle/stream.go`; the review's M5) | `TestOutboundValueBound/stream` (the result leg) |
 
 12. Add the new tests to `tools/test-inventory.json` (`make inventory-check`
     through `run-heavy`, exit 0).
 
 Exit criterion: no blocker; V44 to V50, V53 and V54 tested and green; the
-generator gates of step 5 and step 10 passed; P22 and P28 to P41 caught; the
-diff names only Scope files.
+generator gates of step 5 and step 10 passed; P22 and P28 to P41 caught
+(*amended 2026-12-18, D8:* and P48 and P49; *amended 2026-12-19, D9:* and P50
+to P52); the diff names only Scope files.
 
 ### Phase 4: docs, comments and CHANGELOG
 
@@ -431,7 +466,9 @@ behaviour ruled; the comments and annotations read back.
    `make generate-check`, `make docs-check`; then `make check-records` and
    `make markdownlint`. Exit 0 each.
 2. `git diff --name-only 23c8bca` names only Scope files (V35) *(amended
-   2026-12-15, V57: files in the union of this Scope and 0025's PLAN Scope)*;
+   2026-12-15, V57: files in the union of this Scope and 0025's PLAN Scope;
+   amended 2026-12-18, D3: `CLAUDE.md` is left out of the check as a separate
+   owner commit)*;
    `git diff 23c8bca -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is
    empty (V26); V24's comparison repeated at the candidate, whose added names
    against Phase 0's HEAD output are exactly `mcp.ResourceError` and
@@ -545,7 +582,7 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 | V40 | the same for the tag | 7 |
 | V31, V41 | CHANGELOG read back; markdownlint; docs-check; the date check; P21 | 4, 5, 7 |
 | V34 | proxy reads; P17 | 8 |
-| V35 | `git diff --name-only 23c8bca` (*amended 2026-12-15:* against the union of both Scope lists) | 5 |
+| V35 | `git diff --name-only 23c8bca` (*amended 2026-12-15:* against the union of both Scope lists; *amended 2026-12-18, D3:* `CLAUDE.md` excluded) | 5 |
 | V36 | run logs; `run-heavy --status` | 0, 2, 3, 6, 7 |
 | V37 | `make coverage-check`, `make inventory-check`; P15 | 2, 3, 5 |
 | V38 | disclosure guard | 6, 7 |
@@ -553,13 +590,13 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 | V45 | `TestMessageBoundSites`, `TestLargeArgumentsFollowFrame`, `TestLargeJSONResultFollowsFrame`; P22, P28 to P30, P37 to P39; repeat race | 3 |
 | V46 | `TestLargeResultsFollowFrame`, `TestOverFrameResultFailsRequest`, `TestMessageCeiling`; P31; repeat race | 3 |
 | V47 | `TestReceiverOverFrameEndsSession`, `TestInboundOversizeClassified`; P33 | 3 |
-| V48 | `TestDefaultFrameErrorKinds`, `TestOverFrameResultFailsRequest`; P34 | 3 |
+| V48 | `TestDefaultFrameErrorKinds`, `TestOverFrameResultFailsRequest`; P34 (*amended 2026-12-19, D9:* `TestDefaultFrameErrorKinds`' over-frame result leg; P50, P51) | 3 |
 | V49 | the regeneration commands and the `generate` receipt's `data.changed`; `make generate-check`; `make test MODULE=generator`; `make conformance`; P22, P37 | 3, 5 |
-| V50 | `TestInboundValueBound`, `TestOutboundValueBound`; P35, P40; repeat race | 3 |
+| V50 | `TestInboundValueBound`, `TestOutboundValueBound`; P35, P40; repeat race (*amended 2026-12-19, D9:* the result leg pins the code and the message; P50 to P52) | 3 |
 | V51 | comments read back and compared | 4 |
 | V52 | out of scope; V51's comment | 4 |
 | V53 | `TestStdioWithLimits`, `TestNativeStreamOwnership`'s new case; P36; repeat race | 3 |
-| V54 | `TestDefaultFrameErrorKinds`, `TestOutboundValueBound`; P41; Phase 0 kind probe; repeat race | 0, 3 |
+| V54 | `TestDefaultFrameErrorKinds`, `TestOutboundValueBound`; P41; Phase 0 kind probe; repeat race (*amended 2026-12-18, D8:* and `TestSubscriptionEndOverFrame` on stream and HTTP; P48, P49; *amended 2026-12-19, D9:* the result kind pinned with its code and message; P50 to P52) | 0, 3 |
 | V55 | `TestResourceHandlerErrorsUnchanged`; P42, P43; Phase 0 legacy probe; repeat race | 0, 1, 2 |
 | V56 | `TestResourceLinkResultSummaryOverBound`, `TestTextResultOverBoundPanics`; P45, P46; Phase 0 probe; the Phase 4 comments read back (added by D1) | 0, 1, 2, 4 |
 | V57 | the landing order (Phase 5 waits for 0025's Phases 1 to 3); Phase 5 step 2's four-name comparison and the union scope check; P47; Phase 8 step 4 (added 2026-12-15) | 5, 8 |
@@ -598,8 +635,9 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 * [ ] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
 * [ ] Every decided row ~~V01 to V56~~ V01 to V57 (*amended 2026-12-15*)
   checked or recorded out of scope with its reason.
-* [ ] ~~P1 to P46~~ P1 to P47 (*amended 2026-12-15*) seen failing on scratch
-  copies.
+* [ ] ~~P1 to P46~~ ~~P1 to P47~~ ~~P1 to P49~~ P1 to P52 (*amended
+  2026-12-15; amended 2026-12-18, D8; amended 2026-12-19, D9*) seen failing on
+  scratch copies.
 * [ ] The generator gates passed with drift in `codecs.go` and
   `generated-manifest.json` only.
 * [ ] `make preflight` certified the candidate on three hosts; `verify` green.
@@ -903,3 +941,1071 @@ D2 ruling applied the same day. `schema.normalize` takes `validation.MessageBoun
 `go test -count=1 -run 'TestLargeArgumentsFollowFrame|TestElicitOverFrame|TestSubscriptionEndOverFrame|TestMessageBoundSites' ./mcp`
 exit 0. Elicitation is a raw legacy peer on a stream. Subscription-end is an
 active listen. HTTP JSON still pins only the client-originated kinds.
+
+### Phase 3 deviation D3 (2026-12-18): pushed before exit, CI red, scope
+
+Found at `ee7a367` (`main` equal to `origin/main`), records first, before any
+code in pass 2.
+
+* The push. `ee7a367` was committed at 13:05:26 and `refs/remotes/origin/main`
+  moved from `23c8bca` to `ee7a367` "by push" at 13:05:38 (`git reflog show
+  refs/remotes/origin/main`): six commits, `257307e` to `ee7a367`, including
+  `478b2e5` (Phases 1 and 2), `573ac17` (`CLAUDE.md`) and `ee7a367` (Phase 3
+  steps 3 to 9). No V30 or V39 gate ran: the local receipt store holds receipts
+  for `3f66ba2` and `c070de7` only. Phase 3 had not exited (pass 1 above: plants,
+  inventory, `make conformance` and the repeat race not run). This PLAN assumed
+  one candidate commit at Phase 5 and one gated push at Phase 6.
+* CI. `verify` run 50367551196 on `ee7a367` is red. Native linux and
+  conformance are green. **Failure A**, Windows native and race:
+  `TestMessageBoundSites` keys carry backslash paths (`mcp\peer_results.go …`),
+  so every reviewed key is reported missing and every scanned key unreviewed;
+  the same failure is nested in `cmd/mcpgen` `TestRepairA11ActualProduct`,
+  whose runtime pre-add runs the root module's tests in its candidate copy.
+  **Failure B**, race on linux and darwin: `TestDefaultFrameErrorKinds/stream`
+  and `/http-json` fail with `mcp: cancelled: operation cancelled … context
+  deadline exceeded`; `pinDefaultKinds` (`mcp/message_bound_live_test.go:300`)
+  shares one 20-second wall-clock deadline across seven sequential multi-MiB
+  calls, and under `-race` the subtests took 21.88 s and 22.23 s. The native
+  darwin job concluded no step: its annotation reads "The hosted runner lost
+  communication with the server", raised during "Prepare pinned tools,
+  dependencies and the conformance runner", before any repository test ran; a
+  runner fault, not a code fault. CI was not re-run.
+* The tree. One uncommitted line, `rel = filepath.ToSlash(rel)` at
+  `mcp/message_bound_test.go:86`, left by a session the owner stopped. It aims
+  at Failure A and had not been run on Windows.
+* Scope. `git diff --name-only 23c8bca HEAD` names files no Scope line names:
+  `CLAUDE.md`, `cmd/mcpgen/candidate_runtime_test.go`,
+  `mcp/message_bound_live_test.go`, `mcp/subscriptions_test.go` (and
+  `mcp/schema.go`, which is D4's item 7, below).
+
+The owner's rulings, 2026-12-18, verbatim:
+
+1. Red main: "Fix, commit, hold push to P6 (Recommended)": "Fix both failures
+   in 0024 Phase 3, commit locally, and push only at 0024 Phase 6's three-host
+   preflight, as 0024 V39 asks."
+2. The deadline: "consumerDeadline(t) per call (Recommended)": "Use the
+   existing helper (consumer_server_test.go:23), which derives its limit from
+   the test binary's own deadline as a hang guard, never a speed assertion.
+   ... Then the repeat race run (-race -count=50 GOMAXPROCS=2) on this Mac and
+   the Linux machine."
+3. Scope: "Add 3 test files; CLAUDE.md apart (Recommended)": "A dated 0024
+   deviation adds the three test files to Phase 3's Scope. CLAUDE.md (the
+   branch-gates wording, 573ac17) is recorded as a separate owner commit
+   outside the scope check."
+4. Push practice: "Commit per phase; push at P6 (Recommended)": "Each phase
+   commits locally on your word; one push at 0024 Phase 6 after the three-host
+   preflight, then the tag on your word that turn. Matches 0024 V39."
+5. Then: "yes proceed" to start this phase's pass 2.
+
+Resolution:
+
+* Failure A: the `ToSlash` line is kept and recorded as Phase 3 work.
+  `cmd/mcpgen` needs no change of its own: its failure is the same test run
+  inside its candidate copy, which is assembled from the tree.
+* Failure B: `pinDefaultKinds` takes a fresh `consumerDeadline(t)` for each
+  call; no wall-clock deadline decides it. The V36 repeat race follows.
+* Scope: the three test files are added (Scope, above). `CLAUDE.md` is
+  recorded as a separate owner commit and left out of the V35 check (Scope,
+  Phase 5 step 2, the row-to-check map; MADR amendment D3).
+* Commits: each phase commits locally on the owner's word; `main` is pushed
+  once, at Phase 6, behind V39; the tag follows at Phase 7 on the owner's word
+  in that turn. `origin/main` stays red until then.
+
+### Phase 3 deviation D4 (2026-12-18), ~~open~~ ruled: tests short of their rows
+
+Found in pass 2 by reading each Phase 3 test against the check its MADR row
+names, before plants or repeat runs. Phase 3's exit criterion ("V44 to V50,
+V53 and V54 tested") cannot be met by the tests as built. ~~Nothing was changed
+for these items; they wait for the owner's ruling.~~ *Ruled 2026-12-18; see
+"D4 ruling" after the list.*
+
+1. V50 inbound, `TestInboundValueBound`
+   (`internal/transporthandle/value_bound_test.go:9-20`). The row asks for
+   2,097,152 values accepted and 2,097,153 refused, by count and not by size,
+   at a 16 MiB frame, on stream and HTTP, the refusal `transport.ErrLimit`, and
+   a 12.5 MB string accepted. The test calls `limits.raw` directly with one
+   over-cap array: no accepted case at the cap, no transport, no string case.
+2. V50 outbound, `TestOutboundValueBound`
+   (`mcp/message_bound_live_test.go:405-420`). The row asks for a tool result
+   of 2,097,153 values failing that call with the next call succeeding, and
+   over-cap tool arguments failing with `ErrResourceLimit`, on stream and HTTP
+   JSON. The test covers the arguments case on stream only.
+3. V53, `TestStdioWithLimits` (`transport/stdio_limits_test.go:55-109`). The
+   row's `default-unchanged` case (children on `Stdio()` and on
+   `StdioWithLimits(&Limits{})`, a 5 MiB result failing that call and the next
+   call succeeding) and `nil-limits` case ("behaves as `Stdio()` in the same
+   case") only check that construction succeeds. `read-once` builds a second
+   handle after the change and never observes the first handle's frame.
+4. V45, `TestLargeJSONResultFollowsFrame` (`mcp/message_bound_test.go:50-60`).
+   The row names a 5 MiB `JSONResult` and a 5 MiB typed `Out`; the test builds
+   the `JSONResult` in process only, with no typed `Out` and no transport.
+5. V48, `TestDefaultFrameErrorKinds`. The row asks for "a 4 MiB − 1 KiB result
+   is delivered"; `pinDefaultKinds` sends 4 MiB − 8 KiB of arguments and
+   receives `ok`.
+6. V46, `TestLargeResultsFollowFrame`. The two-3-MiB-image case checks the
+   block count, not the bytes ("the received bytes equal the sent"), and the
+   pair, audio and blob cases run on stream at 16 MiB only, not at 64 MiB, on
+   HTTP JSON or on HTTP SSE.
+7. Scope: `mcp/schema.go` is changed by D2's ruling (the two `normalize`
+   calls) but no Scope line names it.
+8. V45's check keys each call by "enclosing function (with its receiver
+   type)"; `scanCodecCalls` keys by function name without the receiver
+   (`mcp/message_bound_test.go:107`). A scratch scan of the root module's
+   production files found no function name that repeats across receivers in
+   one file with a codec call, so no key merges today.
+9. Wall-clock windows that decide a FAIL: `waitEnded`
+   (`mcp/message_bound_live_test.go:374-383`, 3 seconds, used by
+   `TestReceiverOverFrameEndsSession`) reports a session that ends after 3 s
+   as not ended. `TestSubscriptionEndOverFrame` uses an emitter stub that
+   returns `ErrLimit` for every body, so the 5 MiB reason is not what triggers
+   the refusal.
+
+**D4 ruling (2026-12-18).** The owner, verbatim: "Complete the six tests as
+written (Recommended)": "A fresh builder writes the missing cases so each test
+checks what its row says; adds mcp/schema.go to Scope under D2; adds the
+receiver type to the V45 key; replaces the 3 s window. Then plants P22 and
+P28–P41, conformance, the generator tests, the repeat race on the Mac and
+Linux, and native Windows."
+
+Resolution: items 1 to 6 are completed in the tests named, each to its row's
+check; item 7 adds `mcp/schema.go` to the Scope (above); item 8 keys each call
+by its receiver type and function; item 9's `waitEnded` waits on
+`consumerDeadline(t)`, a hang guard, so no wall-clock window decides a FAIL.
+The `TestSubscriptionEndOverFrame` stub (the second half of item 9) is not
+named by the ruling and is left as it is, reported as a follow-up. No MADR row
+changes. This is Phase 3's third build pass ("Phase 3, pass 3", below).
+
+### Phase 3, pass 2 (2026-12-18), stopped on D4; Phase 3 has not exited
+
+At `ee7a367`, the tree holding only the `ToSlash` line at the start. Records
+first: D3 and D4 above, the Scope and Phase 5 amendments, the MADR amendment D3
+and the `docs/README.md` rows; `make check-records markdownlint` exit 0 (61
+files, 0 issues) before any code.
+
+Re-ground. HEAD `ee7a367` equal to `origin/main`; the one uncommitted line as
+briefed. The V54 sites have moved since the Scope was written, meaning intact:
+`mcp/session.go` `:61-63` is now `:61-66` (send at `:61`, the `ErrLimit` branch
+at `:63-65`) and `:91-92` is `:94-98`; `mcp/operations.go` `:292-293` is
+`:294-298`; `mcp/subscriptions.go` `:347-351` is `:349-355`.
+`validation.MessageBounds()` is at `internal/validation/bounds.go:10`, the value
+cap `maxJSONValues = 2_097_152` at `internal/transporthandle/policy.go:65` and
+`limits.raw` at `:67`, and `StdioWithLimits` at `transport/transport.go:33` and
+`internal/transporthandle/stdio.go:59`. A scratch scope check of `git diff
+--name-only 23c8bca` against this Scope named five files outside it; with the
+D3 amendment, `mcp/schema.go` (D4 item 7) and `CLAUDE.md` excluded, it names
+none.
+
+Fix A. The `ToSlash` line is kept (`mcp/message_bound_test.go:86`). No POSIX red
+is possible: `filepath.ToSlash` leaves `\` alone where `/` is the separator, and
+the walk yields `/` paths there. A scratch copy on this macOS machine without
+the line passed (`ok`, 0.633 s), so the driver that expects a red reported
+`FAIL fixa-without-toslash`. On the Windows laptop in native Windows, through
+`run-on-host --need windows`, in its scratch copy:
+`go test -count=1 -run '^TestMessageBoundSites$' ./mcp` exit 0 with the line;
+without it, exit 1, every reviewed key reported `FAIL sites: missing …` and every
+scanned key `FAIL sites: unreviewed mcp\…` with backslash paths, the CI failure.
+`cmd/mcpgen` needs no fix of its own (D3). `TestRepairA11ActualProduct` was not
+re-run on Windows in this pass.
+
+Fix B. `pinDefaultKinds` takes a fresh `consumerDeadline(t)` for each call and
+for each `expectSurvives`; the 20-second context is gone. On the Linux machine
+through `run-on-host --need linux --no-wsl --race`, `GOMAXPROCS=2`, `go test
+-race -count=3 -run '^TestDefaultFrameErrorKinds$' ./mcp`: with the fix, exit 0
+(178.414 s, about 59 s an iteration); with the old shared deadline restored in
+the same scratch copy, exit 1 in all three iterations, `/stream` and
+`/http-json` each failing with `mcp: cancelled: operation cancelled … context
+deadline exceeded` (subtests 25.32 s to 27.82 s), the CI failure. On this macOS
+machine, unraced: `go test -count=1 -run
+'^(TestMessageBoundSites|TestDefaultFrameErrorKinds)$' ./mcp` exit 0.
+
+Inventory (step 12). Fourteen Phase 3 tests were added to
+`tools/test-inventory.json` under `runtime`: eleven in `mcp`
+(`TestMessageBoundSites`, `TestMessageCeiling`,
+`TestLargeJSONResultFollowsFrame`, `TestLargeResultsFollowFrame`,
+`TestOverFrameResultFailsRequest`, `TestLargeArgumentsFollowFrame`,
+`TestReceiverOverFrameEndsSession`, `TestDefaultFrameErrorKinds`,
+`TestElicitOverFrame`, `TestOutboundValueBound`,
+`TestSubscriptionEndOverFrame`), `TestMessageBoundsKeepDefaults`,
+`TestInboundValueBound` and `TestStdioWithLimits`; the new case of
+`TestNativeStreamOwnership` is a subtest of an existing entry. 486 entries,
+no duplicate. `make inventory-check` through `run-heavy`, exit 0 ("55
+obligations, 155 definitions, 21 methods, 89 scenarios; 2 test-inventory
+modules match the gated modules").
+
+Pre-add, partial: `gofmt -l` on both changed test files printed nothing;
+`go vet ./mcp` exit 0; `golangci-lint run --config .golangci.yml ./mcp/...`
+(2.15.0, the pinned version) exit 0, 0 issues. `make pre-add-check` was not run.
+
+Not done in this pass, and why: plants P22 and P28 to P41, `make test
+MODULE=generator`, `make conformance`, the V36 repeat race on this macOS machine
+and the Linux machine, `TestRepairA11ActualProduct` and the race package set on
+the Windows laptop, and `make pre-add-check`. D4 leaves six rows' tests short of
+their checks; completing them changes `TestLargeResultsFollowFrame`,
+`TestLargeJSONResultFollowsFrame`, `TestDefaultFrameErrorKinds`,
+`TestOutboundValueBound`, `TestInboundValueBound` and `TestStdioWithLimits`,
+which those plants and runs exercise, so running them now would be repeated in
+full after the ruling. Nothing was staged, committed or pushed.
+
+### Phase 3, pass 3 (2026-12-18)
+
+The third build pass of Phase 3, under the D4 ruling (above). At `ee7a367`,
+the tree holding pass 2's uncommitted changes as briefed (`docs/README.md`,
+this pair, `mcp/message_bound_live_test.go`, `mcp/message_bound_test.go`,
+`tools/test-inventory.json`). Records first: D4 marked ruled with the ruling
+quoted, `mcp/schema.go` added to the Scope under D2, and one More Information
+line in the MADR; `make check-records markdownlint` exit 0 (61 files, 0
+issues) before any test was edited. No production file was changed in this
+pass.
+
+**Tests completed (D4 items 1 to 6, 8 and 9).** Each now checks what its row's
+Test cell says. Single packages on this macOS machine, each exit 0 after the
+edit.
+
+| Row | Test | What was added |
+| :--- | :--- | :--- |
+| V50 inbound | `TestInboundValueBound` | Frames sized by an independent counter (`encoding/json`'s tokenizer) to exactly 2,097,152 and 2,097,153 values; a 12.5 MB string frame. Each goes through the stream reader and through the HTTP client's checked round tripper (a JSON response), at a 16 MiB frame. At the cap and the string are accepted; one over is refused with `ErrLimit` naming the value cap, though its 4,194,361 bytes are smaller than the accepted string's |
+| V50 outbound | `TestOutboundValueBound` | On stream and HTTP JSON at 16 MiB: a tool result whose `structuredContent` holds 2,097,153 values fails that call (`ErrToolCall`) and the next call succeeds; arguments of 2,097,153 values fail with `ErrResourceLimit` and `transport.ErrLimit`, and the session survives (on stream, the server session too) |
+| V53 | `TestStdioWithLimits` | `default-unchanged` runs two children, on `Stdio()` and on `StdioWithLimits(&Limits{})`, and `nil-limits` one on `StdioWithLimits(nil)`: each 5 MiB result fails its call, the next call succeeds and the session survives. `read-once` serves from a child whose 16 MiB frame pointer is lowered to 4 MiB after construction, and the 5 MiB result is still delivered byte for byte. Calls take a hang guard from the test deadline |
+| V45 | `TestLargeJSONResultFollowsFrame` | Besides the in-process build, a 5 MiB `JSONResult` and a 5 MiB typed `Out` (`AddTool` with a struct `Out`) delivered on stream at a 16 MiB frame, the frame `TestLargeArgumentsFollowFrame` uses (the row's cell names no transport); `structuredContent` and the text block carry the value |
+| V48 | `TestDefaultFrameErrorKinds` | A 4 MiB − 1 KiB result (`TextResult`) delivered byte for byte with no `Limits`, on stream and HTTP JSON; the 4 MiB − 8 KiB arguments case stays |
+| V46 | `TestLargeResultsFollowFrame` | The 5 MiB image, the pair, the 5 MiB audio and the 5 MiB blob at 16 MiB and 64 MiB on stream, HTTP JSON and HTTP SSE (`EventBytes` 16 MiB), plus the 20 MiB image at 64 MiB on stream and HTTP JSON: 26 cases. The pair's two 3 MiB images are compared byte for byte, in order |
+| V45 key | `TestMessageBoundSites` | Each call is keyed by its receiver type and function, as a method expression (`(*ClientSession).CallTool`, `limits.raw`); 20 reviewed keys re-keyed by a scratch script that paired each old key with exactly one new key of the same bounds. A `receiver-key` subtest scans a fixture with `A.Encode`, `(*B[T]).Encode` and `Encode` in one file and expects three keys |
+| V47 (D4 item 9) | `waitEnded` | Waits on `consumerDeadline(t)`: a late end passes, a session that never ends fails at the hang guard |
+
+The second half of D4 item 9 (`TestSubscriptionEndOverFrame`'s stub) is not
+named by the ruling; it is unchanged and is a follow-up.
+
+**Each completed leg seen failing.** A scratch clone of `ee7a367` with this
+pass's files, one break at a time, restored after each run (driver output in
+the hand-back logs):
+
+| Case | Break | Failure line |
+| :--- | :--- | :--- |
+| L01 | value cap 2,097,151 | `FAIL inbound-value-bound stream at-cap: 2,097,152 values refused` (and `http at-cap`) |
+| L02 | a size rule beside the count (over 8 MiB refused) | `FAIL inbound-value-bound stream string: a 12.5 MB string refused` (and `http string`) |
+| L03 | value cap 3,000,000 | `FAIL outbound-value-bound result: want the call to fail as ErrToolCall, got <nil>`; `… arguments: want ErrResourceLimit …, got <nil>`; on stream and HTTP JSON |
+| L04 | `Stdio()` resolved at a 16 MiB frame | `FAIL default-unchanged stdio: the next call failed: mcp: resource limit error: connection terminated` |
+| L05 | `StdioWithLimits` fills an absent frame with 16 MiB | `FAIL default-unchanged empty: the next call failed …`; `FAIL nil-limits: the next call failed …` |
+| L06 | the stdio transport resolves the caller's `Limits` at `Connect` | `FAIL read-once: 5 MiB result not delivered: mcp: tool call error: request failed`; `frame-raised` passed |
+| L07 | `deterministicJSON` validates at `codec.DefaultBounds()` | `FAIL large-json typed: not delivered`; the `json` leg passed |
+| L08 | default frame 4 MiB − 2 KiB | `FAIL default-frame result: a 4 MiB - 1 KiB result was not delivered byte for byte` (stream and HTTP JSON) |
+| L09 | the pair's second image sent as `A` | `FAIL large-results stream-pair-16: image 1 not delivered byte for byte`, all six pair cases |
+| L10 | message bound 5 MiB | all 26 `TestLargeResultsFollowFrame` cases fail |
+| L11 | `EventBytes` ignored by `resolveLimits` | the six HTTP SSE cases fail; the other twenty pass |
+| L12 | the server at the default frame (the client never ends) | after 85 s, at the hang guard of a `-timeout=90s` run: `FAIL receiver-over-frame: client mcp: cancelled: operation cancelled` |
+| L13 | the scan keyed by function name only | `FAIL sites: missing fixture.go A.Encode codec.Marshal #1` and the other two fixture keys |
+
+L12's FAIL line names `ErrCancelled`, not the words "context deadline
+exceeded" the driver first looked for: `Wait` reports the guard's deadline as a
+cancellation. The case failed as intended; only the driver's expected text was
+wrong.
+
+**Plants (step 11).** Each on a scratch clone, one at a time, each seen failing.
+
+| Plant | Seen failing | Failure line |
+| :--- | :--- | :--- |
+| P22 | `make generate-check` (exit 2, through `run-heavy`); `TestLargeResultsFollowFrame`; `TestMessageBoundSites` | `mcpgen check: check: ownership: prior output missing or changed: codecs.go`; `FAIL sites: protocol/codecs.go marshalOwned codec.Marshal #1 bounds "codec.DefaultBounds()"` |
+| P28 | `TestLargeResultsFollowFrame`; `TestMessageBoundSites` | `FAIL large-results stream-image-16: mcp: tool call error: request failed` |
+| P29 | `TestLargeArgumentsFollowFrame`; `TestMessageBoundSites` | `FAIL large-arguments: err=mcp: protocol error: tool arguments rejected`; `FAIL sites: mcp/client.go (*ClientSession).CallTool codec.Marshal #1 bounds "codec.DefaultBounds()"` |
+| P30 | `TestLargeJSONResultFollowsFrame`; `TestMessageBoundSites` | `FAIL sites: mcp/results.go JSONResult codec.Marshal #1 bounds "codec.DefaultBounds()"` |
+| P31 | `TestLargeResultsFollowFrame` (`stream-wide-64`, `http-json-wide-64`) | `FAIL large-results stream-wide-64: mcp: tool call error: request failed` |
+| P32 | `TestMessageBoundsKeepDefaults` | `FAIL defaults: frame 67108864 depth 256 token 256 exponent 1024` |
+| P33 | `TestReceiverOverFrameEndsSession` (`stream`) | `FAIL receiver-over-frame: client mcp: protocol error: connection terminated`; `TestInboundOversizeClassified` **passed** (D5) |
+| P34 | `TestDefaultFrameErrorKinds` | `FAIL client-arguments: want ErrResourceLimit and transport.ErrLimit, got <nil>` |
+| P35 | `TestInboundValueBound` | `FAIL inbound-value-bound stream over-cap: 2,097,153 values (4194361 bytes): want ErrLimit for the value cap, got <nil>`; `TestOutboundValueBound` **passed** (D5) |
+| P36 | `TestStdioWithLimits` (`frame-raised`, `read-once`) | `FAIL read-once: 5 MiB result not delivered` |
+| P37 | `make generate-check` (exit 2); `TestMessageBoundSites` | `… prior output missing or changed: codecs.go`; `FAIL sites: protocol/codecs.go (*Field).UnmarshalJSONFrom codec.Unmarshal #1 bounds "codec.DefaultBounds()"` |
+| P38 | `TestMessageBoundSites`; `TestLargeResultsFollowFrame` | `FAIL large-results stream-image-16: mcp: tool call error: request failed` |
+| P39 | `TestMessageBoundSites`, naming the file, `cloneValue` and the literal | `FAIL sites: mcp/snapshot.go cloneValue codec.Marshal #1 bounds "codec.Bounds{MaxFrameBytes: 4 << 20, MaxDepth: 64, MaxTokenBytes: 256, MaxExponent: 1024}"` |
+| P40 | `TestOutboundValueBound` | `FAIL connection did not survive: <nil> mcp: tool call error: request failed` |
+| P41 | `TestDefaultFrameErrorKinds` (`server-progress`) | `FAIL server-progress: want ErrResourceLimit and transport.ErrLimit, got mcp: transport error: notify progress` |
+
+The control for P22 and P37, `make generate-check` on an unplanted scratch
+clone through `run-heavy`, exited 0 (`pass generated`).
+
+**Deviation (2026-12-18), resolved in pass: a test that panicked.** P29's first
+run stopped the test binary: `TestLargeArgumentsFollowFrame` built its FAIL
+message with `resultText(t, result)` on a nil result (nil pointer dereference),
+so `TestMessageBoundSites` never ran. The test now reads the text only from a
+non-nil result; no assertion changed. That is Phase 3's own test file (Scope,
+D3) and V45's test. P29 was re-run on the clone and failed both tests, as
+above.
+
+**Deviation D5 (2026-12-18), ~~open~~ ruled for P33, ~~P35 open~~ ruled for
+P35: two plant-table cells name a test the plant cannot fail.** Every plant is
+caught, but two expected failures did not occur. *Ruled 2026-12-18 for P33;
+see "D5 ruling" after the options. Ruled 2026-12-18 for P35; see "D5 ruling for
+P35" after it.*
+
+1. P33 (`stream.go:105`, the line read allows four frames). Named:
+   `TestReceiverOverFrameEndsSession` and `TestInboundOversizeClassified`.
+   The second sends `4*oversizeLimit` bytes of arguments plus the JSON
+   wrapper at a 16 KiB frame, which is still over four frames, so it is
+   refused as before. Pre-existing: that test is unchanged since 0016.
+2. P35 (the count removed from `limits.raw`). Named: `TestInboundValueBound`
+   and `TestOutboundValueBound`. The outbound writers count the frame
+   themselves (`stream.go:334`, `http_server.go:386` and `:522`,
+   `http_client.go:222`), so an outbound over-cap frame is still refused;
+   that branch is P40's plant. As built in Phase 3, not changed in this pass.
+
+Resolutions for the owner: (1, recommended) amend the two cells to the test
+each plant reaches (P33: `TestReceiverOverFrameEndsSession`; P35:
+`TestInboundValueBound`), records only; (2) add a case to
+`TestInboundOversizeClassified` between one and four frames so P33 reaches it,
+a test edit outside D4 and one more plant run, with P35's cell amended as in
+(1); (3) leave the cells as they are, which leaves the table claiming checks
+that do not exist.
+
+**D5 ruling (2026-12-18).** The owner, verbatim: "Add a case so P33's named
+test catches it": "Add a payload between one and four frames to
+TestInboundOversizeClassified." Resolution: `TestInboundOversizeClassified`
+gains that case (`mcp/oversize_test.go`, added to the Scope above), so P33's
+cell stands as written; the four-frame case and its assertions stay. P35's
+cell (`TestOutboundValueBound`, which cannot fail under P35 because the
+outbound writers count values themselves) was put to the owner separately and
+is not changed until that ruling. This is part of Phase 3's fourth build pass
+("Phase 3, pass 4", below).
+
+**D5 ruling for P35 (2026-12-18).** The owner, verbatim: "Point the cell at
+TestInboundValueBound (Recommended)". Resolution, records only: step 11's P35
+cell names `TestInboundValueBound` alone, with `TestOutboundValueBound` struck
+through and annotated (the outbound writers count values themselves,
+`stream.go:334`, `http_server.go:386` and `:522`, `http_client.go:222`, so an
+outbound over-cap frame is still refused under P35; that branch is P40's). No
+test or row changes. Pass 3's P35 result (`TestInboundValueBound` failed) is
+the cell's evidence; the plant is not re-run. Recorded in "Phase 3, pass 5",
+below.
+
+**Runs.** One heavy run per host at a time, through `run-heavy` on this macOS
+machine and `run-on-host` elsewhere.
+
+| Host | Command | Exit | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine (single packages) | `go test -count=1` of each completed test in `./mcp`, `./transport`, `./internal/transporthandle` | 0 | all pass; `TestLargeResultsFollowFrame` 16.9 s, 26 cases |
+| this macOS machine, `run-heavy`, scratch clone | `make generate-check` unplanted (control) | 0 | `pass generated` |
+| this macOS machine, `run-heavy` | `make conformance` | 0 | `pass conformance` (server required 37 pass, client required 7 pass) |
+| this macOS machine, `run-heavy` | `make inventory-check` | 0 | "55 obligations, 155 definitions, 21 methods, 89 scenarios; 2 test-inventory modules match the gated modules" |
+| this macOS machine, `run-heavy` | `make test MODULE=generator` | 2 | `TestRepairA11ActualProduct`: "qualify: source changed during qualification: docs/decisions/0024-PLAN-…md". This record was being edited while the run read the tree; a fault of the run, not of the code. Not repeated: `make pre-add-check` (below) runs the same `vet` and `test` leaves for the generator module |
+| this macOS machine, `run-heavy` | `make pre-add-check` | 0 | gofmt, vet, lint and documentation lint pass for both modules; `unit.runtime: 3149 tests passed; 13 packages accounted`; `unit.generator: 616 tests passed; 12 packages accounted`, `TestRepairA11ActualProduct` among them |
+| the Windows laptop, native, `run-on-host --need windows --race` | `go test -count=1 -run '^TestMessageBoundSites$' ./mcp` | 0 | pass |
+| the Windows laptop | `go test -run '^TestRepairA11ActualProduct$' .` in `cmd/mcpgen`, run directly | 1 | "FAIL actual product requires the gate-selected pinned linter": the test needs `GO_MCP_LINTER`, which only the gate sets; an invocation fault. The gate's own runs below set it |
+| the Windows laptop | `make race` (`CGO_ENABLED=1`, CI's Windows race job), after `make setup-network` (exit 0) | 1 | `pass race.generator: 616 tests passed under -race`, `TestRepairA11ActualProduct` among them; `race.runtime` **failed**: `./mcp` hit its 1,140 s binary timeout (D6). Every other runtime package passed |
+| this macOS machine and the Linux machine | V36 repeat race, `-race -count=50`, `GOMAXPROCS=2`, the V45 to V48, V50, V53 and V54 tests | 130 / stopped | started, then stopped by this builder after the Windows result (D6): at the Windows rate, one iteration of the set is about 1,050 s, so fifty would pass the 10-hour bound on either host. No result |
+
+**Deviation D6 (2026-12-18), ~~open~~ ruled: the completed V46 matrix exceeds
+the race budget.** *Ruled 2026-12-18; see "D6 ruling" after the options.*
+On the Windows laptop, `make race` runs `./mcp` with a 1,140 s binary
+timeout (`scripts/gate_common.py:29`, `RACE_TIMEOUTS["runtime"] = 1200` less
+the 60 s grace). With D4's matrix, `TestLargeResultsFollowFrame` took 806.27 s
+(26 cases, about 31 s each under `-race`), `TestDefaultFrameErrorKinds` 97.78 s,
+`TestOverFrameResultFailsRequest` 69.88 s; the package summed 1,101 s and the
+binary was stopped (`panic: test timed out after 19m0s`) inside
+`TestOutboundValueBound/stream`, whose result call had reached its
+`consumerDeadline` guard (`FAIL outbound-value-bound result: … operation
+cancelled`). `TestSubscriptionEndOverFrame`, run near the end of that binary,
+~~had a guard of about 6 s and~~ failed `want ErrResourceLimit, got mcp: cancelled:
+operation cancelled`. *Corrected 2026-12-18 in pass 4 (D7): the cause is not
+the binary's deadline but `EndSubscription`'s own five-second bound
+(`mcp/subscriptions.go:19,299`), which the test's 5 MiB encoding passes under
+`-race` on this host.* No race was reported (`DATA RACE` 0). The same budget
+holds on CI's Linux and macOS race jobs, which were not run here. The V36
+repeat race at fifty iterations is impractical at this cost (about 14 hours a
+host at the Windows rate).
+
+Resolutions for the owner, each keeping every V46 case and assertion unless
+stated: (1, recommended) run `TestLargeResultsFollowFrame`'s subtests in
+parallel (`t.Parallel`, with a bound on how many run at once), a test-only
+change, then re-measure `make race` on the Windows laptop and amend V36 for
+how many times the large-payload tests repeat; cost: one test edit, a MADR
+amendment of V36, one Windows run and the repeat race; (2) raise the runtime
+race budget in `scripts/gate_common.py` (and the CI race job's timeout), a gate
+file outside the Scope and a longer CI run, with the same V36 amendment; (3)
+amend V46 to a smaller matrix, a weaker pin frozen by the tag. Doing nothing
+leaves `make race` red on the Windows laptop, so CI's race job and the Phase 6
+gate cannot pass.
+
+**D6 ruling (2026-12-18).** The owner, verbatim: "Parallel subtests + amend
+repeat count (Recommended)": "Run TestLargeResultsFollowFrame's subtests in
+parallel with a cap (test-only; every case kept), re-measure `make race` on
+Windows, and amend V36 so the large-payload tests repeat fewer than 50 times
+under race. Cost: a test edit, a MADR amendment, a Windows run and the repeat
+race, in a fourth Phase 3 pass." Resolution: `TestLargeResultsFollowFrame`'s 26
+subtests call `t.Parallel()` and take a slot of a fixed-size semaphore before
+any live work, every case and assertion kept; V36 is amended in the MADR
+(Amendment D6) with the repeat counts and the measurement behind them; `make
+race` is re-run on the Windows laptop and the repeat race on this macOS
+machine and the Linux machine as amended V36 states. The owner ruled this
+after being shown D6; it is Phase 3's fourth build pass, a record failure
+("Phase 3, pass 4", below).
+
+**Not done in this pass, and why.** The V36 repeat race on this macOS machine
+and the Linux machine (stopped on D6). The plants, the generator gates,
+conformance, inventory and pre-add are done and their results stand.
+
+**Pre-add.** `gofmt -l` on the four changed test files printed nothing;
+`golangci-lint run --config .golangci.yml` over `./mcp/...`, `./transport/...`
+and `./internal/transporthandle/...` (2.15.0, the pin) exit 0; `make
+pre-add-check` exit 0 (above). `make check-records markdownlint` exit 0 after
+this entry.
+
+**Phase 3 exit: not met.** Every decided row of V44 to V50, V53 and V54 now has
+its test as written, every test passes on this macOS machine, and P22 and P28
+to P41 are caught. The exit waits on D5 (two plant-table cells) and D6 (the
+race budget and the repeat race). Nothing was staged, committed or pushed.
+
+### Phase 3, pass 4 (2026-12-18), stopped on D7; Phase 3 has not exited
+
+The fourth build pass of Phase 3, under the D5 ruling (P33) and the D6 ruling
+(above), a record failure the owner ruled after being shown D6. At `ee7a367`,
+the tree holding pass 3's uncommitted changes as briefed (`docs/README.md`,
+this pair, `internal/transporthandle/value_bound_test.go`,
+`mcp/message_bound_live_test.go`, `mcp/message_bound_test.go`,
+`tools/test-inventory.json`, `transport/stdio_limits_test.go`).
+
+**Records first.** Before any test edit: D5 marked ruled for P33 and D6 ruled,
+each ruling quoted; `mcp/oversize_test.go` added to the Scope under D5; step
+10 annotated; the MADR's V36 row and its Amendment D6 written with the rule
+for the repeat count; `make check-records markdownlint` exit 0 (61 files, 0
+issues). The rule's two numbers (the measured iteration and N) were written
+into V36 after the measurement below and before any repeat run.
+
+**D6, the change.** `TestLargeResultsFollowFrame`
+(`mcp/message_bound_live_test.go`): each of the 26 subtests calls
+`t.Parallel()`, then takes a slot of a channel semaphore of
+`largeResultsParallel = 4` before any live work, and returns it in a
+`t.Cleanup` registered first, so the slot is held until the case's sessions
+and listeners have closed. The cap is the CPU count of the slowest host the
+gate's race bound is measured on (`scripts/gate_common.py:19-21`). Every case
+and assertion is kept. The cases share the test's one `server`, as before,
+and each opens its own session and, on HTTP, its own listener; the race runs
+below report no race. On this macOS machine, unraced, this test and
+`TestInboundOversizeClassified` ran in 6.4 s as one package run, all 26 cases
+passing (`TestLargeResultsFollowFrame` alone took 16.9 s in pass 3).
+
+**D5, the case.** `TestInboundOversizeClassified` (`mcp/oversize_test.go`)
+runs two subtests with the same assertions: `four-frames` (the existing
+`4*oversizeLimit` payload) and `two-frames` (`2*oversizeLimit`, between one
+and four frames of the 16 KiB server frame). No other test in the file changed;
+`TestInboundOversizeClassified` was already in `tools/test-inventory.json`, so
+the inventory is unchanged.
+
+**Each seen failing when broken.** A scratch clone of `ee7a367` with this
+pass's files, one break at a time, restored after each (clone status after:
+the briefed paths plus `mcp/oversize_test.go`, nothing else):
+
+| Case | Break | Result |
+| :--- | :--- | :--- |
+| L09 | the pair's second image sent as `A` | the six pair cases fail, `FAIL large-results stream-pair-64: image 1 not delivered byte for byte (3145728 bytes, <nil>)`; the other twenty pass |
+| L10 | message bound 5 MiB | all 26 cases fail, `FAIL large-results stream-image-16: mcp: tool call error: request failed` |
+| L11 | `EventBytes` ignored by `resolveLimits` | the eight HTTP SSE cases fail; the eighteen others pass |
+| P31 | message bound 16 MiB | `stream-wide-64` and `http-json-wide-64` fail |
+| R01 | an unsynchronised counter incremented by every parallel case | `go test -race` (through `run-heavy`): `WARNING: DATA RACE` at `message_bound_live_test.go:150` and `race detected during execution of test`; the race detector sees shared state across the parallel cases |
+| P33 | the inbound reader allows four frames' length | `TestInboundOversizeClassified/two-frames` fails, `FAIL inbound oversize: want a terminal ErrResourceLimit, got mcp: protocol error: connection terminated`; `four-frames` passes; `TestReceiverOverFrameEndsSession/stream` fails as before |
+
+P33's two-frame message passes the line read and the session ends as a
+protocol error, not a resource limit, so the classification assertion fails;
+the call itself also fails, so the "was served" line does not print. The
+driver had also looked for that line; only its expected text was wrong, as
+with pass 3's L12. P33's cell now holds as written. Correction (2026-12-18):
+pass 3's table above counts L11 as six SSE cases; there are eight (four
+payloads at two frames), and both passes saw all eight fail.
+
+**V36 measurement.** One `go test -race -count=1 -json` of each set with
+`GOMAXPROCS=2`, build included, through `run-heavy` on this macOS machine and
+`run-on-host --need linux --no-wsl --race` on the Linux machine:
+
+| Set | this macOS machine | the Linux machine |
+| :--- | :--- | :--- |
+| large-payload (11 tests) | 524.2 s, exit 0; `./mcp` 522.3 s | 839.8 s, exit 1 (`TestSubscriptionEndOverFrame`, D7); `./mcp` 825.0 s |
+| fifty-count (3 tests) | 3.8 s, exit 0 | 3.8 s, exit 0 |
+
+The slower large iteration, 839.8 s, gives N = floor(5,400 / 839.8) = 6
+(MADR V36, Amendment D6). The failing test ended in 5.4 s of that run; a pass
+would not change the figure materially. No `DATA RACE` in either.
+
+**Deviation D7 (2026-12-18), ~~open~~ ruled: `TestSubscriptionEndOverFrame` is
+decided by a five-second bound under `-race`.** *Ruled 2026-12-18; see "D7
+ruling" after the options.* `EndSubscription` bounds the whole call,
+the clone and encoding of its parameters included, by `shutdownLimit = 5 *
+time.Second` (`mcp/subscriptions.go:19`, `:299`; its comment: "bounded by the
+earlier of ctx's deadline and five seconds"). The test (added under D2) sends a
+5 MiB reason, which must be cloned and encoded before the stub emitter refuses
+it. Under `-race` that takes longer than five seconds on two of three hosts, so
+the call returns `ErrCancelled`, not `ErrResourceLimit`:
+
+| Host | Run | Result |
+| :--- | :--- | :--- |
+| the Linux machine | `go test -race -count=5 -run '^TestSubscriptionEndOverFrame$' ./mcp`, `GOMAXPROCS=2` | 5 of 5 fail, 5.05 s to 5.42 s, `FAIL subscription-end: want ErrResourceLimit, got mcp: cancelled: operation cancelled` |
+| the Linux machine | the same without `-race` | 5 of 5 pass, 0.26 s to 0.34 s |
+| the Windows laptop | `make race` (this pass and pass 3) | fails, 6.28 s and 6.27 s, the same line |
+| this macOS machine | the large-set measurement | passes, 3.97 s |
+
+A wall-clock bound decides the test's outcome by host speed. It is pre-existing
+(the test and the bound are both at `ee7a367`); pass 3 attributed the Windows
+failure to the binary's deadline, which is corrected in D6's text above. This
+pass changed neither the test nor `mcp/subscriptions.go`. Resolutions for the
+owner, each removing the speed dependency rather than loosening the check:
+
+1. (recommended) Test-only: pin subscription-end at a small frame, through a
+   real transport limit in place of the stub that refuses every body (D4 item
+   9b), with a reason a little over that frame, so encoding takes
+   milliseconds. V54's rule is "every over-frame outbound message ... at every
+   frame", but its Test cell names the default frame (V48), so V54's Test cell
+   is amended to say subscription-end is pinned at a small frame. Cost: one
+   test rewritten in `mcp/subscriptions_test.go` (in Scope, D3), a MADR
+   amendment of V54's Test cell, a fifth pass with the Windows `make race` and
+   the repeat race.
+2. Production: start `EndSubscription`'s five-second bound after the clone and
+   encoding, so it bounds the gate wait and the write only, and say so in its
+   comment. Cost: a production change in `mcp/subscriptions.go` beyond V54's
+   "error mapping, and only it" Scope line, a MADR row amendment for the
+   bound's meaning, a CHANGELOG line, a test that pins the new bound, and the
+   same fifth pass.
+3. Both: (1) for the test and (2) for the API. Cost: both of the above.
+
+Doing nothing leaves `make race` red on the Windows laptop and the large set of
+the repeat race red on the Linux machine, so neither Phase 3's exit nor the
+Phase 6 gate can pass.
+
+**D7 ruling (2026-12-18).** The owner, verbatim: "Test at a small frame
+(Recommended)": "Test subscription-end at a small frame with a real transport
+limit instead of a stub that refuses everything; encoding takes milliseconds.
+Amends V54's Test cell. Cost: a test edit and the remaining runs, in a fifth
+pass." Resolution: option 1. `TestSubscriptionEndOverFrame`
+(`mcp/subscriptions_test.go`, in Scope under D3) is rewritten to serve a listen
+over a real stream transport at a small frame and to end it with a cancellation
+a little over that frame; the stub emitter that refused every body goes. No
+production change: `shutdownLimit` (`mcp/subscriptions.go:19`) stays. V54's
+Test cell is amended in the MADR (Amendment D7). The owner ruled this after
+being shown D7; it is Phase 3's fifth build pass, a record failure ("Phase 3,
+pass 5", below).
+
+**Runs.**
+
+| Host | Command | Exit | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine (single package) | `go test -count=1 -run '^(TestLargeResultsFollowFrame\|TestInboundOversizeClassified)$' ./mcp` | 0 | 26 + 2 subtests pass, 6.4 s |
+| the Windows laptop, native, `run-on-host --need windows --race` | `make setup-network` | 0 | pass |
+| the Windows laptop | `make race` (`CGO_ENABLED=1`) | 2 | `race.generator: 616 tests passed under -race`; `race.runtime` failed on `TestSubscriptionEndOverFrame` alone (D7). `./mcp` finished in **846.22 s** of its 1,140 s bound (1,140.31 s and stopped in pass 3). `TestLargeResultsFollowFrame`: 26 of 26 pass, **260.15 s** from the first case's start to the last case's end (806.27 s in pass 3); per-case times include the wait for a slot. Every other runtime package passed; `DATA RACE` 0 |
+| this macOS machine, `run-heavy` | V36 measurement, both sets once | 0 | above |
+| the Linux machine, `run-on-host --need linux --no-wsl --race` | V36 measurement, both sets once | 1 | above (D7) |
+| the Linux machine | D7 diagnosis, `-race` and plain, five each | 0 | above |
+| the Linux machine | repeat race, fifty-count set, `-race -count=50`, `GOMAXPROCS=2` | 0 | 68.1 s; `TestMessageBoundSites`, `TestInboundOversizeClassified`, `TestNativeStreamOwnership` 50 of 50 each; `DATA RACE` 0 |
+| this macOS machine, `run-heavy` | repeat race, fifty-count set | 130 | queued behind two other sessions' heavy runs, then cancelled by this builder before it started (`nothing run`) once D7 stopped the pass; it runs with the large set in the next pass |
+
+The repeat race of the large set (`-count=6`) was not run on either host: on
+the Linux machine `TestSubscriptionEndOverFrame` fails every iteration (D7).
+
+**Not done in this pass, and why.** The large-set repeat race on both hosts,
+the fifty-count set on this macOS machine (cancelled unstarted, above), the
+Windows `make race` pass, `make test MODULE=generator` and `make
+pre-add-check` on this macOS machine: D7 changes `mcp/subscriptions_test.go`
+or `mcp/subscriptions.go`, which those runs exercise, so they would be repeated
+in full after the ruling. P35's cell waits on the owner's separate ruling and
+is unchanged. A standalone `go test -run '^TestRepairA11ActualProduct$'` on the
+Windows laptop fails with "requires the gate-selected pinned linter" because it
+runs outside the gate that supplies the linter (pass 3); inside `make race` it
+passed in pass 3 and in this pass.
+
+**Pre-add, partial.** `gofmt -l` on both changed test files printed nothing;
+`go vet ./mcp` exit 0; `golangci-lint run --config .golangci.yml ./mcp/...`
+(2.15.0, the pin) exit 0, 0 issues. `make check-records markdownlint` exit 0
+after this entry.
+
+**Phase 3 exit: not met.** D6's change holds the `./mcp` race binary inside its
+bound on the Windows laptop and P33's cell now holds; the exit waits on D7 and
+on P35's cell. Nothing was staged, committed or pushed.
+
+### Phase 3, pass 5 (2026-12-18), stopped on D8; Phase 3 has not exited
+
+The fifth build pass of Phase 3, under the D7 ruling and the D5 ruling for P35
+(above), a record failure the owner ruled after being shown D7. At `ee7a367`,
+the tree holding pass 4's uncommitted changes as briefed (`docs/README.md`,
+this pair, `internal/transporthandle/value_bound_test.go`,
+`mcp/message_bound_live_test.go`, `mcp/message_bound_test.go`,
+`mcp/oversize_test.go`, `tools/test-inventory.json`,
+`transport/stdio_limits_test.go`).
+
+**Records first.** Before the test edit: D7 marked ruled with the ruling
+quoted; the MADR's V54 Test cell annotated and its Amendment D7 written; D5
+marked ruled for P35 with the ruling quoted and step 11's P35 cell amended;
+`make check-records markdownlint` exit 0 (61 files, 0 issues).
+
+**D7, the test.** `TestSubscriptionEndOverFrame` (`mcp/subscriptions_test.go`)
+no longer uses the stub emitter. It serves a real server over
+`transporthandle.IO` on a `net.Pipe` at a 16 KiB frame
+(`subscriptionEndFrame`), opens a listen from a raw peer, waits for the
+acknowledgement and the `SubscriptionReady` callback, then calls
+`EndSubscription` with a 16,384-byte reason, which encodes to a
+16,540-byte notification. It asserts what V54 says: the error is
+`ErrResourceLimit` and `transport.ErrLimit` (`errors.Is`, both), with the
+message "request exceeds the transport frame limit", and `session.Err()` is
+nil. It then shows the session and the listen survive on the wire: a
+cancellation that fits succeeds, the peer reads `notifications/cancelled` as
+the next line (so the oversized frame never reached it), then the listen's
+result. The peer's read deadline is a hang guard from the test binary's own
+deadline, never a speed check. Each run took 0.01 s to 0.08 s on this macOS
+machine without `-race`; its time under `-race` was not measured in this pass
+(D8 stopped it before the race runs). `gofmt -l` prints nothing; `go vet ./mcp`
+exit 0; `golangci-lint run --config .golangci.yml ./mcp/...` (2.15.0, the pin)
+0 issues.
+
+**Deviation D8 (2026-12-18), ~~open~~ ruled: over a real transport, an over-frame
+subscription-end returns `ErrTransport`, not `ErrResourceLimit`.** *Ruled
+2026-12-18; see "D8 ruling" after the options.* The rewritten
+test fails against the production code at `ee7a367`, on this macOS machine,
+three runs of three (`go test -count=3 -run '^TestSubscriptionEndOverFrame$'
+./mcp`, exit 1):
+
+```text
+FAIL subscription-end: want ErrResourceLimit, got mcp: transport error: subscription cancellation emission failed
+```
+
+Only the kind assertion fails; the session-survival assertions pass. The stub
+emitter added under D2 returned `ErrLimit` itself and so skipped both of the
+following layers, which a scratch clone showed one at a time:
+
+1. `frameWriter.emit` (`internal/transporthandle/stream.go:283-286`) first runs
+   `w.limits.message(body)`, which calls `limits.raw` and so
+   `codec.ValidateRaw` at the session's frame. An over-frame body fails there
+   as `ErrWire` "strict JSON rejected" (cause `codec: offset 0: frame is 16540
+   bytes; limit is 16384`), before the over-frame branch in `write`
+   (`:337-344`) is reached. `EndSubscription` then maps it to `ErrTransport`
+   (`mcp/subscriptions.go:355`). Probe: `errors.Is(err, ErrWire)` true,
+   `errors.Is(err, ErrLimit)` false.
+2. With that check moved out of the way on the scratch clone (the pre-check
+   run at a 64 MiB frame), `write` refuses the frame with
+   `oversizeLimitError()` (`ErrLimit`), but `commitEmission`
+   (`internal/transporthandle/emission.go:78-80`) wraps every write error as
+   `ErrInterrupted` with `OutcomeUnknown`, and `emit` then records it as the
+   connection's failure (`stream.go:299-304`). The call would map to
+   `ErrResourceLimit`, but the session ends: `FAIL subscription-end: session
+   ended: mcp: resource limit error: connection terminated`.
+3. A sketch on the scratch clone, one refusal before the strict check
+   (`if len(body) > w.limits.frame { return oversizeLimitError() }` at the top
+   of `emit`), made the test pass: an `ErrLimit` with outcome known, the
+   session alive, the fitting cancellation delivered. The sketch ignores the
+   FA25 marker allowance `write` applies (`stream.go:315`), so it is evidence
+   that the test discriminates, not a fix.
+
+The HTTP carrier's `responseGuard.emit` (`internal/transporthandle/
+http_server.go:469-498`) has the same pre-check and the same `commitEmission`
+handling; read, not run. A body over V50's value cap is refused by
+`limits.raw`'s count as `ErrLimit` before any write, so it maps to
+`ErrResourceLimit` today; only a body over the frame by size is affected. The
+defect is pre-existing at `ee7a367` (the emit paths predate this record; the
+V54 mapping at `mcp/subscriptions.go:352-353` was added in Phase 3 and was
+pinned only through the stub). This pass changed no production code; the
+test is left as ruled and is red.
+
+Resolutions for the owner, each leaving V54's rule standing unless stated:
+
+1. (recommended) Fix both carriers' emit paths in
+   `internal/transporthandle/stream.go` and `http_server.go`: an outbound
+   notification over the frame (by the same measure `write` uses, marker
+   allowance included) is refused before the strict check and before the
+   write, as `oversizeLimitError()` with the outcome known, so the session
+   survives; add an HTTP leg to `TestSubscriptionEndOverFrame`; a plant that
+   removes the early refusal and is seen failing. Cost: two production files
+   added to the Scope beyond V54's "error mapping, and only it", a MADR
+   amendment of V54's Grounding (the emission path) and Test cell (the HTTP
+   leg), a sixth pass with every run of this one.
+2. The same fix, the test on the stream carrier only, as V54's amended Test
+   cell states. Cost: as (1) without the HTTP leg; the HTTP carrier's
+   behaviour is then fixed but unpinned.
+3. Record the behaviour instead: amend V54 so an over-frame subscription-end
+   returns `ErrTransport` (session surviving), the CHANGELOG line names that
+   exception, and the test pins it. Cost: a ruled row's outcome changes and
+   "every outbound kind" no longer holds; consumers that test for
+   `ErrResourceLimit` miss this kind.
+
+Doing nothing leaves `TestSubscriptionEndOverFrame` red on every host, so
+`make race`, `make test`, the large-set repeat race and `make pre-add-check`
+cannot pass, and V54's claim for subscription-end is false over a real
+transport.
+
+**D8 ruling (2026-12-18).** The owner, verbatim: "Fix stream and HTTP emit
+(Recommended)": "Refuse an over-frame notification before the check and write
+as a known-outcome ErrLimit, measured as write measures (marker allowance
+included), on both carriers; add an HTTP test leg and a plant. Cost: two
+production files added to Scope, a V54 amendment, and a sixth pass with every
+run." Resolution: option 1. `frameWriter.emit` and `responseGuard.emit`
+refuse a notification over the carrier's limit before the strict check and
+the write, as `oversizeLimitError()` with the outcome known, measured as each
+carrier's write measures it; `TestSubscriptionEndOverFrame` gains the HTTP
+leg; plants P48 and P49 join step 11. The two files are added to the Scope
+under D8; the MADR records Amendment D8 (V54, V36, the FA21 grounding fact).
+The owner ruled this after being told Phase 3 had failed five times; it is
+Phase 3's sixth build pass, a record failure ("Phase 3, pass 6", below).
+
+**Red against broken.** The briefed break (V54's mapping removed for that
+site, on a scratch clone) was not run: the unbroken code already fails the
+same assertion. The test was seen both ways on the scratch clone instead:
+failing against the code at `ee7a367` and against layer 2 alone, passing
+against the sketch of layer 3.
+
+**Runs.**
+
+| Host | Command | Exit | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine (single package), scratch clone | `go test -count=1 -run '^TestSubscriptionEndOverFrame$' ./mcp`, three probes | 1, 1, 0 | as D8: the code at `ee7a367`; layer 2 alone; the layer 3 sketch |
+| this macOS machine (single package), the tree | `go test -count=3 -run '^TestSubscriptionEndOverFrame$' ./mcp` | 1 | 3 of 3 fail at the kind assertion, 0.01 s to 0.08 s each |
+
+**Not done in this pass, and why.** The `-race` runs of the test on the Linux
+machine, `make race` on the Windows laptop, the repeat race (large set ×6,
+small set ×50) on this macOS machine and the Linux machine, `make test
+MODULE=generator` and `make pre-add-check`: the test fails on every host by
+logic, not timing, and D8's fix would change production code those runs
+exercise, so each would be repeated in full after the ruling. Pass 4's proven
+results stand (the D6 change and its Windows timing, P33's case, the Linux
+small set ×50).
+
+**Pre-add, partial.** As above for the changed test file; `make check-records
+markdownlint` exit 0 after this entry.
+
+**Phase 3 exit: not met.** D7's test is written as ruled and P35's cell holds;
+the exit waits on D8. Nothing was staged, committed or pushed.
+
+### Phase 3, pass 6 (2026-12-18)
+
+The sixth build pass of Phase 3, under the D8 ruling (above), a record failure
+the owner ruled after being told Phase 3 had failed five times. At `ee7a367`,
+the tree holding pass 5's uncommitted changes as briefed (`docs/README.md`,
+this pair, `internal/transporthandle/value_bound_test.go`,
+`mcp/message_bound_live_test.go`, `mcp/message_bound_test.go`,
+`mcp/oversize_test.go`, `mcp/subscriptions_test.go`,
+`tools/test-inventory.json`, `transport/stdio_limits_test.go`).
+
+**Records first.** Before any code edit: D8 marked ruled with the ruling
+quoted; the two files added to the Scope under D8; P48 and P49 added to step
+11, the exit criterion, the row-to-check map (V54) and the Completion
+Criteria; the MADR's V54 row (outcome and Test cell), V36 row
+(`TestSubscriptionEndOverFrame` moves to the set that keeps fifty) and FA21
+grounding fact annotated, More Information updated and Amendment D8 written;
+`make check-records markdownlint` exit 0 (61 files, 0 issues). The fix was
+first tried on a scratch clone of `ee7a367` with pass 5's files, and the tree's
+two production files and the test are byte-identical to that clone's.
+
+**D8, the fix.** Additions only; no existing line of either file changed.
+
+* `internal/transporthandle/stream.go`: `frameWriter.emit` (`:283`) first
+  calls the new `frameWriter.overFrame` (`:320-330`) and returns
+  `oversizeLimitError()` when it reports true (`:288-290`), before
+  `limits.message`, the gate and `commitEmission`. `overFrame` measures as
+  `write` does: a body that is a response (`oversizeHead`) is left to the
+  existing path; a body longer than the frame plus the FA25 marker allowance
+  (`w.raw.allowance()`) is over; otherwise the body, trailing `\r` trimmed and
+  the marker stripped (`w.raw.strip`), is over when longer than the frame. A
+  strip error leaves the body to the checks that follow, as before.
+* `internal/transporthandle/http_server.go`: `responseGuard.emit` (`:469`)
+  refuses a non-response body longer than the frame before `limits.message`
+  (`:476-479`), the measure the event's own check applies to its data in
+  `write`, and, after the readiness check and the scope, refuses a
+  non-response event (the `event: message` line, `data:` with a space and the
+  body, then a blank line) longer than
+  the event limit before `commitEmission` (`:495-497`), the measure `write`
+  applies to the whole event. The HTTP server writer adds no FA25 marker, so
+  no allowance applies.
+* Both refusals are `oversizeLimitError()`, a `transport.ErrLimit` whose
+  outcome is known: `commitEmission` never runs, nothing is recorded as the
+  connection's failure, and `EndSubscription` maps the error to
+  `ErrResourceLimit` (`mcp/subscriptions.go:352-353`, unchanged).
+
+**D8, the test.** `TestSubscriptionEndOverFrame` (`mcp/subscriptions_test.go`)
+runs three subtests with the same assertions: `stream` (a real stream
+transport, `transporthandle.IO` on a `net.Pipe`, 16 KiB frame), `http-frame`
+(the HTTP carrier, `Server.HTTPHandler` behind an `httptest` server, a raw
+POST of the listen, 16 KiB frame, default event limit) and `http-event` (the
+HTTP carrier, 16 KiB event limit, default frame). On each, after the
+acknowledgement and `SubscriptionReady`: a cancellation one byte over the
+carrier's limit (`limit+1`) and the earlier 16,384-byte reason (`over`) each
+return an error for which `errors.Is(err, ErrResourceLimit)` and
+`errors.Is(err, transport.ErrLimit)` hold, with the message "request exceeds
+the transport frame limit", and `session.Err()` stays nil; then a
+cancellation exactly at the limit succeeds, the peer's next message is
+`notifications/cancelled` with exactly the limit's length (16,384 bytes on
+`stream` and `http-frame`; 16,361 bytes of data, a 16,384-byte event, on
+`http-event`), and the listen's result follows. The earlier "fits"
+cancellation is now that at-limit one: the same three assertions, plus the
+length. The reason lengths come from the encoding's overhead, built as
+`EndSubscription` builds it, and the delivered length checks them. Hang guards
+come from the test binary's deadline (the pipe's deadline, the POST's
+context), never a speed check.
+
+**Each seen failing when broken.** On the scratch clone, one break at a time,
+restored after each (clone status after: the tree's twelve paths, nothing
+else); case logs in the hand-back. P48 with P49 together is the code at
+`ee7a367`.
+
+| Case | Break | Result |
+| :--- | :--- | :--- |
+| P48 | `frameWriter.emit`'s early refusal removed | `stream` fails, `FAIL subscription-end stream limit+1: want ErrResourceLimit, got mcp: transport error: subscription cancellation emission failed` (and `over`); both HTTP subtests pass |
+| P49 | `responseGuard.emit`'s two refusals removed | `http-frame` fails as P48's line; `http-event` fails, `FAIL subscription-end http-event limit+1: session ended: mcp: resource limit error: connection terminated`; `stream` passes |
+| L14 | the HTTP frame measure removed alone | `http-frame` fails, `FAIL subscription-end http-frame limit+1: want ErrResourceLimit, got mcp: transport error: subscription cancellation emission failed`; the others pass |
+| L15 | the HTTP event measure removed alone | `http-event` fails, `session ended: … connection terminated` (the write's refusal marked outcome-unknown); the others pass |
+| L16 | stream boundary `>=` (a body exactly at the frame refused) | `stream` fails, `FAIL subscription-end stream: the cancellation at the limit failed after the refusals: mcp: resource limit error: request exceeds the transport frame limit` |
+| L17 | HTTP frame boundary `>=` | `http-frame` fails, the same line |
+| L18 | HTTP event boundary `>=` | `http-event` fails, the same line |
+
+A break that drops the marker allowance from `overFrame` alone cannot be
+seen through this test or any notification: no notification carries the
+FA25 marker, so for every body `emit` receives the stripped and unstripped
+lengths are equal. The allowance is kept so the measure stays `write`'s, as
+ruled.
+
+**Plants re-run (targets in the changed files).** P33 (`stream.go`'s inbound
+reader) and P40 (the outbound count in `stream.go` and `http_server.go`) were
+re-run on the clone with the fix in place, and both were caught: P33,
+`TestReceiverOverFrameEndsSession` (`FAIL receiver-over-frame: client mcp:
+protocol error: connection terminated`) and
+`TestInboundOversizeClassified/two-frames` (`FAIL inbound oversize: want a
+terminal ErrResourceLimit, got mcp: protocol error: connection terminated`),
+`four-frames` passing; P40, `TestOutboundValueBound` (`FAIL connection did not
+survive: <nil> mcp: tool call error: request failed`). The other plants'
+targets (`policy.go`, the generated codecs, the `mcp` call sites,
+`resolveLimits`, `StdioWithLimits`, `NotifyProgressWithParams`) are
+unchanged, and pass 3's results stand.
+
+**Runs.** One heavy run per host at a time.
+
+| Host | Command | Exit | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine (single packages) | `go test -count=1 ./internal/transporthandle ./transport`; `go test -count=1 ./mcp` | 0; 0 | pass; `./mcp` 23.5 s |
+| this macOS machine, `run-heavy` | `make test MODULE=generator` (no tree edit during the run) | 0 | `unit.generator: 616 tests passed; 12 packages accounted` |
+| this macOS machine, `run-heavy` | `make conformance` | 0 | `pass conformance` |
+| this macOS machine, `run-heavy` | `make pre-add-check` | 0 | gofmt, vet, lint, documentation lint pass for both modules; `unit.runtime: 3154 tests passed; 13 packages accounted`; `unit.generator: 616 tests passed` |
+| this macOS machine, `run-heavy` | repeat race, large set, `-race -count=6`, `GOMAXPROCS=2` (ten tests) | 0 | 3,097.4 s; each of the ten 6 of 6; `DATA RACE` 0 |
+| this macOS machine, `run-heavy` | repeat race, fifty-count set, `-race -count=50`, `GOMAXPROCS=2` (four tests, `TestSubscriptionEndOverFrame` among them) | 0 | 55.4 s; each 50 of 50; `TestSubscriptionEndOverFrame` mean 0.65 s; `DATA RACE` 0 |
+| this macOS machine, `run-heavy` | `make inventory-check` | 0 | "55 obligations, 155 definitions, 21 methods, 89 scenarios; 2 test-inventory modules match the gated modules" (`TestSubscriptionEndOverFrame` already listed; no test added or renamed) |
+| the Linux machine, `run-on-host --need linux --race --no-wsl` | repeat race, large set, `-race -count=6`, `GOMAXPROCS=2` | 0 | 4,788.3 s, about 798 s an iteration, under Amendment D6's 900 s re-measure line; each of the ten 6 of 6; `DATA RACE` 0 |
+| the Linux machine, `run-on-host --need linux --race --no-wsl` | repeat race, fifty-count set, `-race -count=50`, `GOMAXPROCS=2` | 0 | 111.7 s; each 50 of 50; `TestSubscriptionEndOverFrame` mean 1.27 s (the D7 form failed 5 of 5 here under `-race` in pass 4); `DATA RACE` 0 |
+| the Windows laptop, native, `run-on-host --need windows --race` | `make setup-network`; `make race` (`CGO_ENABLED=1`) | 0; 0 | `pass race.runtime: 3154 tests passed under -race with CGO_ENABLED=1; 13 packages accounted`; `pass race.generator: 616 tests passed under -race`; `DATA RACE` 0 |
+
+The Windows driver's timing step read the wrong retained gate log, as pass 4's
+first attempt did: the figures it printed (`./mcp` 53.5 s,
+`TestLargeResultsFollowFrame` a 10.7 s span) are a nested run without `-race`
+inside `TestRepairA11ActualProduct`, not the race binary, and the scratch was
+removed before the right log could be copied. No race timing is claimed for
+this pass; `race.runtime` passed inside the gate's 1,140 s bound, and pass 4's
+846.22 s stands as the measured figure.
+
+**Pre-add.** `gofmt -l` on the three changed Go files printed nothing; `go vet
+./mcp ./internal/transporthandle` exit 0; `golangci-lint run --config
+.golangci.yml ./mcp/... ./internal/transporthandle/...` (2.15.0, the pin) 0
+issues; `make pre-add-check` exit 0 (above); `make check-records markdownlint`
+exit 0 after this entry.
+
+**Not done in this pass, and why.** No Windows race timing (above). The
+plants other than P33, P40, P48 and P49 were not re-run: their targets did not
+change. Nothing else in the briefed runs was left out.
+
+**Phase 3 exit: ~~met (2026-12-18)~~ withdrawn 2026-12-19 (D9, below: the
+review found V48's and V50's result kind pinned by `ErrToolCall` alone).** No
+blocker; V44 to V50, V53 and V54 are
+tested and green on this macOS machine, the Linux machine and the Windows
+laptop in native Windows (V54's subscription-end on both carriers now); the
+generator gates passed (step 5 in pass 1; `make test MODULE=generator`, `make
+conformance` and `make inventory-check` in this pass); P22 and P28 to P41
+caught (pass 3, with P33 in pass 4 and P33 and P40 again in this pass), and
+P48 and P49 caught; the diff against `ee7a367` names only Scope files
+(`docs/README.md`, this pair, `internal/transporthandle/http_server.go`,
+`internal/transporthandle/stream.go`,
+`internal/transporthandle/value_bound_test.go`,
+`mcp/message_bound_live_test.go`, `mcp/message_bound_test.go`,
+`mcp/oversize_test.go`, `mcp/subscriptions_test.go`,
+`tools/test-inventory.json`, `transport/stdio_limits_test.go`). Deviations D2
+to D8 are ruled and recorded. Nothing was staged, committed or pushed by this
+pass; the owner's Phase 3 commit follows, and the push waits for Phase 6 (V39,
+D3).
+
+**Observed at hand-back (2026-12-18), ~~open, put to the owner~~ ruled
+2026-12-19 (an owner commit; see D9, below).** `HEAD` is no
+longer `ee7a367`: a commit `f633045` ("test(mcp): key bound sites by receiver;
+stream large results", committed at 20:06:49 local time, while this pass's
+runs were in flight) holds `mcp/message_bound_test.go` alone, and
+`origin/main` is `f633045`, so it was pushed. This pass made neither the
+commit nor the push. Its content is the tree's earlier uncommitted
+`mcp/message_bound_test.go` (164 insertions, 63 deletions; the file was not
+modified during the pass), so every run above tested the same bytes. The push
+of `main` came before Phase 3's commit and without V39's gate, as D3's did;
+this pass took no action on it.
+
+### Phase 3 deviation D9 (2026-12-19), ruled: the result kind pinned by `ErrToolCall` alone; `f633045` recorded
+
+**`f633045`, an owner commit.** The owner, 2026-12-19, verbatim: "It was
+you; just record it". `f633045` ("test(mcp): key bound sites by receiver;
+stream large results", `mcp/message_bound_test.go` alone) is the owner's
+commit, pushed to `main` outside V39's gate and before Phase 3's commit, as
+D3's push was. Its content is the file pass 6 tested, byte for byte. CI
+`verify` run 50430279927 on `f633045` is red (conclusion `failure`, read on
+2026-12-19 with `gh run view`, read only): the commit carries none of Phase
+3's other files, which are still uncommitted. No revert, history edit or CI
+re-run was done.
+
+**The finding.** A code review of Phase 3 (`git diff ee7a367`: `f633045` and
+the working tree) found one decided case untested. V48's Test cell says
+"every message kind of V54 is pinned with its kind, code and message", and
+V54 names the over-frame result as a kind: the transport's `-32603` reply
+"result exceeds the transport frame limit", which the client returns as
+`ErrToolCall` "request failed". `pinDefaultKinds`
+(`mcp/message_bound_live_test.go:346-374`) had no over-frame result leg, and
+`TestOverFrameResultFailsRequest` (`:248`) asserts only that the call fails.
+On a scratch copy, the review's mutant M1b (`oversizeReply`'s message
+changed, `internal/transporthandle/rawresult.go:227`) passed
+`go test ./mcp ./internal/transporthandle ./transport`, and M1 (the code set
+to `-32000`) was caught only by the unit `TestOversizeHead`
+(`internal/transporthandle/rawresult_test.go:108`). The finished review found
+a second leg of the same class: V50's result leg (`outboundValueLegs`,
+`mcp/message_bound_live_test.go:490`) checked only
+`errors.Is(err, mcp.ErrToolCall)`, and mutant M5 (the over-cap branch of the
+stream writer's `write` turned off, `internal/transporthandle/stream.go:357`)
+passed it, because a dead connection also returns `ErrToolCall` "request
+failed"; only the survival check and the arguments leg caught M5. Pass 6's
+"Phase 3 exit: met" is withdrawn.
+
+**Ruling.** The owner, 2026-12-19, verbatim: "Finish the review, then pass 7
+(Recommended)": "A fresh reviewer first finishes the Scope check and the
+remaining mutants, so pass 7 fixes everything at once. Pass 7 then adds the
+over-frame result leg to pinDefaultKinds on stream and HTTP JSON
+(ErrToolCall, -32603, the message, session survives), with a plant, and
+re-runs the affected tests on the three machines." The V50 result leg is
+fixed under the same ruling. The review's Scope check found no mismatch: the
+change names only Scope files.
+
+**Resolution.** Test-only, in `mcp/message_bound_live_test.go` (in Scope
+under D3). No row changes, so the MADR records the ruling in More
+Information only, as for D4 and D5.
+
+* `pinDefaultKinds` gains a default-frame over-frame result leg on stream and
+  HTTP JSON: `TestDefaultFrameErrorKinds` registers a 5 MiB image tool
+  `over`; the call returns an error for which `errors.Is(err, ErrToolCall)`
+  holds and whose chain holds a JSON-RPC error with code `-32603` and the
+  message "result exceeds the transport frame limit"; then the session
+  survives (`expectSurvives`).
+* `outboundValueLegs`' result leg asserts the same, through the same helper.
+* Plants P50 (M1b), P51 (M1) and P52 (M5) join step 11; the exit criterion,
+  the row-to-check map (V48, V50, V54) and the Completion Criteria name them.
+* Runs: `make race` on the Windows laptop in native Windows; the V36 large
+  set (which holds both changed tests) six times under race on this macOS
+  machine and the Linux machine; `make test MODULE=generator` and
+  `make pre-add-check` on this macOS machine.
+
+**Follow-ups, not built.** Each lies outside the rows' Test cells; the owner
+may pull any of them in.
+
+* M2: the over-cap branch for an HTTP server SSE event in `write`
+  (`internal/transporthandle/http_server.go:386`) has no test; with it turned
+  off, `go test ./mcp ./internal/transporthandle ./transport` passes. V50's
+  Test cell names stream and HTTP JSON only, and P40 turns off every writer
+  at once.
+* M6: `TestMessageCeiling` (`mcp/message_bound_test.go:97-108`) cannot see
+  the 64 MiB boundary: its under leg is a 5 MiB `JSONResult`, and its over leg
+  is a raw image whose encoding is larger than 64 MiB + 1. With
+  `MessageBounds`' `MaxFrameBytes` set to 32 MiB, only
+  `TestMessageBoundsKeepDefaults` fails, so V46's boundary is held by that
+  unit constant check alone.
+* The "fresh" leg of `internal/validation/bounds_test.go:11-13` cannot fail:
+  `MessageBounds` returns `codec.Bounds` by value, so a write to one result
+  never reaches the next. Under M6 it fired, for the wrong reason.
+* The marker-allowance leg of `frameWriter.overFrame`
+  (`internal/transporthandle/stream.go:320-330`) cannot change an outcome
+  today: `emit` then runs `limits.message(body)` on the unstripped body, and
+  no notification carries the FA25 marker (the first review's minor 2).
+
+This is Phase 3's seventh build pass, a record failure the owner ruled. It is
+numbered "Phase 3, pass 7".
+
+### Phase 3, pass 7 (2026-12-19)
+
+The seventh build pass of Phase 3, under the D9 ruling (above). At `f633045`,
+the tree holding pass 6's uncommitted changes (`docs/README.md`, this pair,
+`internal/transporthandle/http_server.go`,
+`internal/transporthandle/stream.go`,
+`internal/transporthandle/value_bound_test.go`,
+`mcp/message_bound_live_test.go`, `mcp/oversize_test.go`,
+`mcp/subscriptions_test.go`, `tools/test-inventory.json`,
+`transport/stdio_limits_test.go`), as briefed.
+
+**Records first.** Before the test edit: D9 written with both rulings quoted,
+the two legs, the follow-ups and the withdrawal of pass 6's exit; pass 6's
+"Observed at hand-back" marked ruled; P50 to P52 added to step 11, the exit
+criterion, the row-to-check map (V48, V50, V54) and the Completion Criteria;
+the MADR's More Information records D9; the README rows updated;
+`make check-records markdownlint` exit 0 (61 files, 0 issues). The test edit
+was first made on a scratch clone of `f633045` with the tree's changed files,
+and the tree's `mcp/message_bound_live_test.go` is byte-identical to that
+clone's (`cmp`).
+
+**The legs.** `mcp/message_bound_live_test.go` only; no production file
+changed in this pass.
+
+* A new helper `expectOversizeResult` asserts V54's result kind: the error is
+  non-nil, `errors.Is(err, mcp.ErrToolCall)` holds, the chain holds a
+  `*jsonrpc.Error` (the go-sdk's wire error, already a dependency) with
+  `Code == -32603` and `Message == "result exceeds the transport frame
+  limit"`. A failure prints the code and message it found, or "no JSON-RPC
+  error in the chain".
+* `TestDefaultFrameErrorKinds` registers a tool `over` returning a 5 MiB
+  image (`imageTool(5 << 20)`), and `pinDefaultKinds` calls it after the
+  near-frame and under-frame legs, on both subtests (`stream`, `http-json`,
+  no `Limits`): `expectOversizeResult`, then `expectSurvives`.
+* `outboundValueLegs`' result leg (V50, `TestOutboundValueBound/stream` and
+  `/http-json`, a 16 MiB frame) now calls `expectOversizeResult` in place of
+  the `ErrToolCall`-only check; the survival check and the arguments leg are
+  unchanged.
+
+**Each seen failing when broken.** On the scratch clone, one break at a time,
+the clone's files restored after each (clone status after: the tree's eleven
+paths, nothing else); `go test -count=1 -v -run
+'^(TestDefaultFrameErrorKinds|TestOutboundValueBound)$' ./mcp` on this macOS
+machine.
+
+| Case | Break | Result |
+| :--- | :--- | :--- |
+| none | the clone as the tree | exit 0; the four subtests pass |
+| P50 (M1b) | `oversizeReply`'s message set to "mutant reply" (`rawresult.go:227`) | exit 1; `TestDefaultFrameErrorKinds/stream` and `/http-json` fail at `FAIL default-frame over-frame result: … got mcp: tool call error: request failed (code -32603 message "mutant reply")`; `TestOutboundValueBound/stream` and `/http-json` fail at `FAIL outbound-value-bound result:` with the same reply |
+| P51 (M1) | `oversizeReply`'s code set to `-32000` | exit 1; the same four subtests fail at the same two legs, `(code -32000 message "result exceeds the transport frame limit")` |
+| P52 (M5) | the stream writer's over-cap branch in `write` turned off (`stream.go:357`, `overValueCap` replaced by a function returning false) | exit 1; `TestOutboundValueBound/stream` fails at the result leg itself, `FAIL outbound-value-bound result: … got mcp: tool call error: request failed (no JSON-RPC error in the chain)`, then at the arguments leg and the server-session check as before; `/http-json` passes |
+
+Before this pass, P50 passed every test and P51 and P52 passed the result
+legs (D9). Nothing else in the plant table was re-run: no production file and
+no other test changed.
+
+**Runs.** One heavy run per host at a time; the three hosts in parallel.
+
+| Host | Command | Exit | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine (single package) | `go vet ./mcp`; the two tests on the scratch clone (above) | 0; 0 | pass |
+| this macOS machine, `run-heavy` | `make test MODULE=generator` (no tree edit during the run) | 0 | `unit.generator: 616 tests passed; 12 packages accounted` (345 s) |
+| this macOS machine, `run-heavy` | `make pre-add-check` | 0 | gofmt, vet, lint (0 issues) and documentation lint pass for both modules; `unit.runtime: 3154 tests passed; 13 packages accounted`; `unit.generator: 616 tests passed` |
+| this macOS machine, `run-heavy` | repeat race, the V36 large set (holding both changed tests), `-race -count=6`, `GOMAXPROCS=2` | 0 | 3,174.4 s; each of the ten 6 of 6 (`TestDefaultFrameErrorKinds` mean 73.43 s, `TestOutboundValueBound` mean 110.71 s); `DATA RACE` 0 |
+| the Linux machine, `run-on-host --need linux --race --no-wsl` | the same | 0 | 4,839.9 s, about 807 s an iteration, under Amendment D6's 900 s re-measure line; each of the ten 6 of 6 (`TestDefaultFrameErrorKinds` mean 103.15 s, `TestOutboundValueBound` mean 162.99 s); `DATA RACE` 0 |
+| the Windows laptop, native, `run-on-host --need windows --race` | `make setup-network`; `make race` (`CGO_ENABLED=1`) | 0; 0 | `pass race.runtime: 3154 tests passed under -race with CGO_ENABLED=1; 13 packages accounted`; `pass race.generator: 616 tests passed under -race with CGO_ENABLED=1; 12 packages accounted`; no `DATA RACE` line |
+
+The fifty-count set was not re-run: neither changed test is in it, and none
+of its tests changed. No race timing is claimed for the Windows laptop.
+
+**Pre-add.** `gofmt -l mcp/message_bound_live_test.go` printed nothing;
+`go vet ./mcp` exit 0; `make pre-add-check` exit 0 (above);
+`make check-records markdownlint` exit 0 after this entry. A scan of the
+lines this change adds for host names, account names and real-machine paths
+found none (control: `expectOversizeResult` found 4).
+
+**Not done in this pass, and why.** The follow-ups in D9 (M2, M6, the
+bounds "fresh" leg, the marker-allowance leg) are outside the rows' Test
+cells and were not built. `make conformance` and `make inventory-check` were
+not briefed: no conformance input changed, and no test was added or renamed.
+
+**Phase 3 exit: met (2026-12-19).** No blocker; V44 to V50, V53 and V54 are
+tested and green on this macOS machine, the Linux machine and the Windows
+laptop in native Windows, now with V54's result kind pinned by its code and
+message at the default frame (V48) and over V50's cap; the generator gates
+passed (step 5 in pass 1; `make test MODULE=generator` in this pass,
+`make conformance` and `make inventory-check` in pass 6); P22 and P28 to P41
+caught (pass 3, with P33 in pass 4 and P33 and P40 in pass 6), P48 and P49
+caught (pass 6), and P50 to P52 caught (this pass); the diff against
+`ee7a367` names only Scope files (the review's Scope check, D9; this pass
+changed only `mcp/message_bound_live_test.go` and the records). Deviations D2
+to D9 are ruled and recorded. Nothing was staged, committed or pushed by this
+pass; the owner's Phase 3 commit follows, and the push waits for Phase 6
+(V39, D3).

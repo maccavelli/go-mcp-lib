@@ -7,16 +7,18 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	mcp "github.com/maccavelli/go-mcp-lib/mcp"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	"github.com/maccavelli/go-mcp-lib/transport"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
 func frameOf(size int) *transport.Limits {
@@ -60,6 +62,11 @@ func connectBounded(t *testing.T, server *mcp.Server, serverLimits, clientLimits
 	return connectEnds(t, server, nil, serverEnd, clientEnd)
 }
 
+// largeResultsParallel caps how many TestLargeResultsFollowFrame cases run at
+// once: the CPU count of the slowest host the race bound is measured on (the
+// 4-CPU Linux role, scripts/gate_common.py).
+const largeResultsParallel = 4
+
 func TestLargeResultsFollowFrame(t *testing.T) {
 	five := 5 << 20
 	server := boundServer(t, map[string]func(context.Context, *mcp.ToolRequest) (*p.CallToolResult, error){
@@ -97,28 +104,49 @@ func TestLargeResultsFollowFrame(t *testing.T) {
 		}); err != nil {
 		t.Fatal(err)
 	}
-	sixteen := frameOf(16 << 20)
-	sixtyFour := frameOf(64 << 20)
-	sse := eventOf(16<<20, 16<<20)
-	cases := []struct {
+	type largeCase struct {
 		name                       string
 		serverLimits, clientLimits *transport.Limits
 		httpJSON, httpSSE          bool
 		tool, want                 string
 		blob                       bool
-	}{
-		{"stream-image-16", sixteen, sixteen, false, false, "image", strings.Repeat("A", five), false},
-		{"stream-pair-16", sixteen, sixteen, false, false, "pair", "", false},
-		{"stream-audio-16", sixteen, sixteen, false, false, "audio", strings.Repeat("A", five), false},
-		{"stream-blob-16", sixteen, sixteen, false, false, "", "", true},
-		{"stream-image-64", sixtyFour, sixtyFour, false, false, "image", strings.Repeat("A", five), false},
-		{"stream-wide-64", sixtyFour, sixtyFour, false, false, "wide", strings.Repeat("A", 20<<20), false},
-		{"http-json-image-16", sixteen, sixteen, true, false, "image", strings.Repeat("A", five), false},
-		{"http-json-wide-64", sixtyFour, sixtyFour, true, false, "wide", strings.Repeat("A", 20<<20), false},
-		{"http-sse-image-16", sse, sse, false, true, "image", strings.Repeat("A", five), false},
 	}
+	// V46: every payload at frames 16 MiB and 64 MiB on stream, HTTP JSON and
+	// HTTP SSE (EventBytes raised to its 16 MiB hard cap), plus the 20 MiB
+	// image at 64 MiB on stream and HTTP JSON only.
+	var cases []largeCase
+	for _, frame := range []int{16, 64} {
+		transports := []struct {
+			name              string
+			limits            *transport.Limits
+			httpJSON, httpSSE bool
+		}{
+			{"stream", frameOf(frame << 20), false, false},
+			{"http-json", frameOf(frame << 20), true, false},
+			{"http-sse", eventOf(frame<<20, 16<<20), false, true},
+		}
+		for _, tr := range transports {
+			suffix := "-" + strconv.Itoa(frame)
+			cases = append(cases,
+				largeCase{tr.name + "-image" + suffix, tr.limits, tr.limits, tr.httpJSON, tr.httpSSE, "image", strings.Repeat("A", five), false},
+				largeCase{tr.name + "-pair" + suffix, tr.limits, tr.limits, tr.httpJSON, tr.httpSSE, "pair", "", false},
+				largeCase{tr.name + "-audio" + suffix, tr.limits, tr.limits, tr.httpJSON, tr.httpSSE, "audio", strings.Repeat("A", five), false},
+				largeCase{tr.name + "-blob" + suffix, tr.limits, tr.limits, tr.httpJSON, tr.httpSSE, "", "", true},
+			)
+			if frame == 64 && !tr.httpSSE {
+				cases = append(cases, largeCase{tr.name + "-wide" + suffix, tr.limits, tr.limits, tr.httpJSON, tr.httpSSE, "wide", strings.Repeat("A", 20<<20), false})
+			}
+		}
+	}
+	// 0024 D6: the cases run in parallel, at most largeResultsParallel at once,
+	// so the matrix fits the race budget. Each case has its own session; a
+	// slot is released only after the case's sessions and listeners close.
+	slots := make(chan struct{}, largeResultsParallel)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			slots <- struct{}{}
+			t.Cleanup(func() { <-slots })
 			ctx := consumerDeadline(t)
 			if tc.httpJSON || tc.httpSSE {
 				options := &mcp.HTTPServerOptions{JSONResponse: tc.httpJSON, Limits: *tc.serverLimits}
@@ -162,8 +190,15 @@ func assertDelivered(t *testing.T, name string, result *p.CallToolResult, want s
 		t.Fatalf("FAIL large-results %s: empty content", name)
 	}
 	if want == "" {
+		// The pair: two 3 MiB images, each delivered byte for byte, in order.
 		if len(result.Content) != 2 {
-			t.Errorf("FAIL large-results %s: %d blocks", name, len(result.Content))
+			t.Fatalf("FAIL large-results %s: %d blocks", name, len(result.Content))
+		}
+		for i, sent := range []string{strings.Repeat("A", 3<<20), strings.Repeat("B", 3<<20)} {
+			image, err := result.Content[i].AsImageContent()
+			if err != nil || image.Data != sent || image.MIMEType != "image/png" {
+				t.Errorf("FAIL large-results %s: image %d not delivered byte for byte (%d bytes, %v)", name, i, len(image.Data), err)
+			}
 		}
 		return
 	}
@@ -233,8 +268,12 @@ func TestLargeArgumentsFollowFrame(t *testing.T) {
 	blob := strings.Repeat("a", 5<<20)
 	result, err := client.CallTool(consumerDeadline(t), "echo", map[string]any{"blob": blob})
 	received, _ := got.Load().(string)
-	if err != nil || resultText(t, result) != "ok" || !strings.Contains(received, blob) {
-		t.Errorf("FAIL large-arguments: err=%v text=%q received=%d", err, resultText(t, result), len(received))
+	text := ""
+	if result != nil {
+		text = resultText(t, result)
+	}
+	if err != nil || text != "ok" || !strings.Contains(received, blob) {
+		t.Errorf("FAIL large-arguments: err=%v text=%q received=%d", err, text, len(received))
 	}
 }
 
@@ -278,6 +317,20 @@ func TestDefaultFrameErrorKinds(t *testing.T) {
 		}); err != nil {
 		t.Fatal(err)
 	}
+	if err := mcp.AddTool(server, &mcp.ToolRegistration{Name: "near"},
+		func(context.Context, *mcp.ToolRequest, map[string]any) (*p.CallToolResult, any, error) {
+			return mcp.TextResult(nearFrame), nil, nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	over := imageTool(5 << 20)
+	if err := mcp.AddTool(server, &mcp.ToolRegistration{Name: "over"},
+		func(ctx context.Context, request *mcp.ToolRequest, _ map[string]any) (*p.CallToolResult, any, error) {
+			result, err := over(ctx, request)
+			return result, nil, err
+		}); err != nil {
+		t.Fatal(err)
+	}
 	if err := mcp.AddPrompt(server, &mcp.PromptRegistration{Name: "brief"},
 		func(context.Context, *mcp.PromptRequest) (*p.GetPromptResult, error) {
 			return &p.GetPromptResult{Description: p.Present("brief"), ResultType: "complete"}, nil
@@ -295,32 +348,44 @@ func TestDefaultFrameErrorKinds(t *testing.T) {
 	})
 }
 
+// nearFrame is V48's 4 MiB − 1 KiB result text: with no Limits it is delivered.
+var nearFrame = strings.Repeat("n", 4<<20-1<<10)
+
+// pinDefaultKinds gives each call its own consumerDeadline: a hang guard taken
+// from the test binary's deadline, so no wall-clock limit decides a kind.
 func pinDefaultKinds(t *testing.T, client *mcp.ClientSession, progressErr *atomic.Value, serverProgress bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	under, err := client.CallTool(ctx, "small", map[string]any{"blob": strings.Repeat("a", 4<<20-8<<10)})
+	near, err := client.CallTool(consumerDeadline(t), "near", nil)
+	if err != nil || near == nil || resultText(t, near) != nearFrame {
+		t.Errorf("FAIL default-frame result: a 4 MiB - 1 KiB result was not delivered byte for byte: %v", err)
+	}
+	under, err := client.CallTool(consumerDeadline(t), "small", map[string]any{"blob": strings.Repeat("a", 4<<20-8<<10)})
 	if err != nil || resultText(t, under) != "ok" {
 		t.Errorf("FAIL default-frame under: %v", err)
 	}
+	// V48/V54's result kind: a 5 MiB image over the default frame fails only
+	// that call, with the transport's -32603 reply, and the session survives.
+	_, err = client.CallTool(consumerDeadline(t), "over", nil)
+	expectOversizeResult(t, "default-frame over-frame result", err)
+	expectSurvives(t, consumerDeadline(t), client)
 	big := map[string]any{"blob": strings.Repeat("b", 5<<20)}
-	_, err = client.CallTool(ctx, "small", big)
+	_, err = client.CallTool(consumerDeadline(t), "small", big)
 	expectLimit(t, "client-arguments", err)
-	expectSurvives(t, ctx, client)
-	_, err = client.CallToolWithParams(ctx, &p.CallToolRequestParams{Name: "small", Arguments: p.Present(p.CallToolRequestParamsFieldsArguments{Additional: map[string]jsontext.Value{"blob": jsontext.Value(`"` + strings.Repeat("b", 5<<20) + `"`)}})})
+	expectSurvives(t, consumerDeadline(t), client)
+	_, err = client.CallToolWithParams(consumerDeadline(t), &p.CallToolRequestParams{Name: "small", Arguments: p.Present(p.CallToolRequestParamsFieldsArguments{Additional: map[string]jsontext.Value{"blob": jsontext.Value(`"` + strings.Repeat("b", 5<<20) + `"`)}})})
 	expectLimit(t, "client-arguments-params", err)
-	_, err = client.GetPromptWithParams(ctx, &p.GetPromptRequestParams{Name: "brief", Arguments: p.Present(p.GetPromptRequestParamsFieldsArguments{Additional: map[string]string{"blob": strings.Repeat("b", 5<<20)}})})
+	_, err = client.GetPromptWithParams(consumerDeadline(t), &p.GetPromptRequestParams{Name: "brief", Arguments: p.Present(p.GetPromptRequestParamsFieldsArguments{Additional: map[string]string{"blob": strings.Repeat("b", 5<<20)}})})
 	expectLimit(t, "client-prompt", err)
 	if serverProgress {
-		if _, err = client.CallTool(ctx, "chatty", nil); err != nil {
+		if _, err = client.CallTool(consumerDeadline(t), "chatty", nil); err != nil {
 			t.Errorf("FAIL server-progress call: %v", err)
 		}
 		box, _ := progressErr.Load().(errorBox)
 		expectLimit(t, "server-progress", box.err)
 	}
-	err = client.NotifyProgress(ctx, &p.ProgressNotificationParams{ProgressToken: "token", Progress: 1, Message: strings.Repeat("m", 5<<20)})
+	err = client.NotifyProgress(consumerDeadline(t), &p.ProgressNotificationParams{ProgressToken: "token", Progress: 1, Message: strings.Repeat("m", 5<<20)})
 	expectLimit(t, "client-progress", err)
-	expectSurvives(t, ctx, client)
+	expectSurvives(t, consumerDeadline(t), client)
 }
 
 func TestElicitOverFrame(t *testing.T) {
@@ -371,15 +436,13 @@ func TestElicitOverFrame(t *testing.T) {
 	}
 }
 
+// waitEnded waits for the client session to end and returns its terminal
+// error. Its bound is consumerDeadline, a hang guard from the test binary's
+// deadline: a session that ends late still passes, and one that never ends
+// fails with the guard's deadline error, never by a wall-clock window.
 func waitEnded(t *testing.T, client *mcp.ClientSession) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	err := client.Wait(ctx)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil
-	}
-	return err
+	return client.Wait(consumerDeadline(t))
 }
 
 func unwrapChain(err error) []string {
@@ -402,19 +465,64 @@ func expectLimit(t *testing.T, name string, err error) {
 	}
 }
 
+// expectOversizeResult pins V54's result kind (FA21): the call fails as
+// ErrToolCall carrying the transport's JSON-RPC reply, code -32603 and the
+// message "result exceeds the transport frame limit". ErrToolCall alone is not
+// enough: a connection that died returns it too.
+func expectOversizeResult(t *testing.T, name string, err error) {
+	t.Helper()
+	const message = "result exceeds the transport frame limit"
+	var wire *jsonrpc.Error
+	found := errors.As(err, &wire)
+	if err == nil || !errors.Is(err, mcp.ErrToolCall) || !found || wire.Code != -32603 || wire.Message != message {
+		got := "no JSON-RPC error in the chain"
+		if found {
+			got = fmt.Sprintf("code %d message %q", wire.Code, wire.Message)
+		}
+		t.Errorf("FAIL %s: want ErrToolCall with the -32603 reply %q, got %v (%s) chain %v", name, message, err, got, unwrapChain(err))
+	}
+}
+
+// overCapValues is a JSON object {"values":[0,...]} holding exactly 2,097,153
+// JSON values (the object, its member name, the array and 2,097,150 zeros):
+// one over V50's cap, in about 4 MiB, far under a 16 MiB frame.
+const overCapZeros = 2_097_153 - 3
+
+// V50 outbound: at a 16 MiB frame, a tool result of 2,097,153 values fails that
+// call and the next call succeeds; tool arguments of 2,097,153 values fail on
+// the client with ErrResourceLimit and the session survives; stream and HTTP
+// JSON.
 func TestOutboundValueBound(t *testing.T) {
-	server := boundServer(t, nil)
-	sixteen := frameOf(16 << 20)
-	client, serverSession := connectBounded(t, server, sixteen, sixteen)
-	ctx := consumerDeadline(t)
-	values := make([]any, 2_097_153)
+	structured := jsontext.Value(`{"values":[` + strings.Repeat("0,", overCapZeros-1) + `0]}`)
+	server := boundServer(t, map[string]func(context.Context, *mcp.ToolRequest) (*p.CallToolResult, error){
+		"dense": func(context.Context, *mcp.ToolRequest) (*p.CallToolResult, error) {
+			return &p.CallToolResult{ResultType: "complete", Content: []p.ContentBlock{}, StructuredContent: p.Present(structured)}, nil
+		},
+	})
+	values := make([]any, overCapZeros)
 	for i := range values {
 		values[i] = 0
 	}
-	_, err := client.CallTool(ctx, "small", map[string]any{"values": values})
-	expectLimit(t, "outbound-value-bound", err)
-	expectSurvives(t, ctx, client)
-	if err := serverSession.Err(); err != nil {
-		t.Errorf("FAIL outbound-value-bound: receiver session ended: %v", err)
-	}
+	sixteen := frameOf(16 << 20)
+	t.Run("stream", func(t *testing.T) {
+		client, serverSession := connectBounded(t, server, sixteen, sixteen)
+		outboundValueLegs(t, client, values)
+		if err := serverSession.Err(); err != nil {
+			t.Errorf("FAIL outbound-value-bound stream: server session ended: %v", err)
+		}
+	})
+	t.Run("http-json", func(t *testing.T) {
+		client := httpPair(t, server, &mcp.HTTPServerOptions{JSONResponse: true, Limits: *sixteen}, &transport.HTTPClientOptions{Limits: *sixteen}, nil)
+		outboundValueLegs(t, client, values)
+	})
+}
+
+func outboundValueLegs(t *testing.T, client *mcp.ClientSession, values []any) {
+	t.Helper()
+	_, err := client.CallTool(consumerDeadline(t), "dense", nil)
+	expectOversizeResult(t, "outbound-value-bound result", err)
+	expectSurvives(t, consumerDeadline(t), client)
+	_, err = client.CallTool(consumerDeadline(t), "small", map[string]any{"values": values})
+	expectLimit(t, "outbound-value-bound arguments", err)
+	expectSurvives(t, consumerDeadline(t), client)
 }

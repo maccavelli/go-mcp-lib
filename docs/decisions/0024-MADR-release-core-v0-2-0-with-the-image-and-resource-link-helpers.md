@@ -83,7 +83,7 @@ and nothing else.
 | Every `codec.DefaultBounds()` argument is a call expression; no production file builds a `codec.Bounds` literal outside `codec` itself | the same scan |
 | The transport is already the per-session frame authority: `resolveLimits` sets the frame (default 4 MiB; 16 MiB without permission; 64 MiB with `AllowLargeFrames`); inbound frames are read against it and raw-validated with the session's frame and depth before any decode; outbound frames are checked against it | `internal/transporthandle/policy.go:35-69`; `stream.go:105,315-332`; `http_server.go:103,137,158`; `http_client.go:210-222` |
 | The raw check `limits.raw` runs in both directions: `limits.check` calls it first (`era.go:207-210`), and `check` runs on inbound frames (`stream.go:109,134`; `http_server.go:158,208`; `http_client.go:331,383`; `era_http.go:99`) and on outbound frames (`stream.go:345`; `http_server.go:519`; `http_client.go:225`) | `internal/transporthandle/era.go`, `stream.go`, `http_server.go`, `http_client.go`, `era_http.go`, `policy.go:62-69` |
-| An outbound frame over the sender's frame takes the FA21 path: a response is replaced by a `-32603` error reply "result exceeds the transport frame limit" for the same request, and any other message is refused to its sender with `transport.ErrLimit` | `internal/transporthandle/stream.go:315-344`; `rawresult.go:178-187,223-230` |
+| An outbound frame over the sender's frame takes the FA21 path: a response is replaced by a `-32603` error reply "result exceeds the transport frame limit" for the same request, and any other message is refused to its sender with `transport.ErrLimit`. *Amended 2026-12-18 (Phase 3 deviation D8):* not so on the notification emit path (`frameWriter.emit`, `responseGuard.emit`) at `23c8bca` and `ee7a367`: its strict check refused an over-frame notification as `ErrWire` before the write, and a refusal by the write was marked outcome-unknown and ended the session; D8 makes that path refuse it as `transport.ErrLimit` with the outcome known | `internal/transporthandle/stream.go:315-344`; `rawresult.go:178-187,223-230`; `emission.go:67-82` |
 | A client request refused by the transport as over-frame is classified `ErrResourceLimit` "request exceeds the transport frame limit" | `mcp/fulfillment.go:140-152` |
 | `ServerSession.NotifyProgressWithParams` wraps a send failure as `ErrTransport` "notify progress"; `ClientSession.NotifyProgress` as `ErrTransport` "progress notification failed"; a parameter encoding failure is `ErrProtocol` "progress parameters rejected" | `mcp/session.go:57-63`; `mcp/operations.go:288-293`; `mcp/notifications.go:28-30` |
 | `transport.InMemory` takes no `Limits` and uses the defaults | `transport/transport.go:15-18`; `internal/transporthandle/io.go:63-74` |
@@ -255,8 +255,8 @@ never in the tree.
 | V32 | `fleet/` tags | decided: none. `fleet/v0.1.0` is historical, stays on `e63626a` and is never moved (0016 FR22, FR60). This repository has had no fleet module since `23c8bca`, and cuts no `fleet/*` tag | `git tag -l 'fleet/*'` and `git ls-remote --tags origin 'refs/tags/fleet/*'` list only `fleet/v0.1.0`, before and after |
 | V33 | How magictools picks up `v0.2.0` | out of scope here, 0044's work: P5's first step moves `fleet/go.mod` to `v0.2.0` (F7), and the root require arrives with 0044's S4 and P6 change (K1). duckduckgo, pinned to `fleet/v0.1.0` at the old path, resolves root `v0.1.0` and is unaffected until its own record raises it | none here; 0044 F7's entry check |
 | V34 | `v0.2.0` resolvable through the public proxy | decided: after the tag push, in an empty scratch module with `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` empty, `GOFLAGS=-mod=mod` and `GOWORK=off` (0016 FR50's environment): `go list -m github.com/maccavelli/go-mcp-lib@v0.2.0` prints exactly `github.com/maccavelli/go-mcp-lib v0.2.0`; `go list -m -retracted -json` of it has no `Retracted` field; `@latest` names `v0.2.0` (read once; if stale, one bounded 300-second wait and one more read; stale twice is a deviation) | the three reads; plant: the same command at `v0.9.9` fails at resolution naming `v0.9.9` |
-| V35 | Scope of the lifted pause | decided (0044 F7: "it lifts the hub's go-mcp-lib pause for this purpose only"; widened by the rulings on O2, O3, O6, V53 and V54): the build touches only the files the PLAN's Scope names. 0016 Phase 6, 0019 Phase 4 (S5), 0020 Phase 3, 0023's open cases, the tasks extension, the WSL analysis and any other API stay paused. *Amended 2026-12-15 (0025 H26, H31):* the joint candidate also carries the files of 0025's PLAN Scope, and nothing else | `git diff --name-only 23c8bca` at the candidate names only ~~the Scope's files~~ files in the union of this PLAN's Scope and 0025's PLAN Scope (*amended 2026-12-15*; this Scope alone under 0025's fallback, V57) |
-| V36 | Heavy runs and hosts | decided: a single-package `go test` may run on the session host; every suite, gate, generator (`mcpgen check`, `mcpgen generate`, `make generate-check`), `make vuln-evidence` or `-race` run goes through `run-heavy` or `run-on-host`, one heavy run per host; `make preflight` runs from this macOS machine unwrapped, because it refuses a queued worker and queues its own legs (0022 W15); nothing runs on WSL. The new tests that start goroutines (V17, V21, V42, V43, V45 to V48, V50, V53 to V55) also run `-race -count=50` with `GOMAXPROCS=2` on this macOS machine and the Linux machine before the commit; `TestMessageCeiling` (one 64 MiB value, no goroutines) is not repeated. *Amended 2026-12-15 (D1):* nor are V56's two tests, which each build one text over the 64 MiB ceiling; the recovery path they observe is FA07's, whose own tests are unchanged | the run logs; `run-heavy --status` before each heavy run |
+| V35 | Scope of the lifted pause | decided (0044 F7: "it lifts the hub's go-mcp-lib pause for this purpose only"; widened by the rulings on O2, O3, O6, V53 and V54): the build touches only the files the PLAN's Scope names. 0016 Phase 6, 0019 Phase 4 (S5), 0020 Phase 3, 0023's open cases, the tasks extension, the WSL analysis and any other API stay paused. *Amended 2026-12-15 (0025 H26, H31):* the joint candidate also carries the files of 0025's PLAN Scope, and nothing else | `git diff --name-only 23c8bca` at the candidate names only ~~the Scope's files~~ files in the union of this PLAN's Scope and 0025's PLAN Scope (*amended 2026-12-15*; this Scope alone under 0025's fallback, V57); *amended 2026-12-18 (D3):* `CLAUDE.md` (`573ac17`, a separate owner commit) is left out of the check |
+| V36 | Heavy runs and hosts | decided: a single-package `go test` may run on the session host; every suite, gate, generator (`mcpgen check`, `mcpgen generate`, `make generate-check`), `make vuln-evidence` or `-race` run goes through `run-heavy` or `run-on-host`, one heavy run per host; `make preflight` runs from this macOS machine unwrapped, because it refuses a queued worker and queues its own legs (0022 W15); nothing runs on WSL. The new tests that start goroutines (V17, V21, V42, V43, V45 to V48, V50, V53 to V55) also run `-race -count=50` with `GOMAXPROCS=2` on this macOS machine and the Linux machine before the commit; `TestMessageCeiling` (one 64 MiB value, no goroutines) is not repeated. *Amended 2026-12-15 (D1):* nor are V56's two tests, which each build one text over the 64 MiB ceiling; the recovery path they observe is FA07's, whose own tests are unchanged. *Amended 2026-12-18 (D6):* the large-payload tests, those that carry a payload of 4 MiB or more over a live transport (`TestLargeArgumentsFollowFrame`, `TestLargeJSONResultFollowsFrame`, `TestLargeResultsFollowFrame`, `TestOverFrameResultFailsRequest`, `TestReceiverOverFrameEndsSession`, `TestDefaultFrameErrorKinds`, `TestElicitOverFrame`, `TestSubscriptionEndOverFrame`, `TestOutboundValueBound`, `TestInboundValueBound`, `TestStdioWithLimits`), repeat `-race -count=6` with `GOMAXPROCS=2`; every other test this row names keeps fifty (of Phase 3's, `TestMessageBoundSites`, `TestInboundOversizeClassified` and `TestNativeStreamOwnership`). The count comes from a measured iteration; see Amendment D6. *Amended 2026-12-18 (D8):* `TestSubscriptionEndOverFrame` moves to the set that keeps fifty: since D7 it carries at most 16 KiB, on stream and on HTTP, so by the rule above it is not a large-payload test | the run logs; `run-heavy --status` before each heavy run |
 | V37 | Coverage and inventory | decided: every package stays at or above 80% (`make coverage-check`); each new test is added to `tools/test-inventory.json` under its module, and `make inventory-check` exits 0 | both exit 0; plant: a scratch inventory naming a test that does not exist fails the test leaf |
 | V38 | Identifiers | decided: committed text names no host, account or real-machine path; hosts are described ("this macOS machine", "the Linux machine", "the Windows laptop in native Windows") | the global pre-push disclosure guard over the outgoing commits, run before each push |
 | V39 | Gate before the `main` push | decided (owner ruling, 2026-12-15, verbatim: "Gate both pushes (Recommended)"): at the owner's commit C, in this order: `make preflight` on three hosts (V30); then `make vuln-evidence` (through `run-heavy`); then `make verify-receipt` fed, on stdin from a file, the one pre-push line `refs/heads/main <C> refs/heads/main <origin/main SHA>`; then the disclosure guard (V38). The owner pushes `main` within the hour: the receipt and the evidence each expire after 3,600 s (`tools/cicd-profile.json:607,641`), and a successful `verify-receipt` consumes the evidence (`scripts/cicd_receipt.py:274-276,372`). Past the hour, the three steps run again | preflight exit 0 with three legs; `make vuln-evidence` exit 0; `make verify-receipt` exit 0 printing `accept refs/heads/main <C>`; plant P20: `make verify-receipt` fed the line of a commit with no receipt exits 1 naming the missing receipt |
@@ -274,7 +274,7 @@ never in the tree.
 | V51 | The comments that describe the frame | decided: the `Limits` comments at `transport/transport.go:29-43` and `internal/transporthandle/policy.go:11-25` are rewritten so that every sentence is true after the lift, and stay identical to each other. They keep the default (4 MiB), the 16 MiB and 64 MiB tiers, the `EventBytes` tiers, the 4/3 base64 arithmetic, the 10 MiB example (now true: an explicit 16 MiB frame holds it in one read), and that part reads remain the supported path. They add: `FrameBytes` bounds each message in both directions and in-process encoding and decoding follow it up to the 64 MiB hard cap; a message over the receiver's frame ends the receiver's session (V47), so peers raise it together, and on HTTP server-sent events `EventBytes` with it; `transport.InMemory` and `transport.Stdio()` stay at the defaults, and a stdio server raises its frame through `StdioWithLimits` (V53); and V50's value cap, in both directions. `ImageResult`'s comment states V04, V05 and that a block over 64 MiB fails construction. `codec.Bounds`' comment ("default 4 MiB; hard cap 64 MiB", `codec/codec.go:17`) stays true and unchanged | read back in full after the edit; the two `Limits` comments compared byte for byte; `make docs-check` exit 0 |
 | V52 | `transport.InMemory` and frame size | out of scope: it takes no `Limits` and uses the defaults (`io.go:63-74`); adding a parameter is an API change no ruling covers. A test or consumer that needs a raised frame in process uses `transport.IO` over pipes (as this repository's tests do, `mcp/oversize_test.go:51-64`). Reported to 0044 (More Information) | none; V51's comment |
 | V53 | A stdio server that needs a frame above 4 MiB | decided (owner ruling, 2026-12-15, verbatim: "Stdio constructor with Limits (Recommended)"): package `transport` adds `func StdioWithLimits(limits *Limits) (Handle, error)` beside `Stdio`, in the style of `IO` and `Command`. A nil `limits` selects the defaults. The limits are resolved at construction by `resolveLimits`; an invalid value (a zero or negative field, `AllowLargeFrames` without `FrameBytes`, a frame over 16 MiB without `AllowLargeFrames`) returns that function's error and no handle. The values are read once, so a caller's later change to the pointed-to integers has no effect. Everything else is `Stdio`'s: the native streams are acquired at `Connect`, stdin is closed on termination and the output descriptor state is restored before closure returns ownership; the private `stdioTransport` holds the resolved limits in place of `resolveLimits(Limits{})` at `stdio.go:29`. `Stdio()` keeps its signature and behaves as `StdioWithLimits(nil)`. Peers raise their frames together (V47) | `TestStdioWithLimits` (new, `transport/stdio_limits_test.go`; the test binary re-executed as a child that serves through the constructor, driven by `transport.Command` with the same limits; cases **frame-raised**: both ends at 16 MiB, a 5 MiB result is delivered byte for byte; **default-unchanged**: a child on `Stdio()` and one on `StdioWithLimits(&Limits{})`, where the 5 MiB result fails that call and the next call succeeds; **nil-limits**: `StdioWithLimits(nil)` behaves as `Stdio()` in the same case; **invalid**: each invalid value above returns an error and no handle; **read-once**: a frame pointer changed after construction does not change the frame); `TestNativeStreamOwnership` gains a case for a handle from the constructor (close and restore unchanged); plant P36 |
-| V54 | The error an API call returns when the transport refuses its outbound message as over the sender's frame, or over V50's cap | decided (owner ruling, 2026-12-15, verbatim: "Both ErrResourceLimit (Recommended)"): at the default frame, over-frame tool arguments and an over-frame progress notification both return `ErrResourceLimit`. P-k showed the lift changing them from `ErrProtocol` to `ErrResourceLimit` and `ErrTransport` respectively; the session survives either way. The owner confirmed the reading on 2026-12-15, verbatim: "Every outbound kind (Recommended)": every over-frame outbound message returns `ErrResourceLimit`, one rule for every message the library sends, at every frame: the call returns an error for which `errors.Is(err, ErrResourceLimit)` and `errors.Is(err, transport.ErrLimit)` both hold, and the session survives. Per message kind: client requests with caller content (tool arguments through `CallTool` and `CallToolWithParams`, prompt arguments through `GetPromptWithParams`) already go through `requestFailure` (`fulfillment.go:151-152`); server progress (`session.go:61-63`, today `ErrTransport` "notify progress"), client progress (`operations.go:292-293`), the server's elicitation request (`session.go:91-92`, today `ErrToolCall` "elicit") and the subscription-end notification (`subscriptions.go:347-351`, today `ErrTransport`) map a transport `ErrLimit` to `ErrResourceLimit`. A result is the one kind that is not refused to its caller: an over-frame tool or resource-read result reaches the client as the transport's `-32603` reply "result exceeds the transport frame limit" (FA21, unchanged), which the client returns as `ErrToolCall` "request failed" (`fulfillment.go:110-112`), and the server's session survives. Every change of kind is named in the CHANGELOG (V31) | `TestDefaultFrameErrorKinds` (V48: each kind above at the default frame, with its kind, code and message; stream and HTTP JSON); `TestOutboundValueBound` (V50: the over-cap case); plant P41 |
+| V54 | The error an API call returns when the transport refuses its outbound message as over the sender's frame, or over V50's cap | decided (owner ruling, 2026-12-15, verbatim: "Both ErrResourceLimit (Recommended)"): at the default frame, over-frame tool arguments and an over-frame progress notification both return `ErrResourceLimit`. P-k showed the lift changing them from `ErrProtocol` to `ErrResourceLimit` and `ErrTransport` respectively; the session survives either way. The owner confirmed the reading on 2026-12-15, verbatim: "Every outbound kind (Recommended)": every over-frame outbound message returns `ErrResourceLimit`, one rule for every message the library sends, at every frame: the call returns an error for which `errors.Is(err, ErrResourceLimit)` and `errors.Is(err, transport.ErrLimit)` both hold, and the session survives. Per message kind: client requests with caller content (tool arguments through `CallTool` and `CallToolWithParams`, prompt arguments through `GetPromptWithParams`) already go through `requestFailure` (`fulfillment.go:151-152`); server progress (`session.go:61-63`, today `ErrTransport` "notify progress"), client progress (`operations.go:292-293`), the server's elicitation request (`session.go:91-92`, today `ErrToolCall` "elicit") and the subscription-end notification (`subscriptions.go:347-351`, today `ErrTransport`) map a transport `ErrLimit` to `ErrResourceLimit`. A result is the one kind that is not refused to its caller: an over-frame tool or resource-read result reaches the client as the transport's `-32603` reply "result exceeds the transport frame limit" (FA21, unchanged), which the client returns as `ErrToolCall` "request failed" (`fulfillment.go:110-112`), and the server's session survives. Every change of kind is named in the CHANGELOG (V31). *Amended 2026-12-18 (D8, owner ruling "Fix stream and HTTP emit (Recommended)"):* for the subscription-end notification the rule held only through a stub; over a real transport both carriers' notification emit paths (`frameWriter.emit` in `internal/transporthandle/stream.go`, `responseGuard.emit` in `internal/transporthandle/http_server.go`) refused an over-frame notification at the strict check as `ErrWire`, so `EndSubscription` returned `ErrTransport`, and once past that check the write's refusal was marked outcome-unknown and ended the session. Both emit paths now refuse a notification over the carrier's limit before the strict check and before the write, measured as that carrier's write measures it (on stream, the frame, read with the FA25 marker allowance and compared after the marker is stripped; on HTTP, the frame for the event's data and the event limit for the whole event, the server writer adding no marker), as a `transport.ErrLimit` whose outcome is known, which `EndSubscription` maps to `ErrResourceLimit`; the session survives. See Amendment D8 | `TestDefaultFrameErrorKinds` (V48: each kind above at the default frame, with its kind, code and message; stream and HTTP JSON); `TestOutboundValueBound` (V50: the over-cap case); plant P41. *Amended 2026-12-18 (D7):* the subscription-end notification is pinned at a small frame, not the default one, by `TestSubscriptionEndOverFrame`: a listen served over a real stream transport at a 16 KiB frame, ended with a cancellation a little over that frame; the transport's own limit refuses it, the call returns an error for which `errors.Is(err, ErrResourceLimit)` and `errors.Is(err, transport.ErrLimit)` both hold, and the session survives (no stub emitter). *Amended 2026-12-18 (D8):* `TestSubscriptionEndOverFrame` runs on both carriers, as subtests `stream` (a 16 KiB frame), `http-frame` (a 16 KiB frame on the HTTP carrier) and `http-event` (a 16 KiB event limit on the HTTP carrier, the frame at its default); on each, a cancellation one byte over the carrier's limit and one well over it are refused as above, and a cancellation exactly at the limit is then delivered, its length checked on the wire; plants P48 (stream) and P49 (HTTP) |
 | V55 | Resource handler errors other than `ResourceError` | decided: P-f's wire forms hold on both eras. A plain error answers `-32603`, message `mcp: tool call error: resource handler failed`, no `data`; a `TypedError` of kind `ErrProtocol` answers `-32602` with the same message; the same with a go-sdk `jsonrpc.Error` cause carrying `{"uri":…}` answers `-32602`, that `data` and the same message. `ResourceError` is detected by a private marker, an unexported type in its cause chain found with `errors.As`, and never by matching a `TypedError` of kind `ErrProtocol` with a `jsonrpc.Error` cause: P-f's third case has exactly that shape and keeps today's form | `TestResourceHandlerErrorsUnchanged` (new, `mcp/resource_error_test.go`: P-f's three cases on the modern and legacy eras, reading `code`, `message` and the raw `data` bytes); plants P42, P43 |
 | V56 | A text block whose encoding exceeds the in-process codec bound: `ResourceLinkResult`'s `summary`, `TextResult`'s `text`, `ErrorResult`'s `message` (added 2026-12-15, Phase 0 deviation D1) | decided (owner ruling on D1, 2026-12-15, verbatim: "Error where possible (Recommended)"): the bound is 4 MiB (4,194,304 bytes) of encoded block until V44 lands, and the 64 MiB in-process ceiling (`validation.MessageBounds()`) after it. `ResourceLinkResult` returns a nil result and an error for which `errors.Is(err, mcp.ErrProtocol)` holds, with the codec's frame error in the chain, and never panics: its summary block is built by an error-returning form of `textBlock`. `TextResult` and `ErrorResult` return no error and cannot without changing a `v0.1.0` signature (V24), so they keep the panic, and their comments say so: called directly, the call panics; inside a tool handler the panic is recovered as FA07 provides, so the client receives an `isError` result "tool handler panicked; the failure was recorded by the server", the server's `Diagnostics` receives a `tool-panic` event, and the session survives (PLAN Phase 0 pass 1 probe, at 5 MiB). Invalid UTF-8 stays V16; a summary within the bound is unchanged | `TestResourceLinkResultSummaryOverBound` (new, `mcp/result_helpers_v020_test.go`: a summary whose block encodes to 64 MiB + 1 returns nil and `ErrProtocol`, with a recovered panic reported as a FAIL line; a 1 MiB summary is built; red before the change); `TestTextResultOverBoundPanics` (new, same file: `TextResult` and `ErrorResult` over 64 MiB + 1 panic when called directly; a tool handler returning `TextResult` over the bound gives the client that `isError` result and a `tool-panic` diagnostic, and the next call succeeds; green before the change, a characterization); plants P45, P46 |
 | V57 | 0025's API ships in this release (added 2026-12-15, 0025 H26) | decided (owner ruling on 0025 H26, 2026-12-15, verbatim: "Fold into v0.2.0 (Recommended)"; this record re-accepted 2026-12-15, verbatim: "Accept all, commit (Recommended)"): `v0.2.0` carries 0025's `(*Server).RedactMeta` and `RedactedMeta`, decided and tested under 0025; this record changes none of 0025's rows. Landing order: this PLAN's Phases 1 to 4, then 0025's Phases 1 to 3, then this PLAN's Phases 5 to 8, which are 0025's Phases 4 to 7, run once for the joint candidate. The tag waits for 0025's build. Shared files, in order: `mcp/api_external_test.go` (this PLAN's Phase 2, then 0025's Phase 2), `tools/test-inventory.json` (this PLAN's Phases 2 and 3, then 0025's Phase 2), `CHANGELOG.md` (this PLAN's Phase 4 writes the `[0.2.0]` entry, then 0025's Phase 3 adds its Added item); a later edit adds to the earlier one and never rewrites it. Fallback (0025 H34): if 0025's build stops and the owner invokes the fallback, this record tags `v0.2.0` alone with its two names (V01 and V24's expected set is two names; V35's check uses this PLAN's Scope alone), any 0025 commit on `main` is reverted by the owner with a revert commit before this PLAN's Phase 5, and 0025 moves to `v0.3.0` | PLAN Phase 5 step 2: the comparison lists exactly the four added names (two under the fallback), and `git diff --name-only 23c8bca` names only files in the union of both Scope lists; plant P47 |
@@ -543,7 +543,32 @@ lines match the certified commit and V34's three reads hold.
   constructor (V53) and the error kinds (V54). The record review's fixes are
   rows V42, V45, V48, V49 and V55. Phase 0 deviation D1 (V56), ruled
   2026-12-15; see the amendment below. 0025's H26 ruling (V57), 2026-12-15;
-  see the second amendment below.
+  see the second amendment below. Phase 3 deviations D2 and D3, ruled
+  2026-12-18; see their amendments below. Phase 3 deviation D4 (tests short
+  of rows V45, V46, V48, V50 and V53), ruled 2026-12-18, verbatim: "Complete
+  the six tests as written (Recommended)"; it brings the tests up to the rows
+  and changes no row, so it is recorded in the PLAN only. Phase 3 deviation D5
+  (two plant-table cells), ruled for P33 on 2026-12-18, verbatim: "Add a case
+  so P33's named test catches it"; it adds a test case and changes no row, so
+  it is recorded in the PLAN only. D5 for P35, ruled 2026-12-18, verbatim:
+  "Point the cell at TestInboundValueBound (Recommended)"; records only, it
+  changes a PLAN cell and no row. Phase 3 deviation D6 (the race budget),
+  ruled 2026-12-18; see its amendment below (V36). Phase 3 deviation D7
+  (`TestSubscriptionEndOverFrame`, V54's subscription-end pin, decided under
+  `-race` by `EndSubscription`'s five-second bound), ~~open 2026-12-18; its
+  options are in the PLAN, and a ruling that changes V54 or the bound is
+  recorded here as an amendment~~ ruled 2026-12-18; see its amendment below
+  (V54's Test cell). Phase 3 deviation D8 (over a real transport, an
+  over-frame subscription-end returns `ErrTransport`, not V54's
+  `ErrResourceLimit`; found by D7's rewritten test), ~~open 2026-12-18; its
+  evidence and options are in the PLAN, and a ruling that changes V54 is
+  recorded here as an amendment~~ ruled 2026-12-18; see its amendment below
+  (V54, V36 and the FA21 grounding fact). Phase 3 deviation D9 (V48's and
+  V50's over-frame result kind pinned by `ErrToolCall` alone, without the
+  `-32603` code and the message), ruled 2026-12-19, verbatim: "Finish the
+  review, then pass 7 (Recommended)"; it brings the tests up to rows V48, V50
+  and V54 and changes no row, so it is recorded in the PLAN only, with the
+  owner's commit `f633045`.
 * Facts for magictools'
   `0044-MADR-build-hfsc-into-fleet-as-the-large-content-engine.md` (accepted;
   a separate stream is amending it now; not edited here):
@@ -638,6 +663,159 @@ client-originated kinds (arguments, prompt arguments, client progress).
 Server progress stays on stream: a modern HTTP session has no server-to-client
 stream, so a notification there is `stream not connected`, not an over-frame
 refusal. V54's kind, code and message are unchanged.
+
+### Amendment: Phase 3 deviation D3, 2026-12-18
+
+This amendment records the owner's rulings on a deviation found at the start of
+the PLAN's Phase 3 pass 2. The record's status stays `accepted`; no row's
+outcome changes.
+
+Finding. Phase 3's code (`ee7a367`) was committed and pushed with five earlier
+commits at 13:05:38 on 2026-12-18, before Phase 3 exited and without the gate of
+V30 and V39. CI `verify` on `ee7a367` went red: `TestMessageBoundSites` failed on
+Windows (backslash path keys), and `TestDefaultFrameErrorKinds` failed under
+`-race` on linux and darwin (one 20-second wall-clock deadline shared by seven
+multi-MiB calls). V35's check also names four files no Scope line named:
+`CLAUDE.md` and three test files.
+
+Rulings, the owner, 2026-12-18, verbatim: "Fix, commit, hold push to P6
+(Recommended)"; "consumerDeadline(t) per call (Recommended)"; "Add 3 test
+files; CLAUDE.md apart (Recommended)"; "Commit per phase; push at P6
+(Recommended)". The PLAN's deviation entry D3 quotes each with its text.
+
+Resolution, recorded in this record: V35 is annotated. `CLAUDE.md`, changed by
+`573ac17` (the branch-gates wording), is a separate owner commit outside the
+scope check. The PLAN's Scope gains `mcp/message_bound_live_test.go`,
+`mcp/subscriptions_test.go` and `cmd/mcpgen/candidate_runtime_test.go`. V39
+stands as written: the next push of `main` is the Phase 6 push of the certified
+commit.
+
+### Amendment: Phase 3 deviation D6, 2026-12-18
+
+This amendment records the owner's ruling on a deviation found in the PLAN's
+Phase 3 pass 3. The record's status stays `accepted`. V36's outcome changes
+for the repeat count of the large-payload tests; every other row stands.
+
+Finding. With V46's matrix completed (26 cases, D4), `make race` on the Windows
+laptop in native Windows stopped the `./mcp` race binary at its 1,140 s bound
+(`scripts/gate_common.py:29`, `RACE_TIMEOUTS["runtime"] = 1200` less the 60 s
+grace): `TestLargeResultsFollowFrame` took 806.27 s run case after case, and
+the package summed 1,101 s. At that rate one race iteration of V36's Phase 3
+tests is about 1,050 s, so fifty iterations would take about 14 hours a host.
+
+Ruling, the owner, 2026-12-18, verbatim: "Parallel subtests + amend repeat
+count (Recommended)": "Run TestLargeResultsFollowFrame's subtests in parallel
+with a cap (test-only; every case kept), re-measure `make race` on Windows, and
+amend V36 so the large-payload tests repeat fewer than 50 times under race.
+Cost: a test edit, a MADR amendment, a Windows run and the repeat race, in a
+fourth Phase 3 pass."
+
+Resolution, recorded in this record:
+
+* `TestLargeResultsFollowFrame` runs its cases in parallel, at most four at
+  once, the CPU count of the slowest host the gate's race bound is measured
+  on (the 4-CPU Linux role, `scripts/gate_common.py:19-21`). Every case and
+  assertion of V46 is kept. The race detector's report on the parallel cases
+  (no `DATA RACE`) is part of the Windows run and the repeat race.
+* V36's repeat count (row V36, amended). The large-payload tests are the
+  Phase 3 tests that carry a payload of 4 MiB or more over a live transport;
+  the row lists them. The rule: each host's repeat race runs as two
+  `run-heavy` jobs, one per set, each inside `run-heavy`'s standing 7,200 s
+  job timeout less a quarter for the load other sessions put on this macOS
+  machine, so 5,400 s. The large set repeats N = min(50, floor(5,400 / t))
+  times, where t is the wall time of one `go test -race -count=1` of the set
+  with `GOMAXPROCS=2`, build included, on the slower of this macOS machine and
+  the Linux machine, measured in Phase 3 pass 4 after the parallel change.
+  Measured 2026-12-18: 839.8 s on the Linux machine (4 CPUs), 524.2 s on this
+  macOS machine; the slower gives N = floor(5,400 / 839.8) = 6. The set that
+  keeps fifty measured 3.8 s an iteration on both hosts, so its fifty
+  iterations take about 190 s. A change that makes an iteration slower than
+  900 s on either host (N would fall to 5) is re-measured and this count
+  amended.
+* The set that keeps fifty: `TestMessageBoundSites`,
+  `TestInboundOversizeClassified` and `TestNativeStreamOwnership` (none sends
+  more than 1 MiB), with every earlier phase's V36 test.
+
+### Amendment: Phase 3 deviation D7, 2026-12-18
+
+This amendment records the owner's ruling on a deviation found in the PLAN's
+Phase 3 pass 4. The record's status stays `accepted`. V54's outcome is
+unchanged; its Test cell changes.
+
+Finding. `TestSubscriptionEndOverFrame`, V54's subscription-end pin (added
+under D2), sent a 5 MiB reason through a stub emitter that refused every body.
+`EndSubscription` bounds the whole call, the clone and encoding included, by
+`shutdownLimit = 5 * time.Second` (`mcp/subscriptions.go:19`, `:299`). Under
+`-race` the encoding passed five seconds on the Linux machine (5 of 5 runs)
+and the Windows laptop, so the call returned `ErrCancelled`: a wall-clock bound
+decided the test by host speed.
+
+Ruling, the owner, 2026-12-18, verbatim: "Test at a small frame
+(Recommended)": "Test subscription-end at a small frame with a real transport
+limit instead of a stub that refuses everything; encoding takes milliseconds.
+Amends V54's Test cell. Cost: a test edit and the remaining runs, in a fifth
+pass."
+
+Resolution, recorded in this record: V54's Test cell gains a dated
+annotation; nothing in it is struck. Subscription-end is pinned at a small frame
+through a real stream transport, not at the default frame: V54's rule is
+"every over-frame outbound message ... at every frame", so the small frame
+pins the same rule. `shutdownLimit` and its meaning are unchanged.
+
+### Amendment: Phase 3 deviation D8, 2026-12-18
+
+This amendment records the owner's ruling on a deviation found in the PLAN's
+Phase 3 pass 5. The record's status stays `accepted`. V54's outcome is
+unchanged; the code that delivers it on the notification emit path changes,
+and V54's cells, V36's sets and the FA21 grounding fact are annotated.
+
+Finding. D7's rewritten `TestSubscriptionEndOverFrame` failed against the code
+at `ee7a367` on every run: over a real stream transport, an over-frame
+subscription-end returned `ErrTransport`, not `ErrResourceLimit`.
+`frameWriter.emit` (`internal/transporthandle/stream.go:283-306`) ran the
+strict check (`limits.message`, so `codec.ValidateRaw` at the frame) before
+the write, and refused the notification there as `ErrWire`; with that check
+out of the way, the write's own refusal (`oversizeLimitError()`) was wrapped
+by `commitEmission` (`internal/transporthandle/emission.go:78-80`) as
+outcome-unknown and ended the session. `responseGuard.emit`
+(`internal/transporthandle/http_server.go:469-498`) had the same shape. The
+stub that D2's test used had returned `ErrLimit` itself, so neither layer was
+reached before D7.
+
+Ruling, the owner, 2026-12-18, verbatim: "Fix stream and HTTP emit
+(Recommended)": "Refuse an over-frame notification before the check and write
+as a known-outcome ErrLimit, measured as write measures (marker allowance
+included), on both carriers; add an HTTP test leg and a plant. Cost: two
+production files added to Scope, a V54 amendment, and a sixth pass with every
+run."
+
+Resolution, recorded in this record:
+
+* Both emit paths refuse a notification over the carrier's limit before the
+  strict check and before the write, with `oversizeLimitError()`: a
+  `transport.ErrLimit` whose outcome is known, so nothing is recorded as the
+  connection's failure and the session survives. `EndSubscription` already
+  maps it to `ErrResourceLimit` (`mcp/subscriptions.go:352-353`).
+* The measure is the one each carrier's write applies. On stream, a message
+  longer than the frame plus the FA25 marker allowance is over, and otherwise
+  the frame left once the marker is stripped is compared with the frame
+  (`write`). On HTTP, an event's data is held to the frame (the event's
+  check) and the whole event, `event: message`, the data line and the blank
+  line, to the event limit (`write`); the HTTP server writer adds no marker, so
+  no allowance applies there. A response is left to the existing path (the
+  write replaces it with the `-32603` reply); `EndSubscription` is the emit
+  paths' one caller and sends notifications only.
+* Every other path keeps its behaviour: a body over V50's value cap still
+  fails in `limits.raw` as `ErrLimit`; a body the strict check refuses for
+  another reason still returns `ErrWire`; the readiness check, the gate, the
+  response scope and the write are unchanged.
+* V54's Test cell gains the HTTP leg and plants P48 and P49; V36 moves
+  `TestSubscriptionEndOverFrame` to the set that keeps fifty, since it now
+  carries at most 16 KiB; the FA21 grounding fact is annotated.
+* The PLAN's Scope gains `internal/transporthandle/stream.go` and
+  `internal/transporthandle/http_server.go` for the two emit paths under D8,
+  beyond V54's "error mapping, and only it"; its plant table gains P48 and
+  P49.
 
 ### Amendment: 0025 folds into `v0.2.0`, 2026-12-15
 

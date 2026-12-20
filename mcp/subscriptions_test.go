@@ -2,11 +2,14 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,21 +211,241 @@ func TestSubscriptionReadyReentrant(t *testing.T) {
 	}
 }
 
-// TestSubscriptionEndOverFrame pins V54 for a cancellation whose encoding
-// exceeds the default frame. The listen is active. The emitter refuses the
-// oversized body as a transport limit, which is the over-frame branch.
-func TestSubscriptionEndOverFrame(t *testing.T) {
-	id := subscriptionTestID(t, `"listen"`)
-	session, _ := endTestSession(t, id, func(context.Context, []byte) error {
-		return &transporthandle.Error{Kind: transporthandle.ErrLimit, Message: "outbound message exceeds the transport frame limit"}
-	})
-	err := session.EndSubscription(t.Context(), &p.CancelledNotificationParams{
-		RequestID: id, Reason: p.Present(strings.Repeat("r", 5<<20)),
-	})
-	if err == nil || !errors.Is(err, ErrResourceLimit) || !errors.Is(err, transporthandle.ErrLimit) || !strings.Contains(err.Error(), "request exceeds the transport frame limit") {
-		t.Errorf("FAIL subscription-end: want ErrResourceLimit, got %v", err)
+// subscriptionEndFrame is the server's small limit in TestSubscriptionEndOverFrame:
+// small, so a cancellation just over it encodes in milliseconds under -race
+// and EndSubscription's five-second bound never decides the outcome (D7).
+const subscriptionEndFrame = 16 << 10
+
+// sseEventFraming is what the HTTP carrier adds around a notification it
+// emits on a listen's event stream: "event: message\ndata: " before the body
+// and a blank line after it.
+const sseEventFraming = len("event: message\ndata: ") + len("\n\n")
+
+const subscriptionListenBody = `{"jsonrpc":"2.0","id":"listen","method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"notifications":{"resourcesListChanged":true}}}`
+
+type readiedListen struct {
+	session *ServerSession
+	id      p.RequestID
+}
+
+// subscriptionPeerDeadline is a hang guard from the test binary's own
+// deadline, never a speed check; zero when the binary has none.
+func subscriptionPeerDeadline(t *testing.T) time.Time {
+	t.Helper()
+	if deadline, ok := t.Deadline(); ok {
+		return deadline.Add(-5 * time.Second)
 	}
-	if err := session.Err(); err != nil {
-		t.Errorf("FAIL subscription-end: session ended: %v", err)
+	return time.Time{}
+}
+
+// streamListen serves server over a real stream transport with limits and
+// opens a listen from a raw peer. It returns each message the peer reads,
+// without its newline.
+func streamListen(t *testing.T, server *Server, limits transporthandle.Limits) <-chan []byte {
+	t.Helper()
+	a, b := net.Pipe()
+	carrier, err := transporthandle.IO(a, a, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := server.Connect(t.Context(), carrier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("FAIL subscription-end: peer close: %v", err)
+		}
+		if err := session.Close(); err != nil && !errors.Is(err, io.EOF) {
+			t.Errorf("FAIL subscription-end: session close: %v", err)
+		}
+	})
+	if err := b.SetDeadline(subscriptionPeerDeadline(t)); err != nil {
+		t.Fatal(err)
+	}
+	messages := make(chan []byte, 8)
+	go func() {
+		defer close(messages)
+		reader := bufio.NewReader(b)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			messages <- bytes.TrimSuffix(line, []byte{'\n'})
+		}
+	}()
+	if _, err := io.WriteString(b, subscriptionListenBody+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	return messages
+}
+
+// httpListen serves server over the HTTP carrier with limits and opens a listen
+// with a raw POST. It returns the data of each event the client reads.
+func httpListen(t *testing.T, server *Server, limits transporthandle.Limits) <-chan []byte {
+	t.Helper()
+	handler, err := server.HTTPHandler(&HTTPServerOptions{Limits: limits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := httptest.NewServer(handler)
+	t.Cleanup(listener.Close)
+	ctx := t.Context()
+	if deadline := subscriptionPeerDeadline(t); !deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		t.Cleanup(cancel)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, listener.URL, strings.NewReader(subscriptionListenBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	request.Header.Set("MCP-Protocol-Version", p.ProtocolRevision)
+	request.Header.Set("Mcp-Method", "subscriptions/listen")
+	response, err := listener.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := response.Body.Close(); err != nil {
+			t.Errorf("FAIL subscription-end: response close: %v", err)
+		}
+	})
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("FAIL subscription-end: listen answered %s", response.Status)
+	}
+	messages := make(chan []byte, 8)
+	go func() {
+		defer close(messages)
+		reader := bufio.NewReader(response.Body)
+		var data []byte
+		for {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			line = bytes.TrimRight(line, "\r\n")
+			if len(line) == 0 {
+				if data != nil {
+					messages <- data
+				}
+				data = nil
+				continue
+			}
+			if value, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+				data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
+			}
+		}
+	}()
+	return messages
+}
+
+// cancellationOverhead is the length of the notification EndSubscription sends
+// for id with an empty reason, built as EndSubscription builds it. An ASCII
+// reason of n bytes adds n; the test checks the delivered length against it.
+func cancellationOverhead(t *testing.T, id p.RequestID) int {
+	t.Helper()
+	meta := p.NotificationMetaObject{IoModelcontextprotocolSubscriptionID: p.Present(id)}
+	body, err := codec.Marshal(p.CancelledNotification{JSONRPC: "2.0", Method: "notifications/cancelled",
+		Params: p.CancelledNotificationParams{RequestID: id, Reason: p.Present(""), Meta: p.Present(meta)}}, codec.DefaultBounds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(body)
+}
+
+// TestSubscriptionEndOverFrame pins V54 for the subscription-end notification
+// on both carriers: at a small limit, a cancellation whose encoding is over
+// the limit is refused by the transport and returns ErrResourceLimit, with the
+// outcome known. The session and the listen survive: the peer never sees the
+// oversized message, and a cancellation exactly at the limit is then
+// delivered. On stream the limit is the frame; on HTTP it is the frame for the
+// event's data and the event limit for the whole event (D8).
+func TestSubscriptionEndOverFrame(t *testing.T) {
+	small := subscriptionEndFrame
+	for _, carrier := range []struct {
+		name string
+		// limit is the longest notification the carrier sends.
+		limit int
+		open  func(*testing.T, *Server) <-chan []byte
+	}{
+		{"stream", small, func(t *testing.T, server *Server) <-chan []byte {
+			return streamListen(t, server, transporthandle.Limits{FrameBytes: &small})
+		}},
+		{"http-frame", small, func(t *testing.T, server *Server) <-chan []byte {
+			return httpListen(t, server, transporthandle.Limits{FrameBytes: &small})
+		}},
+		{"http-event", small - sseEventFraming, func(t *testing.T, server *Server) <-chan []byte {
+			return httpListen(t, server, transporthandle.Limits{EventBytes: &small})
+		}},
+	} {
+		t.Run(carrier.name, func(t *testing.T) {
+			readied := make(chan readiedListen, 1)
+			server, err := NewServer(&ServerOptions{Implementation: &p.Implementation{Name: "subscription-end", Version: "1"},
+				SubscriptionReady: func(_ context.Context, session *ServerSession, id p.RequestID) {
+					readied <- readiedListen{session: session, id: id}
+				}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := AddResource(server, &ResourceRegistration{Name: "data", URI: "test://data"},
+				func(context.Context, *ResourceRequest) (*p.ReadResourceResult, error) {
+					return nil, errors.New("not called")
+				}); err != nil {
+				t.Fatal(err)
+			}
+			messages := carrier.open(t, server)
+			next := func(step string) (string, jsontext.Value, int) {
+				body, ok := <-messages
+				if !ok {
+					t.Fatalf("FAIL subscription-end %s: %s: peer read ended", carrier.name, step)
+				}
+				var message struct {
+					Method string         `json:"method,omitzero"`
+					Result jsontext.Value `json:"result,omitzero"`
+				}
+				if err := codec.Unmarshal(body, &message, codec.DefaultBounds()); err != nil {
+					t.Fatalf("FAIL subscription-end %s: %s: %v", carrier.name, step, err)
+				}
+				return message.Method, message.Result, len(body)
+			}
+			if method, _, _ := next("acknowledged"); method != "notifications/subscriptions/acknowledged" {
+				t.Fatalf("FAIL subscription-end %s: want the acknowledgement, got %q", carrier.name, method)
+			}
+			listen := <-readied
+			session, id := listen.session, listen.id
+			overhead := cancellationOverhead(t, id)
+			for _, refused := range []struct {
+				name   string
+				reason int
+			}{
+				{"limit+1", carrier.limit + 1 - overhead},
+				{"over", small},
+			} {
+				err := session.EndSubscription(t.Context(), &p.CancelledNotificationParams{
+					RequestID: id, Reason: p.Present(strings.Repeat("r", refused.reason)),
+				})
+				if err == nil || !errors.Is(err, ErrResourceLimit) || !errors.Is(err, transporthandle.ErrLimit) || !strings.Contains(err.Error(), "request exceeds the transport frame limit") {
+					t.Errorf("FAIL subscription-end %s %s: want ErrResourceLimit, got %v", carrier.name, refused.name, err)
+				}
+				if err := session.Err(); err != nil {
+					t.Fatalf("FAIL subscription-end %s %s: session ended: %v", carrier.name, refused.name, err)
+				}
+			}
+			if err := session.EndSubscription(t.Context(), &p.CancelledNotificationParams{
+				RequestID: id, Reason: p.Present(strings.Repeat("r", carrier.limit-overhead)),
+			}); err != nil {
+				t.Fatalf("FAIL subscription-end %s: the cancellation at the limit failed after the refusals: %v", carrier.name, err)
+			}
+			if method, _, length := next("cancelled"); method != "notifications/cancelled" || length != carrier.limit {
+				t.Errorf("FAIL subscription-end %s: want the cancellation at the limit (%d bytes), got %q (%d bytes)", carrier.name, carrier.limit, method, length)
+			}
+			if method, result, _ := next("listen-result"); method != "" || len(result) == 0 {
+				t.Errorf("FAIL subscription-end %s: want the listen's result, got %q", carrier.name, method)
+			}
+		})
 	}
 }

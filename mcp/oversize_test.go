@@ -145,16 +145,28 @@ func TestOutboundOversizePerRequest(t *testing.T) {
 }
 
 // FA21: an inbound frame over the limit stays connection-fatal, classified
-// as a resource limit.
+// as a resource limit. Two payloads: four frames' length, and two frames'
+// length, between one and four frames (0024 D5: a reader that allowed four
+// frames' length would serve the second).
 func TestInboundOversizeClassified(t *testing.T) {
-	serverEnd, clientEnd := streamEnds(t, limited(), nil)
-	client, serverSession := connectEnds(t, oversizeServer(t, nil), nil, serverEnd, clientEnd)
-	ctx := consumerDeadline(t)
-	if _, err := client.CallTool(ctx, "small", map[string]any{"blob": strings.Repeat("y", 4*oversizeLimit)}); err == nil {
-		t.Error("FAIL oversized inbound frame was served")
-	}
-	err := serverSession.Wait(ctx)
-	if err == nil || !errors.Is(err, mcp.ErrResourceLimit) || !errors.Is(err, transport.ErrLimit) {
-		t.Errorf("FAIL inbound oversize: want a terminal ErrResourceLimit, got %v", err)
+	for _, tc := range []struct {
+		name string
+		size int
+	}{
+		{"four-frames", 4 * oversizeLimit},
+		{"two-frames", 2 * oversizeLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			serverEnd, clientEnd := streamEnds(t, limited(), nil)
+			client, serverSession := connectEnds(t, oversizeServer(t, nil), nil, serverEnd, clientEnd)
+			ctx := consumerDeadline(t)
+			if _, err := client.CallTool(ctx, "small", map[string]any{"blob": strings.Repeat("y", tc.size)}); err == nil {
+				t.Error("FAIL oversized inbound frame was served")
+			}
+			err := serverSession.Wait(ctx)
+			if err == nil || !errors.Is(err, mcp.ErrResourceLimit) || !errors.Is(err, transport.ErrLimit) {
+				t.Errorf("FAIL inbound oversize: want a terminal ErrResourceLimit, got %v", err)
+			}
+		})
 	}
 }

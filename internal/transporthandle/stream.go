@@ -281,6 +281,13 @@ func (w *frameWriter) Write(body []byte) (int, error) {
 }
 
 func (w *frameWriter) emit(ctx context.Context, body []byte) error {
+	// A notification over the frame is refused here, as write would refuse
+	// it, before the strict check reports it as a wire error and before
+	// commitEmission marks its outcome unknown: nothing was written, so the
+	// outcome is known and the connection survives (FA21, 0024 V54).
+	if w.overFrame(body) {
+		return oversizeLimitError()
+	}
 	if _, err := w.limits.message(body); err != nil {
 		return err
 	}
@@ -303,6 +310,22 @@ func (w *frameWriter) emit(ctx context.Context, body []byte) error {
 		}
 	}
 	return err
+}
+
+// overFrame reports whether write would refuse body, one message that is not
+// a response, as over the frame. It measures as write does: a message longer
+// than the frame plus the FA25 marker allowance is over; otherwise the frame
+// left once the marker is stripped is compared with the frame. A body write
+// would refuse for another reason is left to the checks that follow.
+func (w *frameWriter) overFrame(body []byte) bool {
+	if _, response := oversizeHead(body); response {
+		return false
+	}
+	if len(body) > w.limits.frame+w.raw.allowance() {
+		return true
+	}
+	stripped, err := w.raw.strip(bytes.TrimSuffix(body, []byte{'\r'}))
+	return err == nil && len(stripped) > w.limits.frame
 }
 
 func (w *frameWriter) write(body []byte) (int, error) {
