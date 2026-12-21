@@ -555,6 +555,9 @@ run. 0025's Phase 1 still waits for this phase's commit.
    `git diff --name-only 23c8bca P^` and `git diff --name-only P <candidate>`
    each name only files in that union (`CLAUDE.md` left out), and
    `git diff --name-only P^ P` equals 0027's commit list (its PLAN's step 9).
+   *Amended 2026-12-21 (owner, verbatim: "Admit sibling records (Recommended)"):* the record pairs of 0019, 0026
+   and 0027 (`docs/decisions/00{19,26,27}-{MADR,PLAN}-*.md`) count as in-scope records for this check in every
+   range; no code, test, script or profile file is admitted by this line.
    ~~How 0019's Phase 6 commit is treated is 0019's row L13, written in here by
    amendment once ruled.~~ *Amended 2026-12-20 (0019 L13, verbatim: "Skip it by
    SHA, like the pin commit (Recommended)"):* with Q 0019's Phase 6 commit

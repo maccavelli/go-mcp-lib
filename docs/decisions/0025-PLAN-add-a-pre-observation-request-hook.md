@@ -1125,3 +1125,8 @@ expected names.
 --porcelain` (0025's work; no 0027 file). Nothing is staged: the coordinator
 stages and the owner commits. The four-name comparison, the ranges and P's
 SHA line above are the record for 0024's Phase 5 step 2.
+
+*Owner ruling 2026-12-21 on the five out-of-union record files (verbatim: "Admit sibling records
+(Recommended)"):* the record pairs of 0019, 0026 and 0027 count as in-scope records for the V35/H31 check in every
+range (amended the same day in 0024's Phase 5 step 2). With that, every range lies within the union and Phase 4's
+exit criterion is met.
