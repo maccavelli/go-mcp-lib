@@ -1,6 +1,6 @@
 ---
-status: accepted
-date: 2026-12-20
+status: implemented
+date: 2026-12-21
 associated-madr: "0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md"
 ---
 
@@ -579,6 +579,7 @@ run. 0025's Phase 1 still waits for this phase's commit.
    `Q P^` with `scripts/prepare.py` added is reported as outside Scope; a
    scratch list for Q with one extra path (`mcp/dispatch.go`) is reported as
    unequal to 0019's list;
+   *Amended 2026-12-21, recorded after the tag push (owner ruling, verbatim: "Skip F; record after tag push (Recommended)"):* the red-CI fix commit F (`bc047aa`, "fix(setup-ci-npm): install pinned npm into the resolved npm's prefix") is skipped by SHA like P and Q; the ranges become `23c8bca Q^`, `Q P^`, `P F^` and `F <candidate>` (empty when the candidate is F, as it was); `git diff --name-only F^ F` equals F's 7-file list (`scripts/gate_common.py`, `scripts/make_tasks.py`, `scripts/test_make_tasks.py`, and the 0027 and 0025 MADR and PLAN). It was recorded after the push so the certified candidate stayed F.
    `git diff 23c8bca -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is
    empty (V26); V24's comparison repeated at the candidate, whose added names
    against Phase 0's HEAD output are exactly `mcp.ResourceError` and
@@ -821,26 +822,26 @@ Exit criterion: the three reads hold; P17 caught; step 4's program builds.
 
 ## Completion Criteria
 
-* [ ] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
-* [ ] Every decided row ~~V01 to V56~~ ~~V01 to V57~~ ~~V01 to V63~~ V01 to V64 (*amended 2026-12-20: V64*; *amended
+* [x] The MADR `accepted` (O5, O6, V53 and V54 ruled 2026-12-15).
+* [x] Every decided row ~~V01 to V56~~ ~~V01 to V57~~ ~~V01 to V63~~ V01 to V64 (*amended 2026-12-20: V64*; *amended
   2026-12-15; amended 2026-12-19, text-only fix pass, owner ruling "Text-only fix,
   I re-check (Recommended)": V58 to V63 are decided rows of the MADR, and no
   row's decision changes*)
   checked or recorded out of scope with its reason.
-* [ ] ~~P1 to P46~~ ~~P1 to P47~~ ~~P1 to P49~~ ~~P1 to P52~~ ~~P1 to P54~~ ~~P1 to P55~~ ~~P1
+* [x] ~~P1 to P46~~ ~~P1 to P47~~ ~~P1 to P49~~ ~~P1 to P52~~ ~~P1 to P54~~ ~~P1 to P55~~ ~~P1
   to P57~~ ~~P1 to P59~~ P1 to P60 (*amended 2026-12-20: P58 (V64), P59 (V35) and P60 (V35, 0019 L13)*; *amended 2026-12-15; amended 2026-12-18, D8; amended 2026-12-19, D9;
   amended 2026-12-19, D10: P53 and P54; amended 2026-12-19, V58 ruled: P55;
   amended 2026-12-19, V63 ruled: P56 and P57*)
   seen failing on scratch copies.
-* [ ] The generator gates passed with drift in `codecs.go` and
+* [x] The generator gates passed with drift in `codecs.go` and
   `generated-manifest.json` only.
-* [ ] `make preflight` certified the candidate on three hosts; `verify` green.
-* [ ] `v0.2.0` annotated on origin, peeled to the certified commit, ~~after the
+* [x] `make preflight` certified the candidate on three hosts; `verify` green.
+* [x] `v0.2.0` annotated on origin, peeled to the certified commit, ~~after the
   second gate~~ *(amended 2026-12-19, D10: after the one certification, with
   row V58 ruled)*.
-* [ ] The proxy resolves `v0.2.0` and `@latest` names it.
-* [ ] The findings reported to the coordinator.
-* [ ] This PLAN's status `complete`.
+* [x] The proxy resolves `v0.2.0` and `@latest` names it.
+* [x] The findings reported to the coordinator.
+* [x] This PLAN's status `complete`.
 
 ## Execution Record
 
@@ -2342,3 +2343,16 @@ v0.2.0 in order (Recommended)"; this phase is first in that order. Built on
   added.
 
 Exit criterion met, awaiting the owner's commit.
+
+### Phases 5 to 8 (2026-12-21)
+
+This PLAN's Phases 5 to 8 ran jointly with 0025's Phases 4 to 7, whose Execution Record holds the detail of Phase 5 (local gates) and the first preflight and push; this entry records the tag push and the proxy check (this PLAN's Phases 7 and 8). The fix commit F, `bc047aa`, was certified by a new three-host preflight and `vuln-evidence`.
+
+- Candidate C = `bc047aa` (the fix commit F). CI `verify` run 50893549222 on C succeeded, all 7 jobs green (both Windows jobs included), at 21:12:12Z. Preflight at C ended 20:09:46Z, `vuln-evidence` 20:10:12Z; `verify-receipt` accepted the `main` line and the tag line at about 20:36Z; `main` pushed 20:37Z (`5c71651..bc047aa`). The earlier push at C1 = `5c71651` (17:45Z) went red on Windows only, which led to F.
+- Tag push: after the disclosure guard over the tag line (exit 0) and `git ls-remote origin refs/heads/main` printing `bc047aa`, the owner's word, `v0.2.0` pushed 2026-12-21T21:21:39Z. The tag is annotated; its object `b9aa0de` peels to `bc047aa`.
+- Check (step 5 / V29): `git ls-remote --tags origin refs/tags/v0.2.0 'refs/tags/v0.2.0^{}'` printed two lines: `b9aa0de6c5dfeb7f9e3ec9b2941fd542f42f49e6 refs/tags/v0.2.0` and `bc047aad5ce7efa338e896bd5b908258537a378e refs/tags/v0.2.0^{}`; the peeled SHA equals C.
+- Proxy check (scratch module, V34's environment: `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB` empty, `GOFLAGS=-mod=mod`, `GOWORK=off`; first read, no wait needed). `go list -m github.com/maccavelli/go-mcp-lib@v0.2.0` printed exactly `github.com/maccavelli/go-mcp-lib v0.2.0`; `go list -m -retracted -json` of it printed Path, Version `v0.2.0`, Time `2026-12-21T19:13:22Z`, GoMod, GoVersion and Origin (Hash `bc047aad5ce7efa338e896bd5b908258537a378e`, Ref `refs/tags/v0.2.0`) and no `Retracted` field; `go list -m -json ...@latest` named `v0.2.0`. Plant P17: the same `go list -m` at `v0.9.9` exited 1, `404 Not Found ... invalid version: unknown revision v0.9.9`. A program referencing `(*mcp.Server).RedactMeta` and `mcp.RedactedMeta` built against `v0.2.0` (`go get` exit 0, `go build ./...` exit 0, `go mod verify` "all modules verified"). Script and output are in the session scratch evidence directory (`proxy.py`, `proxy.out`).
+- Ruling, verbatim: "Skip F; record after tag push (Recommended)". The fix commit F is skipped by SHA like P and Q in 0024 V35 and 0025 H31; written into 0024 MADR V35, 0024 PLAN Phase 5 step 2, 0025 MADR H31 and 0025 PLAN Phase 4 step 2 (amended 2026-12-21, after the push, so the certified candidate stayed F).
+- Deviation (2026-12-21), ruled, verbatim: "Push the tag now; record a deviation". The tag push came at 21:21Z, past the one-hour window from the preflight and `vuln-evidence` (closed about 21:10Z), because CI's `verify` run took longer. By 0024 V61 the preflight and `vuln-evidence` would run once more and `verify-receipt` be fed the tag line alone. The owner waived that re-run: C was unchanged, it was `main` on origin, CI was green, and the receipt had already accepted the tag line. No other step changed.
+- Review follow-ups (code review of F, ready on code), not done here: (1) `scripts/make_tasks.py:115`, the `not entry.is_file()` leg, has no test; add a Windows-layout case with `npm.cmd` but no `node_modules/npm`; (2) open question: the in-place npm upgrade may drop Node's builtin `node_modules/npm/npmrc` (npm 12.2.3's `files` omits it), which could change the runner's later global prefix; no gate runs `-g` after `setup-ci-npm`, so likely harmless.
+- Completion: every Completion Criteria box is met; the findings are reported to the coordinator in the hand-back. Status `implemented` (this repository's PLAN vocabulary; the plan's work is complete).

@@ -1,6 +1,6 @@
 ---
-status: in-progress
-date: 2026-12-20
+status: implemented
+date: 2026-12-21
 associated-madr: "0019-MADR-accept-a-legacy-ping-that-carries-no-params.md"
 ---
 
@@ -1162,3 +1162,5 @@ Evidence is in `<scratch>/gml0019-p6b/`.
 
 *2026-12-20:* Phase 6 committed as `4effb5c` on 2026-12-20 (commit Q of 0024's
 and 0025's scope check).
+
+*2026-12-21, post-release:* Phase 6 shipped in `v0.2.0` (0024 and 0025's release): its commit Q `4effb5c` is on `main` at the certified candidate `bc047aa`; the annotated tag `v0.2.0` (object `b9aa0de`, peeled to `bc047aa`) was pushed at 2026-12-21T21:21:39Z, and the public proxy resolves it (`go list -m` names `github.com/maccavelli/go-mcp-lib v0.2.0`, no `Retracted` field, `@latest` names `v0.2.0`). Phases 1 to 3 and 6 are complete; Phase 4 (S5) moved to 0026 and Phase 5 (`v0.1.1`) was withdrawn, each by name above. Status `implemented` (this repository's PLAN vocabulary; the plan's work is complete).

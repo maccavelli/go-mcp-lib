@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: implemented
 date: 2026-12-21
 associated-madr: "0027-MADR-move-the-npm-pin-to-12-2-3.md"
 ---
@@ -210,6 +210,7 @@ After the push: a revert commit through the same gates; nothing is deleted.
 
 * Phase 1's exit criterion holds and the execution record holds its output.
 * 0024's and 0025's Phase 5 (Phase 4) prerequisite that points here is met.
+* *Added 2026-12-21 (post-release):* the red-CI fix F (`bc047aa`) passed CI's `verify` run 50893549222, all 7 jobs, both Windows jobs included, so `setup-ci-npm`'s install into the resolved npm's prefix is seen on GitHub's runners.
 
 ## Execution Record
 
@@ -492,3 +493,5 @@ stream's work in it), on this macOS machine. Nothing staged or committed.*
   the install itself is seen only in the `verify` run of F.
 * **Not done:** 0025's Phases 4 and 5 again (the coordinator's, after F is
   committed); F's `verify` run.
+
+**2026-12-21, post-release (records only).** F (`bc047aa`) is on `main`; CI's `verify` run 50893549222 on it succeeded, all 7 jobs, at 21:12:12Z. `v0.2.0` was pushed at 21:21:39Z (tag object `b9aa0de`, peeled to `bc047aa`). Status `implemented` (this repository's PLAN vocabulary; the plan's work is complete). Follow-ups, not done here: the `not entry.is_file()` leg at `scripts/make_tasks.py:115` has no test (add a Windows-layout case with `npm.cmd` but no `node_modules/npm`); and an open question: the in-place npm upgrade may drop Node's builtin `node_modules/npm/npmrc` (npm 12.2.3's `files` omits it), which could change the runner's later global prefix; no gate runs `-g` after `setup-ci-npm`, so likely harmless.

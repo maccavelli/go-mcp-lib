@@ -1,6 +1,6 @@
 ---
-status: accepted
-date: 2026-12-20
+status: implemented
+date: 2026-12-21
 associated-madr: "0025-MADR-add-a-pre-observation-request-hook.md"
 ---
 
@@ -347,7 +347,7 @@ This phase is 0024's Phase 5 for the joint candidate (H26), run once.
    L13 ruled, verbatim "Skip it by SHA, like the pin commit (Recommended)":*
    with Q 0019's Phase 6 commit (*Q is `4effb5c`, committed 2026-12-20*) and P the 0027 pin commit (*P is `cd63491`, committed 2026-12-20*), the three ranges `23c8bca Q^`, `Q P^` and `P
    <candidate>` each within the union, `git diff --name-only Q^ Q` equal to
-   0019 Phase 6's list, `Q` an ancestor of `P`; plant 0024 P60)*; both modules' `go.mod`
+   0019 Phase 6's list, `Q` an ancestor of `P`; plant 0024 P60)*; *Amended 2026-12-21, recorded after the tag push (owner ruling, verbatim: "Skip F; record after tag push (Recommended)"):* the red-CI fix commit F (`bc047aa`, "fix(setup-ci-npm): install pinned npm into the resolved npm's prefix") is skipped by SHA like P and Q; the ranges become `23c8bca Q^`, `Q P^`, `P F^` and `F <candidate>` (empty when the candidate is F, as it was); `git diff --name-only F^ F` equals F's 7-file list (`scripts/gate_common.py`, `scripts/make_tasks.py`, `scripts/test_make_tasks.py`, and the 0027 and 0025 MADR and PLAN). It was recorded after the push so the certified candidate stayed F. Both modules' `go.mod`
    and `go.sum` unchanged (H25); the `go doc` comparison repeated at the
    candidate against 0024's Phase 0 HEAD output: no removed or changed
    declaration, and the added names are exactly `mcp.ResourceError`,
@@ -517,19 +517,19 @@ Exit criterion: the reads hold and the program builds.
 ## Completion Criteria
 
 * [x] The MADR `accepted`, with H02, H12 and H26 ruled (2026-12-15).
-* [ ] Every decided row checked, or recorded out of scope with its reason.
-* [ ] ~~P1 to P17~~ P1 to P18 (*amended 2026-12-20: P18, H06*) seen failing on scratch copies.
-* [ ] The repeat-race runs passed on this macOS machine and the Linux machine.
-* [ ] `make preflight` certified the joint candidate on three hosts; `verify`
+* [x] Every decided row checked, or recorded out of scope with its reason.
+* [x] ~~P1 to P17~~ P1 to P18 (*amended 2026-12-20: P18, H06*) seen failing on scratch copies.
+* [x] The repeat-race runs passed on this macOS machine and the Linux machine.
+* [x] `make preflight` certified the joint candidate on three hosts; `verify`
   green.
-* [ ] The annotated tag on origin, peeled to the certified commit, ~~after the
+* [x] The annotated tag on origin, peeled to the certified commit, ~~after the
   second gate~~ *(amended 2026-12-19, H35: after the one certification, with
   0024 row V58 ruled)* *(V58 ruled 2026-12-19: and after a green `verify` run
   of C)*.
-* [ ] The proxy resolves the tag, `@latest` names it, and Phase 7's program
+* [x] The proxy resolves the tag, `@latest` names it, and Phase 7's program
   builds.
-* [ ] The findings reported to the coordinator.
-* [ ] This PLAN's status `complete`.
+* [x] The findings reported to the coordinator.
+* [x] This PLAN's status `complete`.
 
 ## Execution Record
 
@@ -1136,4 +1136,17 @@ exit criterion is met.
 - Candidate C `5c71651` (CHANGELOG `[0.2.0]` dated 2026-12-21 to equal its commit date, V41). First `make preflight`: darwin-session failed `conformance` with "prepared pin/tool identity mismatch" (a prepared runner on this macOS machine from before the npm pin move; environmental, no defect in C); `make setup-network` re-prepared it (old runner renamed, not deleted). Second `make preflight`: pass, three legs (darwin, Linux, native Windows), no WSL; receipt for C written.
 - Linux repeat race (moved here from Phase 2): `-count=50` timed out at 100 minutes on the 4-CPU Linux machine (no DATA RACE, no hung test); owner "Fewer repeats on Linux": `-count=20` passed, `ok` in 3021 s, no DATA RACE (MADR H28 amended).
 - `make vuln-evidence` pass; disclosure guard over `origin/main..5c71651` exit 0; owner "Tag locally and push main (Recommended)"; local annotated tag `v0.2.0` on C; `make verify-receipt` accepted the `main` line and the tag line; `main` pushed 17:45 UTC (`f633045..5c71651`).
-- CI `verify` run 50861478776 on C: red on both Windows jobs only (`setup-ci-npm` installed npm 12.2.3 into the global prefix while PATH resolved Program Files' 11.20.0). Per Phase 5 step 5, a fix commit, then Phases 4 and 5 again: 0027's "Red CI fix (2026-12-21)" (owner "Install into resolved npm's prefix (Recommended)"; `scripts/gate_common.py` admitted to 0027's Scope, owner "Accept scope; commit, review, preflight (Recommended)"). The local tag was deleted on the owner's word ("Delete local v0.2.0 (Recommended)"); it was never pushed.
+- CI `verify` run 50861478776 on C: red on both Windows jobs only (`setup-ci-npm` installed npm 12.2.3 into the global prefix while ~~PATH resolved Program Files' 11.20.0~~ *(amended 2026-12-21)* the npm the gates resolved, from the setup-node toolcache, read 11.20.0). Per Phase 5 step 5, a fix commit, then Phases 4 and 5 again: 0027's "Red CI fix (2026-12-21)" (owner "Install into resolved npm's prefix (Recommended)"; `scripts/gate_common.py` admitted to 0027's Scope, owner "Accept scope; commit, review, preflight (Recommended)"). The local tag was deleted on the owner's word ("Delete local v0.2.0 (Recommended)"); it was never pushed.
+
+### Phases 6 and 7 (2026-12-21)
+
+Phase 6 (the tag push and its check) and Phase 7 (the proxy check; 0024's Phases 7 and 8). Phase 5's completion: the fix commit F, `bc047aa`, was certified by a new three-host preflight (darwin, Linux, native Windows, no WSL; receipt written) and `vuln-evidence`.
+
+- Candidate C = `bc047aa` (the fix commit F). CI `verify` run 50893549222 on C succeeded, all 7 jobs green (both Windows jobs included), at 21:12:12Z. Preflight at C ended 20:09:46Z, `vuln-evidence` 20:10:12Z; `verify-receipt` accepted the `main` line and the tag line at about 20:36Z; `main` pushed 20:37Z (`5c71651..bc047aa`). The earlier push at C1 = `5c71651` (17:45Z) went red on Windows only, which led to F.
+- Tag push: after the disclosure guard over the tag line (exit 0) and `git ls-remote origin refs/heads/main` printing `bc047aa`, the owner's word, `v0.2.0` pushed 2026-12-21T21:21:39Z. The tag is annotated; its object `b9aa0de` peels to `bc047aa`.
+- Check (step 5 / V29): `git ls-remote --tags origin refs/tags/v0.2.0 'refs/tags/v0.2.0^{}'` printed two lines: `b9aa0de6c5dfeb7f9e3ec9b2941fd542f42f49e6 refs/tags/v0.2.0` and `bc047aad5ce7efa338e896bd5b908258537a378e refs/tags/v0.2.0^{}`; the peeled SHA equals C.
+- Proxy check (scratch module, V34's environment: `GOPROXY=https://proxy.golang.org`, `GOSUMDB=sum.golang.org`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB` empty, `GOFLAGS=-mod=mod`, `GOWORK=off`; first read, no wait needed). `go list -m github.com/maccavelli/go-mcp-lib@v0.2.0` printed exactly `github.com/maccavelli/go-mcp-lib v0.2.0`; `go list -m -retracted -json` of it printed Path, Version `v0.2.0`, Time `2026-12-21T19:13:22Z`, GoMod, GoVersion and Origin (Hash `bc047aad5ce7efa338e896bd5b908258537a378e`, Ref `refs/tags/v0.2.0`) and no `Retracted` field; `go list -m -json ...@latest` named `v0.2.0`. Plant P17: the same `go list -m` at `v0.9.9` exited 1, `404 Not Found ... invalid version: unknown revision v0.9.9`. A program referencing `(*mcp.Server).RedactMeta` and `mcp.RedactedMeta` built against `v0.2.0` (`go get` exit 0, `go build ./...` exit 0, `go mod verify` "all modules verified"). Script and output are in the session scratch evidence directory (`proxy.py`, `proxy.out`).
+- Ruling, verbatim: "Skip F; record after tag push (Recommended)". The fix commit F is skipped by SHA like P and Q in 0024 V35 and 0025 H31; written into 0024 MADR V35, 0024 PLAN Phase 5 step 2, 0025 MADR H31 and 0025 PLAN Phase 4 step 2 (amended 2026-12-21, after the push, so the certified candidate stayed F).
+- Deviation (2026-12-21), ruled, verbatim: "Push the tag now; record a deviation". The tag push came at 21:21Z, past the one-hour window from the preflight and `vuln-evidence` (closed about 21:10Z), because CI's `verify` run took longer. By 0024 V61 the preflight and `vuln-evidence` would run once more and `verify-receipt` be fed the tag line alone. The owner waived that re-run: C was unchanged, it was `main` on origin, CI was green, and the receipt had already accepted the tag line. No other step changed.
+- Review follow-ups (code review of F, ready on code), not done here: (1) `scripts/make_tasks.py:115`, the `not entry.is_file()` leg, has no test; add a Windows-layout case with `npm.cmd` but no `node_modules/npm`; (2) open question: the in-place npm upgrade may drop Node's builtin `node_modules/npm/npmrc` (npm 12.2.3's `files` omits it), which could change the runner's later global prefix; no gate runs `-g` after `setup-ci-npm`, so likely harmless.
+- Completion: every Completion Criteria box is met; the findings are reported to the coordinator in the hand-back (0044 P5's prerequisite is met, tag object `b9aa0de`, peeled `bc047aa`). Status `implemented` (this repository's PLAN vocabulary; the plan's work is complete).
