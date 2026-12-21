@@ -28,6 +28,47 @@ MODULES = {"runtime": ".", "generator": "cmd/mcpgen"}
 TEST_TIMEOUTS = {"runtime": 600, "generator": 1800}
 RACE_TIMEOUTS = {"runtime": 1200, "generator": 2400}
 TIMEOUT_GRACE = 60
+# Native Windows runs npm and npx through their JavaScript entry points (npm_entry). Tests patch this flag;
+# pathlib's own flavour still follows os.name.
+WINDOWS = os.name == "nt"
+
+
+def npm_entry(name: str = "npm") -> Path | None:
+    """The JavaScript entry point of the npm (or npx) the gates run, or None when PATH has none.
+
+    On native Windows run() executes the node_modules/npm/bin/<name>-cli.js beside the first shim on PATH;
+    elsewhere the PATH executable is a symlink to that entry point, so its real path is the entry point.
+    """
+    executable = shutil.which(name)
+    if not executable:
+        return None
+    if WINDOWS:
+        return Path(executable).parent / "node_modules/npm/bin" / f"{name}-cli.js"
+    return Path(executable).resolve()
+
+
+def npm_prefix(entry: Path) -> Path:
+    """The prefix npm installs that entry point's package under (0027 N16), by npm's own global layout.
+
+    The package is <prefix>/node_modules/npm on Windows and <prefix>/lib/node_modules/npm elsewhere; any
+    other layout is refused rather than guessed.
+    """
+    package = entry.parent.parent
+    names = (entry.name, entry.parent.name, package.name, package.parent.name)
+    if names != ("npm-cli.js", "bin", "npm", "node_modules") or not (WINDOWS or package.parent.parent.name == "lib"):
+        raise ValueError(f"unrecognised npm layout: {entry}")
+    return package.parent.parent if WINDOWS else package.parent.parent.parent
+
+
+def native_npm_args(args: list[str]) -> list[str]:
+    """On native Windows, npm and npx run as node and the entry point npm_entry resolves; elsewhere unchanged."""
+    if not WINDOWS or args[0] not in {"npm", "npx"}:
+        return args
+    script = npm_entry(args[0])
+    node = shutil.which("node")
+    if not node or script is None or not script.is_file():
+        raise OSError(f"native {args[0]} JavaScript entry point unavailable")
+    return [node, str(script), *args[1:]]
 
 
 def environment(*, network: bool = False, race: bool = False) -> dict[str, str]:
@@ -67,13 +108,7 @@ def run(args: list[str], cwd: Path, *, network: bool = False,
     if gobin is not None:
         env["GOBIN"] = str(gobin)
     try:
-        if os.name == "nt" and args[0] in {"npm", "npx"}:
-            executable = shutil.which(args[0])
-            node = shutil.which("node")
-            script = Path(executable).parent / "node_modules/npm/bin" / (args[0] + "-cli.js") if executable else None
-            if not node or script is None or not script.is_file():
-                raise OSError(f"native {args[0]} JavaScript entry point unavailable")
-            args = [node, str(script), *args[1:]]
+        args = native_npm_args(args)
         with (directory / "stdout").open("wb") as out, (directory / "stderr").open("wb") as err:
             process = subprocess.Popen(args, cwd=cwd, env=env,
                                        stdout=out, stderr=err, **options)

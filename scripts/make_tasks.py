@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 import gate
-from gate_common import MODULES, TEST_TIMEOUTS, TIMEOUT_GRACE, linter_executable, precheck, race_module, report, revive_executable, run, selected_modules
+from gate_common import (MODULES, TEST_TIMEOUTS, TIMEOUT_GRACE, linter_executable, npm_entry, npm_prefix, precheck, race_module,
+                         report, revive_executable, run, selected_modules)
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
@@ -108,9 +109,22 @@ def install_ci_npm(pins: dict) -> int:
     if any(os.environ.get(name) != "true" for name in ("CI", "GITHUB_ACTIONS")):
         return report("setup-ci-npm", ["refused: it runs only on a CI runner (CI and GITHUB_ACTIONS must both be true)"])
     want = pins["conformance"]["npm"]
-    failed = command("setup-ci-npm.install", ["npm", "install", "-g", f"npm@{want}"], network=True)
+    # 0027 N16: install into the prefix of the npm the gates run, never npm's configured global prefix, which
+    # differs from it on the Windows runners; then require PATH to resolve that same entry point.
+    entry = npm_entry("npm")
+    if entry is None or not entry.is_file():
+        return report("setup-ci-npm", ["the npm entry point on PATH is unavailable"])
+    try:
+        prefix = npm_prefix(entry)
+    except ValueError as exc:
+        return report("setup-ci-npm", [str(exc)])
+    print(f"setup-ci-npm: npm entry point {entry}; --prefix {prefix}", flush=True)
+    failed = command("setup-ci-npm.install", ["npm", "install", "-g", "--prefix", str(prefix), f"npm@{want}"], network=True)
     if failed:
         return failed
+    after = npm_entry("npm")
+    if after != entry:
+        return report("setup-ci-npm", [f"the npm on PATH moved during the install: {after} is not {entry}"])
     result = run(["npm", "--version"], ROOT)
     got = result.stdout.strip()
     return report("setup-ci-npm", [] if result.returncode == 0 and got == want else [f"want {want}; got {got!r}"], want)

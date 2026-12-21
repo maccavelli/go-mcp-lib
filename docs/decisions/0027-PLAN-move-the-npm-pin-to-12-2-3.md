@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-20
+date: 2026-12-21
 associated-madr: "0027-MADR-move-the-npm-pin-to-12-2-3.md"
 ---
 
@@ -39,7 +39,13 @@ In, each named by a MADR row:
   dependencies and the conformance runner" `run:` lines only),
   `scripts/verify_workflow.py`, and the tests `scripts/test_make_tasks.py`
   (added to after 0024 V64's edit), `scripts/test_verify_workflow.py` and
-  `scripts/test_cicd_contract.py`.*
+  `scripts/test_cicd_contract.py`.* *Amended 2026-12-21 (red CI fix commit F,
+  MADR N16; owner ruling, verbatim: "Install into resolved npm's prefix
+  (Recommended)"):* F changes `scripts/make_tasks.py` and
+  `scripts/test_make_tasks.py` (both above) and adds `scripts/gate_common.py`,
+  whose native-Windows npm resolution (`:70-75`) becomes the shared resolver
+  `setup-ci-npm` derives the prefix from, so the two cannot drift. No other
+  file is added.
 * A dated annotation at `docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md:197`
   (N3).
 * This pair and its rows in `docs/README.md`.
@@ -398,3 +404,91 @@ in the clone:
 The gate's two `FAIL vuln.*` lines are the selftest's planted-control output;
 the gate's exit is 0. The clone's `check-records` and `markdownlint` read the
 clone's HEAD docs; the real tree's records are checked at hand-back.
+
+### Deviation, red CI after the pin commit (2026-12-21)
+
+*Found.* The pin commit reached `origin` with 0024's Phase 6 `main` push
+(`5c71651`). Its `verify` run, 50861478776, was red on the two Windows jobs
+only: `npm: 11.20.0`, `pass setup-ci-npm.install`, then `FAIL setup-ci-npm:
+want 12.2.3; got '11.20.0'`, `FAIL setup.npm: want 12.2.3; got '11.20.0'` and
+`FAIL setup.conformance: required tool identities unavailable`. Linux and
+darwin passed. `npm install -g` wrote to npm's per-user global prefix while
+`PATH` resolves Node's own `npm` first (MADR N9's amendment). The local
+preflight had passed because the laptops' Program Files npm was fixed by hand
+in Phase 1 pass 2.
+
+*Decision (owner ruling 2026-12-21, verbatim: "Install into resolved npm's
+prefix (Recommended)").* MADR row N16: `setup-ci-npm` installs into the
+resolved npm's own prefix with `--prefix` and re-checks the same entry point.
+Under 0024 V41, 0025's PLAN Phase 5 step 5 and 0024's Phase 6: a red `verify`
+run is a fix commit F (this record's, built and staged under this pair,
+committed by the coordinator), then 0025's Phases 4 and 5 again. The local
+annotated tag `v0.2.0` on `5c71651` was deleted on the owner's word (it was
+never pushed). Scope gains `scripts/gate_common.py` (Scope, dated
+2026-12-21). Step 5's "The goal is never run on a fleet host" stands.
+
+### Red CI fix (2026-12-21)
+
+*Built in the live checkout at `5c71651` (clean before the build; no other
+stream's work in it), on this macOS machine. Nothing staged or committed.*
+
+* **Change.** `scripts/gate_common.py`: the native-Windows npm resolution in
+  `run()` (`:70-75` at `5c71651`) becomes `npm_entry` (the entry point the
+  gates run), `npm_prefix` (that entry point's prefix by npm's layout; any
+  other layout refused) and `native_npm_args` (the Windows translation
+  `run()` now calls, unchanged in behaviour), with a `WINDOWS` flag tests
+  patch. `scripts/make_tasks.py`: `install_ci_npm` resolves the entry point,
+  prints `setup-ci-npm: npm entry point <entry>; --prefix <prefix>`, runs
+  `npm install -g --prefix <prefix> npm@<pin>`, fails if `PATH` resolves
+  another entry point after the install, then reads `npm --version` as
+  before.
+* **Red, stage 1** (new cases, both modules unchanged): `python3 -B -m
+  unittest test_make_tasks.TestSetupCiNpm`, 8 tests, `FAILED (errors=15)`,
+  each `AttributeError: … does not have the attribute 'WINDOWS'`.
+* **Red, stage 2** (resolver added to `gate_common.py`, `make_tasks.py`
+  unchanged): `FAILED (failures=3, errors=2)`: both layout cases `Lists
+  differ: [['npm', 'install', '-g', 'npm@12.2.3'], …] != [[…, '--prefix',
+  '<tmp>/…'], …]`; the moved-npm case `0 not greater than 0 : FAIL a moved
+  npm passed`; the two refusal cases called `npm` (`StopIteration` from the
+  empty result list).
+* **Green:** the same 8 tests `OK`; `python3 -B scripts/test_make_tasks.py`
+  35 tests `OK` (exit 0); `python3 -B scripts/test_cicd_contract.py` 52 tests
+  `OK` (exit 0; it drives `gate_common.run`).
+* **Plants** (scratch copies of `scripts/` and `tools/`, harness `plants.py`,
+  each caught): N16-A (`--prefix` dropped) fails both layout cases with the
+  `Lists differ` message above; N16-B (the re-resolution check removed) fails
+  `FAIL a moved npm passed`. 2 of 2 caught.
+* **Gates on this macOS machine** (each once, through `run-heavy`, exit
+  captured before any filter; no `FAIL` line in any):
+
+  | Gate | Exit |
+  | :--- | :--- |
+  | `make pre-add-check` (runtime 3172 tests, generator 616 tests, 0 lint issues) | 0 |
+  | `make inventory-check` | 0 |
+  | `make generate-check` | 0 |
+  | `make docs-check` (`pass records`, `pass markdown`) | 0 |
+  | `make check-records` | 0 |
+  | `make markdownlint` | 0 |
+
+  The three record gates ran before this table's last edit, which changed
+  only the three cells above; they are re-run at hand-back.
+
+* **Resolver on real hosts (read-only probe, no install).** This macOS
+  machine: entry `<package-manager prefix>/lib/node_modules/npm/bin/npm-cli.js`,
+  `--prefix <package-manager prefix>`, equal to `npm prefix -g`: the install lands
+  where it did before. The Windows laptop (native, through `run-on-host`):
+  entry `C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js`, `--prefix
+  C:\Program Files\nodejs`, while `npm prefix -g` reads the per-user
+  `C:\Users\<user>\AppData\Roaming\npm`: the split exists on the laptop
+  today, and the derived prefix is the one the coordinator's hand fix used.
+* **Windows `make setup-ci-npm setup-network`** (native, `run-on-host --need
+  windows --with-git`, exit 2): every `setup.*` line passes, among them `pass
+  setup.npm: 12.2.3` (the read now goes through `native_npm_args`) and `pass
+  setup.conformance`; `setup-ci-npm` logs `FAIL setup-ci-npm: refused: it runs
+  only on a CI runner (CI and GITHUB_ACTIONS must both be true)`, as N9
+  requires on a fleet host. The goal was not forced with `CI=true`: that
+  would reinstall npm in the laptop's Node directory, which N8, N9 and step 5
+  forbid. Its `--prefix` line on a real Windows layout is the probe's above;
+  the install itself is seen only in the `verify` run of F.
+* **Not done:** 0025's Phases 4 and 5 again (the coordinator's, after F is
+  committed); F's `verify` run.

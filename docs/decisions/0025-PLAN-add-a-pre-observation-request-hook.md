@@ -1130,3 +1130,10 @@ SHA line above are the record for 0024's Phase 5 step 2.
 (Recommended)"):* the record pairs of 0019, 0026 and 0027 count as in-scope records for the V35/H31 check in every
 range (amended the same day in 0024's Phase 5 step 2). With that, every range lies within the union and Phase 4's
 exit criterion is met.
+
+### Phase 5, first preflight and push (2026-12-21)
+
+- Candidate C `5c71651` (CHANGELOG `[0.2.0]` dated 2026-12-21 to equal its commit date, V41). First `make preflight`: darwin-session failed `conformance` with "prepared pin/tool identity mismatch" (a prepared runner on this macOS machine from before the npm pin move; environmental, no defect in C); `make setup-network` re-prepared it (old runner renamed, not deleted). Second `make preflight`: pass, three legs (darwin, Linux, native Windows), no WSL; receipt for C written.
+- Linux repeat race (moved here from Phase 2): `-count=50` timed out at 100 minutes on the 4-CPU Linux machine (no DATA RACE, no hung test); owner "Fewer repeats on Linux": `-count=20` passed, `ok` in 3021 s, no DATA RACE (MADR H28 amended).
+- `make vuln-evidence` pass; disclosure guard over `origin/main..5c71651` exit 0; owner "Tag locally and push main (Recommended)"; local annotated tag `v0.2.0` on C; `make verify-receipt` accepted the `main` line and the tag line; `main` pushed 17:45 UTC (`f633045..5c71651`).
+- CI `verify` run 50861478776 on C: red on both Windows jobs only (`setup-ci-npm` installed npm 12.2.3 into the global prefix while PATH resolved Program Files' 11.20.0). Per Phase 5 step 5, a fix commit, then Phases 4 and 5 again: 0027's "Red CI fix (2026-12-21)" (owner "Install into resolved npm's prefix (Recommended)"; `scripts/gate_common.py` admitted to 0027's Scope, owner "Accept scope; commit, review, preflight (Recommended)"). The local tag was deleted on the owner's word ("Delete local v0.2.0 (Recommended)"); it was never pushed.

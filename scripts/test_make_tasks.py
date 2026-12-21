@@ -425,11 +425,51 @@ class TestSetupCiNpm(unittest.TestCase):
     """0027 N9: setup-ci-npm installs the pinned npm on a CI runner and refuses to run anywhere else."""
 
     CI = {"CI": "true", "GITHUB_ACTIONS": "true"}
+    ENTRY = Path("node_modules", "npm", "bin", "npm-cli.js")
 
-    def execute(self, env, results):
-        completed = [subprocess.CompletedProcess([], code, out, "") for code, out in results]
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mcp-ci-npm-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.windows = self.windows_layout(self.root / "nodejs")
+        self.posix = self.posix_layout(self.root / "node")
+
+    @classmethod
+    def windows_layout(cls, prefix):
+        """npm's Windows layout: npm.cmd directly in the prefix, its package in node_modules/npm beside it."""
+        entry = prefix / cls.ENTRY
+        entry.parent.mkdir(parents=True)
+        entry.write_text("")
+        for name in ("npm.cmd", "node.exe"):
+            (prefix / name).write_text("")
+        return {"windows": True, "prefix": prefix, "entry": entry, "npm": prefix / "npm.cmd", "node": prefix / "node.exe"}
+
+    @classmethod
+    def posix_layout(cls, prefix, library=Path("lib")):
+        """npm's POSIX layout: bin/npm a symlink into <library>/node_modules/npm (lib for npm's own prefix)."""
+        entry = prefix / library / cls.ENTRY
+        entry.parent.mkdir(parents=True)
+        entry.write_text("")
+        (prefix / "bin").mkdir()
+        (prefix / "bin/npm").symlink_to(Path("..") / library / cls.ENTRY)
+        (prefix / "bin/node").write_text("")
+        return {"windows": False, "prefix": prefix, "entry": entry, "npm": prefix / "bin/npm", "node": prefix / "bin/node"}
+
+    def execute(self, env, results, layout=None, after_install=None):
+        """Run the goal against a fake npm tree; after_install, when given, is the layout PATH resolves once the install ran."""
+        layout = layout or self.posix
+        tools = {name: str(layout[name]) for name in ("npm", "node") if layout[name] is not None}
+        completed = iter([subprocess.CompletedProcess([], code, out, "") for code, out in results])
+
+        def fake_run(args, *_, **__):
+            if after_install is not None and args[:2] == ["npm", "install"]:
+                tools["npm"] = str(after_install["npm"])
+            return next(completed)
+
         with patch.dict(os.environ, {**home_environment(), **env}, clear=True), \
-                patch.object(make_tasks, "run", side_effect=completed) as run, \
+                patch.object(gate_common, "WINDOWS", layout["windows"]), \
+                patch.object(gate_common.shutil, "which", side_effect=tools.get), \
+                patch.object(make_tasks, "run", side_effect=fake_run) as run, \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             failures = make_tasks.execute(["setup-ci-npm"], "all", frozenset(), frozenset({"ci-npm"}))
         return failures, run, output.getvalue()
@@ -451,12 +491,60 @@ class TestSetupCiNpm(unittest.TestCase):
                 self.assertIn("refused", output)
                 print(f"CONTROL setup-ci-npm-{case}: FAIL refused outside CI")
 
-    def test_goal_installs_the_pin_and_reads_it_back_in_ci(self):
+    def test_goal_installs_the_pin_into_the_resolved_npms_prefix_and_reads_it_back_in_ci(self):
+        """0027 N16: --prefix names the prefix of the npm the gates run, on either layout; the read-back follows it."""
         want = self.pin()
-        failures, run, _ = self.execute(self.CI, [(0, ""), (0, want + "\n")])
-        self.assertEqual(failures, 0)
-        self.assertEqual([call.args[0] for call in run.call_args_list], [["npm", "install", "-g", "npm@" + want], ["npm", "--version"]])
-        self.assertTrue(run.call_args_list[0].kwargs["network"], "FAIL the install must run with network")
+        for name in ("windows", "posix"):
+            layout = getattr(self, name)
+            with self.subTest(layout=name):
+                failures, run, output = self.execute(self.CI, [(0, ""), (0, want + "\n")], layout)
+                self.assertEqual(failures, 0, output)
+                prefix = str(layout["prefix"])
+                self.assertEqual([call.args[0] for call in run.call_args_list],
+                                 [["npm", "install", "-g", "--prefix", prefix, "npm@" + want], ["npm", "--version"]],
+                                 f"FAIL {name}: the install does not name the resolved npm's prefix")
+                self.assertTrue(run.call_args_list[0].kwargs["network"], "FAIL the install must run with network")
+                self.assertIn(f"--prefix {prefix}", output, "FAIL the chosen prefix is not logged")
+
+    def test_resolved_prefix_is_the_one_npm_installs_that_package_under(self):
+        """The prefix holds the resolved package where npm's own global layout puts it, so a prefix that already is
+        npm's global prefix (an in-place npm) installs exactly where `npm install -g` alone did."""
+        for name, below in (("windows", Path("node_modules", "npm")), ("posix", Path("lib", "node_modules", "npm"))):
+            layout = getattr(self, name)
+            with self.subTest(layout=name), patch.object(gate_common, "WINDOWS", layout["windows"]), \
+                    patch.object(gate_common.shutil, "which", side_effect={"npm": str(layout["npm"])}.get):
+                entry = gate_common.npm_entry("npm")
+                self.assertEqual(entry, layout["entry"], f"FAIL {name}: not the entry point the gates run")
+                prefix = gate_common.npm_prefix(entry)
+                self.assertEqual(prefix, layout["prefix"])
+                self.assertEqual(prefix / below, entry.parent.parent, f"FAIL {name}: the install would land elsewhere")
+
+    def test_native_windows_command_runs_the_entry_point_the_prefix_came_from(self):
+        """The post-install read, run(["npm", "--version"]), executes on native Windows the same npm-cli.js."""
+        layout = self.windows
+        with patch.object(gate_common, "WINDOWS", True), \
+                patch.object(gate_common.shutil, "which", side_effect={"npm": str(layout["npm"]), "node": str(layout["node"])}.get):
+            self.assertEqual(gate_common.native_npm_args(["npm", "--version"]), [str(layout["node"]), str(layout["entry"]), "--version"],
+                             "FAIL the Windows read-back runs another entry point")
+            self.assertEqual(gate_common.npm_prefix(gate_common.npm_entry("npm")), layout["prefix"])
+        with patch.object(gate_common, "WINDOWS", False):
+            self.assertEqual(gate_common.native_npm_args(["npm", "--version"]), ["npm", "--version"])
+
+    def test_unrecognised_or_missing_npm_is_refused_before_npm_runs(self):
+        other = self.posix_layout(self.root / "usr", Path("share"))
+        for case, layout in (("other-layout", other), ("no-npm", {**self.posix, "npm": None})):
+            with self.subTest(case=case):
+                failures, run, output = self.execute(self.CI, [], layout)
+                self.assertGreater(failures, 0, f"FAIL {case} passed")
+                run.assert_not_called()
+                print(f"CONTROL setup-ci-npm-{case}: FAIL refused before npm runs")
+
+    def test_an_npm_that_moves_during_the_install_fails(self):
+        moved = self.posix_layout(self.root / "elsewhere")
+        failures, run, output = self.execute(self.CI, [(0, ""), (0, self.pin() + "\n")], self.posix, after_install=moved)
+        self.assertGreater(failures, 0, "FAIL a moved npm passed")
+        self.assertIn("moved", output)
+        print("CONTROL setup-ci-npm-moved: FAIL the npm on PATH moved during the install")
 
     def test_goal_fails_on_another_version_or_a_failed_install(self):
         for case, results in (("other-version", [(0, ""), (0, "0.0.0\n")]), ("install-fails", [(1, "")]),
