@@ -16,7 +16,7 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-20
+## [0.2.0] - 2026-12-21
 
 The decision record for the result helpers, the frame-following codec and the
 stdio constructor is
