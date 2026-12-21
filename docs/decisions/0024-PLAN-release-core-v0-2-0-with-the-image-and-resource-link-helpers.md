@@ -550,13 +550,15 @@ run. 0025's Phase 1 still waits for this phase's commit.
    2026-12-15, V57: files in the union of this Scope and 0025's PLAN Scope;
    amended 2026-12-18, D3: `CLAUDE.md` is left out of the check as a separate
    owner commit)*; *amended 2026-12-20 (V35; 0027 N13, verbatim "Skip the pin
-   commit by SHA (Recommended)"):* with P the 0027 pin commit,
+   commit by SHA (Recommended)"):* with P the 0027 pin commit (*P is
+   `cd63491`, committed 2026-12-20*),
    `git diff --name-only 23c8bca P^` and `git diff --name-only P <candidate>`
    each name only files in that union (`CLAUDE.md` left out), and
    `git diff --name-only P^ P` equals 0027's commit list (its PLAN's step 9).
    ~~How 0019's Phase 6 commit is treated is 0019's row L13, written in here by
    amendment once ruled.~~ *Amended 2026-12-20 (0019 L13, verbatim: "Skip it by
-   SHA, like the pin commit (Recommended)"):* with Q 0019's Phase 6 commit (it
+   SHA, like the pin commit (Recommended)"):* with Q 0019's Phase 6 commit
+   (*Q is `4effb5c`, committed 2026-12-20*) (it
    lands after Phase 4 and before P; `git merge-base --is-ancestor Q P` exits
    0), the check runs three ranges, `git diff --name-only 23c8bca Q^`,
    `git diff --name-only Q P^` and `git diff --name-only P <candidate>`, each

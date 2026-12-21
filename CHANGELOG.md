@@ -53,6 +53,18 @@ No exported declaration of `v0.1.0` is removed or changes signature.
   selects the defaults, and an invalid value returns the resolution error and
   no handle. The values are read once, at construction. `transport.Stdio()` is
   unchanged and behaves as `StdioWithLimits(nil)`.
+- `(*mcp.Server).RedactMeta(keys...)` and `mcp.RedactedMeta(ctx, key)` carry a
+  per-call secret in params `_meta` to the handler and to no layer. A
+  registered key is removed from every request and notification before
+  Observation, the mandatory checks, Authorize, Admission, user middleware and
+  the SDK dispatch, and from the handler's params; `RedactedMeta` returns the
+  removed value only in a tool, prompt, resource or completion handler, as the
+  params would have held it (numbers through `float64`, `<`, `>` and `&`
+  escaped, members sorted, whitespace dropped). A key outside the `_meta`
+  grammar, under a reserved prefix, or `progressToken` is refused. The
+  context holds the value in an unexported struct, so `fmt` of it prints no
+  value. The decision record is
+  [0025-MADR-add-a-pre-observation-request-hook.md](docs/decisions/0025-MADR-add-a-pre-observation-request-hook.md).
 
 ### Removed
 

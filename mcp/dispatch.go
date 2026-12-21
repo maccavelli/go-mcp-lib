@@ -90,6 +90,12 @@ func (s *Server) listCapability(method string) (bool, bool) {
 }
 
 func (s *Server) liveReceiving() sdk.Middleware {
+	return s.liveReceivingWith(copyRequestParams)
+}
+
+// liveReceivingWith is liveReceiving with the strip's copy function as a
+// parameter, so a failing copy can be injected (H18).
+func (s *Server) liveReceivingWith(copier paramsCopier) sdk.Middleware {
 	return func(dispatch sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, request sdk.Request) (returned sdk.Result, returnedErr error) {
 			// FA07: a panic anywhere below (middleware, prompt, resource or
@@ -105,6 +111,13 @@ func (s *Server) liveReceiving() sdk.Middleware {
 			request, err := legacyRequestView(method, request)
 			if err != nil {
 				return nil, typed(ErrProtocol, "legacy request rejected", err)
+			}
+			// 0025 H04: registered _meta keys leave the request here, before
+			// observation and every other layer; their values wait in held
+			// for checkedDispatch.
+			stripped, held, stripErr := stripMeta(request, s.redactKeysSnapshot(), copier)
+			if stripErr == nil {
+				request = stripped
 			}
 			snapshot := s.chainSnapshot()
 			observe := snapshot.observe
@@ -137,6 +150,8 @@ func (s *Server) liveReceiving() sdk.Middleware {
 					child, cancel := context.WithCancel(ctx)
 					stop := context.AfterFunc(operation.ctx, cancel)
 					defer func() { stop(); cancel() }()
+					// 0025 H08: removed values reach only the handlers.
+					child = withRedacted(child, held)
 					result, err := dispatch(child, method, forwarded)
 					if call, ok := forwarded.(*sdk.CallToolRequest); ok && call.Params != nil && sdkUnknownTool(err, call.Params.Name) {
 						// FA24: a tool removed after admission is answered like
@@ -157,7 +172,12 @@ func (s *Server) liveReceiving() sdk.Middleware {
 				return result, nil
 			}
 			var next sdk.MethodHandler = guarded
-			if observe != nil {
+			switch {
+			case stripErr != nil:
+				// 0025 H18: a request that cannot be copied fails closed; it is
+				// never forwarded, and observation sees only the empty view.
+				next = rejectedBeforeLayers(observe, typed(ErrProtocol, "rejected before user middleware", stripErr))
+			case observe != nil:
 				next = observationMiddleware(observe)(next)
 			}
 			result, err := next(ctx, method, request)

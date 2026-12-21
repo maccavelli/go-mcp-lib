@@ -108,6 +108,9 @@ and short-circuit results. Configuration snapshots are detached; rejected
 declarations leave registration/output state available for corrected retry.
 Classified public errors have bounded sanitized messages and private causes.
 Application response caching is disabled at both SDK-facing boundaries.
+Keys registered with `Server.RedactMeta` are removed from a message's params
+`_meta` before trusted observation and every other layer, and reach only the
+handlers, through `mcp.RedactedMeta`.
 
 A handler panic is always recovered: a tool call returns an `isError` result,
 any other method returns -32603. Invalid tool input becomes an `isError` result

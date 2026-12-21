@@ -54,6 +54,7 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"ErrorResult": reflect.TypeOf(mcp.ErrorResult),
 		"ImageResult": reflect.TypeOf(mcp.ImageResult), "ResourceLinkResult": reflect.TypeOf(mcp.ResourceLinkResult),
 		"ResourceError":           reflect.TypeOf(mcp.ResourceError),
+		"RedactedMeta":            reflect.TypeOf(mcp.RedactedMeta),
 		"Diagnostic":              reflect.TypeFor[mcp.Diagnostic](),
 		"DiagnosticToolPanic":     reflect.TypeOf(mcp.DiagnosticToolPanic),
 		"DiagnosticHandlerPanic":  reflect.TypeOf(mcp.DiagnosticHandlerPanic),

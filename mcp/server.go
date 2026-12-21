@@ -153,6 +153,10 @@ type Server struct {
 	authChain    Middleware
 	admitChain   Middleware
 
+	// redactKeys are the _meta keys RedactMeta registered, removed before every
+	// layer and read per message under mu (redact_meta.go).
+	redactKeys []string
+
 	// output owns declared-output validation before emission (S6.4).
 	output *outputValidator
 

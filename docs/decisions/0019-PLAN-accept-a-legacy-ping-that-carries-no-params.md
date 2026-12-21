@@ -1159,3 +1159,6 @@ Evidence is in `<scratch>/gml0019-p6b/`.
   `TestRepairA11ActualProduct` with `source changed during qualification`,
   because this record was edited while it ran; no code fault);
   `make inventory-check`, `make check-records` and `make markdownlint` exit 0.
+
+*2026-12-20:* Phase 6 committed as `4effb5c` on 2026-12-20 (commit Q of 0024's
+and 0025's scope check).
