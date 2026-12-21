@@ -88,7 +88,7 @@ jobs:
           go-version: "1.27.5"
           cache: false
       - name: Prepare pinned tools, dependencies and the conformance runner
-        run: make setup-network
+        run: make setup-ci-npm setup-network
       - name: Set up the cell's Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -141,7 +141,7 @@ jobs:
           go-version: ${{ matrix.go }}
           cache: false
       - name: Prepare pinned tools, dependencies and the conformance runner
-        run: make setup-network
+        run: make setup-ci-npm setup-network
       - name: Check native identity
         run: python scripts/ci_summary.py native --goos ${{ matrix.goos }} --goarch ${{ matrix.goarch }} --go ${{ matrix.go }} --cgo 0
       - name: Race
@@ -173,7 +173,7 @@ jobs:
           go-version: "1.27.5"
           cache: false
       - name: Prepare pinned tools, dependencies and the conformance runner
-        run: make setup-network
+        run: make setup-ci-npm setup-network
       - name: Check native identity
         run: python scripts/ci_summary.py native --goos linux --goarch amd64 --go 1.27.5 --cgo 0
       - name: Conformance

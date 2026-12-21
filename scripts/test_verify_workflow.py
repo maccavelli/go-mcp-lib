@@ -137,6 +137,24 @@ class TestCI02NativeMatrix(unittest.TestCase):
         self.assertTrue(any("native matrix" in error for error in caught), f"FAIL duplicated cells not caught: {caught}")
         print(f"CONTROL workflow-duplicate-cells: {next(error for error in caught if 'native matrix' in error)[:160]}")
 
+    def test_setup_step_installs_the_pinned_npm_first(self):
+        """0027 N9: each gate job's setup step runs `make setup-ci-npm setup-network`; the bare setup-network is refused."""
+        source = WORKFLOW.read_text()
+        bare, installed = "        run: make setup-network\n", "        run: make setup-ci-npm setup-network\n"
+        self.assertEqual(source.count(installed), 3, "FAIL native, race and conformance each install the pinned npm")
+        self.assertEqual(source.count(bare), 0, "FAIL a bare make setup-network remains")
+        baseline = set(verify_workflow.check(ROOT, WORKFLOW))
+        with tempfile.TemporaryDirectory(prefix="mcp-workflow-npm-") as directory:
+            for index in range(3):
+                position = -1
+                for _ in range(index + 1):
+                    position = source.index(installed, position + 1)
+                path = Path(directory) / f"bare-{index}.yml"
+                path.write_text(source[:position] + bare + source[position + len(installed):])
+                caught = [error for error in verify_workflow.check(ROOT, path) if error not in baseline]
+                self.assertTrue(any("gate sequence" in error for error in caught), f"FAIL bare setup-network {index} not caught: {caught}")
+                print(f"CONTROL workflow-bare-setup-network-{index}: {next(error for error in caught if 'gate sequence' in error)}")
+
     def test_full_history_checkout_is_required_wherever_go_tests_run(self):
         """TestRepairA13Recovery reads pinned historical objects; a depth-1 checkout lacks them."""
         source = WORKFLOW.read_text()

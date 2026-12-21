@@ -27,9 +27,11 @@ RUNNERS = {"ubuntu-latest": ("linux", "amd64"), "macos-latest": ("darwin", "arm6
 PYTHON_FLOOR = "3.12"
 SUMMARY = "summary"
 # Each required job's Make goals, in order. Conformance runs once (see the workflow header).
-SEQUENCES = {"native": ["setup-network", "pre-add-check", "coverage-check"],
-             "race": ["setup-network", "race"],
-             "conformance": ["setup-network", "conformance"]}
+SEQUENCES = {"native": ["setup-ci-npm", "setup-network", "pre-add-check", "coverage-check"],
+             "race": ["setup-ci-npm", "setup-network", "race"],
+             "conformance": ["setup-ci-npm", "setup-network", "conformance"]}
+# 0027 N9: each gate job's setup step installs the pinned npm, then prepares the tools, in one Make invocation.
+SETUP_RUN = "make setup-ci-npm setup-network"
 SUMMARY_RUN = f"python scripts/ci_summary.py summary --workflow {WORKFLOW}"
 PIN = re.compile(r"^\s*(?:- )?uses: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 EXPRESSION = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -324,9 +326,9 @@ def check_toolchains(name: str, job: dict, steps: list, floor: str, preferred: s
             if run is None:
                 continue
             run = substitute(run, cell)
-            if run == "make setup-network" and current != preferred:
+            if run == SETUP_RUN and current != preferred:
                 errors.append(f"{name} {label}: setup-network runs at Go {current!r}; pinned tools need Go {preferred}")
-            elif run.startswith("make ") and run != "make setup-network" and current != cell_go:
+            elif run.startswith("make ") and run != SETUP_RUN and current != cell_go:
                 errors.append(f"{name} {label}: '{run}' runs at Go {current!r}, not the cell's Go {cell_go}")
             elif run.startswith("python scripts/ci_summary.py native "):
                 want = ["python", "scripts/ci_summary.py", "native", "--goos", runner[0] if runner else "?",

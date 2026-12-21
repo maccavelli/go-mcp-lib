@@ -53,7 +53,7 @@
 		"requirements-sha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",
 		"lockfile-sha256": "e9d0405b0fbc905c962af951382780743a28dffa6ce9999eb9ec5cc86b28b348",
 		"node": "26.13.0",
-		"npm": "11.20.0",
+		"npm": "12.2.3",
 		"status": "prepared by scripts/gate.py setup --allow-network; runner never installed into the runtime module"
 		},
 	"json-schema-test-suite": {

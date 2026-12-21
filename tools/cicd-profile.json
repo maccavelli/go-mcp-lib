@@ -68,6 +68,15 @@
       "requires": [],
       "consumes": []
     },
+    "ci-npm": {
+      "owner": "scripts/make_tasks.py:install_ci_npm",
+      "context": "session",
+      "scope": "repository",
+      "cgo": "0",
+      "predicates": ["runs only when CI and GITHUB_ACTIONS are both true", "npm install -g npm@<conformance.npm> from an argument list, then npm --version prints the pin"],
+      "requires": [],
+      "consumes": []
+    },
     "fmt": {
       "owner": "scripts/gate_common.py:precheck",
       "context": "session",
@@ -234,6 +243,7 @@
     "pre-add-check": ["fmt", "lint", "test", "vet"],
     "setup": ["setup"],
     "setup-network": ["setup"],
+    "setup-ci-npm": ["ci-npm"],
     "check-records": ["records"],
     "markdownlint": ["markdown"],
     "docs-check": ["markdown", "records"],
@@ -291,6 +301,19 @@
       "evidence": "setup.* pass lines; per-role tool identities in the cell report",
       "acceptance": "scripts/test_gate.py::TestRepairA04Preparation",
       "control": "test_module_metadata_mutation_cannot_change_live_lock"
+    },
+    {
+      "id": "preparation.ci-npm",
+      "area": "Preparation",
+      "source": "0027 MADR N9; scripts/make_tasks.py install_ci_npm",
+      "applicability": "required",
+      "leaf": "ci-npm",
+      "inputs": "tools/versions.json conformance.npm, CI and GITHUB_ACTIONS",
+      "context": "a CI runner only, explicit network; refused on every developer host",
+      "command": "make setup-ci-npm (the first goal of each verify job's setup step)",
+      "evidence": "setup-ci-npm pass line naming the pinned npm",
+      "acceptance": "scripts/test_make_tasks.py::TestSetupCiNpm",
+      "control": "test_goal_refuses_outside_ci_and_never_calls_npm"
     },
     {
       "id": "formatting.gofmt",

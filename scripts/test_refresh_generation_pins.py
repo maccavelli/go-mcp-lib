@@ -117,6 +117,58 @@ class RefreshTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.refused(case, edit, message)
 
+    def test_npm_pin_edit_alone_is_accepted(self):
+        """0027 N5: a change of conformance.npm alone is a masked pin; the chain is refreshed for it."""
+        def npm_edit(files):
+            pure_pin_edit(files)
+            was = json.loads(files[refresh.PINS])["conformance"]["npm"]
+            files[refresh.PINS] = replaced(files[refresh.PINS], f'"npm": "{was}"', '"npm": "12.2.3"')
+
+        expected, files = self.plan(npm_edit)
+        profile = json.loads(expected[refresh.PROFILE])
+        self.assertEqual(profile["files"][refresh.PINS]["sha256"], hashlib.sha256(files[refresh.PINS]).hexdigest(),
+                         "FAIL npm-pin identity")
+        print("CONTROL refresh-npm-pin-edit: accepted; versions.json identity computed")
+
+    def test_node_pin_edit_is_refused(self):
+        """0027 N5: only the npm key of conformance is masked; the node pin edit is still refused."""
+        self.refused("node-pin", lambda files: files.__setitem__(
+            refresh.PINS, replaced(files[refresh.PINS], '"node": "26.13.0"', '"node": "26.14.0"')),
+            refresh.PINS + " changes more")
+
+    def test_already_installed_refresh_updates_the_migration_profile_digest(self):
+        """0027 N4: a tool-pin-only refresh moves no generated file, yet the migration record's profile digest follows."""
+        old, profile_body = "4" * 64, b'{"profile": "new"}\n'
+        new = hashlib.sha256(profile_body).hexdigest()
+        names = {"a.go": "1" * 64, "api.json": "2" * 64}
+        record = {"version": 1, "profile-sha256": old, "previous-sha256": dict(names), "proposed-sha256": dict(names)}
+        reported = dict(record, **{"profile-sha256": new})
+        check = {"data": {"migration": reported, "drift": None, "unowned": None, "interrupted": None}}
+
+        def fake_run(command, _cwd, **_kwargs):
+            body = {"inspect": {"data": {"api.json": {}}}, "check": check}[command[3]]
+            return subprocess.CompletedProcess(command, 0, json.dumps(body), "")
+
+        with tempfile.TemporaryDirectory(prefix="mcp-refresh-") as directory:
+            root = Path(directory)
+            (root / "cmd/mcpgen").mkdir(parents=True)
+            (root / "tools").mkdir()
+            (root / refresh.PROFILE).parent.mkdir()
+            (root / refresh.PROFILE).write_bytes(profile_body)
+            (root / refresh.MIGRATION).write_bytes(refresh.serialised(record))
+            with (patch.object(refresh, "run", side_effect=fake_run), patch.object(refresh, "check_api"),
+                  patch.object(refresh, "original", return_value=b"{}")):
+                detail = refresh.publish(root, BASE, "0027")
+            written = json.loads((root / refresh.MIGRATION).read_bytes())
+            self.assertEqual(detail, "generation already installed")
+            self.assertEqual(written["profile-sha256"], new, "FAIL migration profile digest not refreshed")
+            self.assertEqual(written["profile-sha256"], hashlib.sha256((root / refresh.PROFILE).read_bytes()).hexdigest())
+            self.assertEqual({k: v for k, v in written.items() if k != "profile-sha256"},
+                             {k: v for k, v in record.items() if k != "profile-sha256"}, "FAIL other fields changed")
+            self.assertEqual((root / refresh.MIGRATION).read_bytes(), refresh.serialised(written))
+            self.assertFalse(list((root / "tools").glob("*pre-0027*")), "FAIL archive written")
+        print("CONTROL refresh-already-installed: migration profile-sha256 refreshed, other fields kept")
+
     def test_api_change_beyond_the_context_digest_is_refused(self):
         baseline = json.loads(git_show("protocol/api.json"))
         valid = copy.deepcopy(baseline)

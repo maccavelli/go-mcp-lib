@@ -2,10 +2,10 @@
 """Refresh the generator identity chain after a Go-pin-only change (0020 MADR S24).
 
 go.mod and tools/versions.json are byte-pinned generator inputs. This is the standing route for a change
-that touches only the Go pins: the go and toolchain lines, the tidy moves of a requirement between the
-direct and indirect blocks, and the three tool pins in tools/versions.json (go.floor, go.toolchain and
-lint.golangci-lint.built-with-go). It refuses every other input change, then refreshes the derived
-identities and publishes through mcpgen generate.
+that touches only the Go pins and the conformance npm pin: the go and toolchain lines, the tidy moves of a
+requirement between the direct and indirect blocks, and the four tool pins in tools/versions.json (go.floor,
+go.toolchain, lint.golangci-lint.built-with-go and, since 0027 N5, conformance.npm). It refuses every other
+input change, then refreshes the derived identities and publishes through mcpgen generate.
 
     python3 -B scripts/refresh_generation_pins.py --base <commit> --label <NNNN>
 
@@ -35,7 +35,8 @@ MIGRATION = "tools/r2-candidate-migration.json"
 # The go.mod fields that are Go pins. Everything else `go mod edit -json` reports is compared,
 # GoDebug, Tool and Ignore included (0020 S24, owner QB); a field added later is compared too.
 IGNORED = ("Go", "Toolchain")
-MASKED_PINS = (("go", "floor"), ("go", "toolchain"), ("lint", "golangci-lint", "built-with-go"))
+MASKED_PINS = (("go", "floor"), ("go", "toolchain"), ("lint", "golangci-lint", "built-with-go"),
+               ("conformance", "npm"))
 
 
 def original(root: Path, base: str, name: str) -> bytes:
@@ -135,6 +136,19 @@ def check_api(baseline: dict, candidate: dict) -> None:
     reviewed_api(baseline, candidate)
 
 
+def refresh_profile_digest(root: Path, digest: str) -> None:
+    """0027 N4: a pin change that moves no generated file still moves the profile; the record follows it."""
+    path = root / MIGRATION
+    record = json.loads(path.read_bytes())
+    if record["profile-sha256"] == digest:
+        return
+    record["profile-sha256"] = digest
+    body = serialised(record)
+    path.write_bytes(body)
+    if path.read_bytes() != body:
+        raise ValueError("migration record profile digest update did not land")
+
+
 def publish(root: Path, base: str, label: str) -> str:
     cwd = root / "cmd/mcpgen"
     inspect = run(["go", "run", ".", "inspect", "--repo", "../..", "--format", "json"], cwd, timeout=1800)
@@ -147,6 +161,7 @@ def publish(root: Path, base: str, label: str) -> str:
     migration = data["migration"]
     changed = {name for name, value in migration["proposed-sha256"].items() if migration["previous-sha256"].get(name) != value}
     if check.returncode == 0 and not changed and not data["drift"] and not data["unowned"] and not data["interrupted"]:
+        refresh_profile_digest(root, migration["profile-sha256"])
         return "generation already installed"
     if changed != {"api.json", "generated-manifest.json"} or set(data["drift"]) != changed or data["unowned"] or data["interrupted"]:
         raise ValueError("candidate drift exceeds the exact provenance update")

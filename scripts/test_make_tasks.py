@@ -421,6 +421,52 @@ class TestSetupMarkdownProbe(unittest.TestCase):
                 print(f"CONTROL setup-markdown-{case}: FAIL nonzero step fails setup.markdown")
 
 
+class TestSetupCiNpm(unittest.TestCase):
+    """0027 N9: setup-ci-npm installs the pinned npm on a CI runner and refuses to run anywhere else."""
+
+    CI = {"CI": "true", "GITHUB_ACTIONS": "true"}
+
+    def execute(self, env, results):
+        completed = [subprocess.CompletedProcess([], code, out, "") for code, out in results]
+        with patch.dict(os.environ, {**home_environment(), **env}, clear=True), \
+                patch.object(make_tasks, "run", side_effect=completed) as run, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            failures = make_tasks.execute(["setup-ci-npm"], "all", frozenset(), frozenset({"ci-npm"}))
+        return failures, run, output.getvalue()
+
+    def pin(self):
+        return json.loads((make_tasks.ROOT / "tools/versions.json").read_text())["conformance"]["npm"]
+
+    def test_goal_is_a_leaf_goal_and_not_heavy(self):
+        self.assertEqual(make_tasks.selections(["setup-ci-npm"]), (frozenset(), frozenset({"ci-npm"})), "FAIL goal not a ci-npm leaf")
+        self.assertNotIn("ci-npm", make_tasks.HEAVY_LEAVES)
+
+    def test_goal_refuses_outside_ci_and_never_calls_npm(self):
+        for case, env in (("no-ci", {}), ("ci-only", {"CI": "true"}), ("actions-only", {"GITHUB_ACTIONS": "true"}),
+                          ("ci-false", {"CI": "false", "GITHUB_ACTIONS": "true"})):
+            with self.subTest(case=case):
+                failures, run, output = self.execute(env, [])
+                self.assertGreater(failures, 0, f"FAIL {case} ran outside CI")
+                run.assert_not_called()
+                self.assertIn("refused", output)
+                print(f"CONTROL setup-ci-npm-{case}: FAIL refused outside CI")
+
+    def test_goal_installs_the_pin_and_reads_it_back_in_ci(self):
+        want = self.pin()
+        failures, run, _ = self.execute(self.CI, [(0, ""), (0, want + "\n")])
+        self.assertEqual(failures, 0)
+        self.assertEqual([call.args[0] for call in run.call_args_list], [["npm", "install", "-g", "npm@" + want], ["npm", "--version"]])
+        self.assertTrue(run.call_args_list[0].kwargs["network"], "FAIL the install must run with network")
+
+    def test_goal_fails_on_another_version_or_a_failed_install(self):
+        for case, results in (("other-version", [(0, ""), (0, "0.0.0\n")]), ("install-fails", [(1, "")]),
+                              ("version-fails", [(0, ""), (1, "")])):
+            with self.subTest(case=case):
+                failures, _, _ = self.execute(self.CI, results)
+                self.assertGreater(failures, 0, f"FAIL {case} passed")
+                print(f"CONTROL setup-ci-npm-{case}: FAIL nonzero step or other version fails setup-ci-npm")
+
+
 class TestDedicatedRunnerDispatch(unittest.TestCase):
     """0016 Phase 7B, CI01: a CI runner is its own admitted queue, through one explicit switch."""
 

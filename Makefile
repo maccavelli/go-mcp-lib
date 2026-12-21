@@ -3,11 +3,11 @@ PYTHON ?= python3
 MODULE ?= all
 .DEFAULT_GOAL := help
 
-.PHONY: all help setup setup-network fmt-check lint vet test pre-add-check \
+.PHONY: all help setup setup-network setup-ci-npm fmt-check lint vet test pre-add-check \
 	check-records markdownlint docs-check inventory-check gate-selftest lint-selftest \
 	generate-check build-check coverage-check conformance race _local-checks
 
-all help setup setup-network fmt-check lint vet test \
+all help setup setup-network setup-ci-npm fmt-check lint vet test \
 check-records markdownlint docs-check inventory-check gate-selftest lint-selftest \
 generate-check build-check coverage-check conformance race: _local-checks
 

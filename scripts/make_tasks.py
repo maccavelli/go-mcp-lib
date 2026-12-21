@@ -18,7 +18,7 @@ MODULE_GOALS = {"fmt-check": {"fmt"}, "lint": {"lint"}, "vet": {"vet"},
                 "test": {"vet", "test"}, "pre-add-check": {"fmt", "vet", "test", "lint"}}
 # tools/cicd-profile.json declares the same goal-to-leaf graph; test_cicd_contract.py
 # rejects any difference (0002 LC13).
-LEAF_GOALS = {"setup": {"setup"}, "setup-network": {"setup"},
+LEAF_GOALS = {"setup": {"setup"}, "setup-network": {"setup"}, "setup-ci-npm": {"ci-npm"},
               "check-records": {"records"}, "markdownlint": {"markdown"},
               "docs-check": {"records", "markdown"}, "inventory-check": {"inventory"},
               "generate-check": {"generated"}, "build-check": {"generated"},
@@ -62,6 +62,7 @@ def print_help() -> None:
         if name != "all":
             print("  " + name)
     print("setup-network explicitly prepares pinned dependencies and the Markdown tool.")
+    print("setup-ci-npm installs the pinned npm on a CI runner (CI and GITHUB_ACTIONS true) and refuses elsewhere.")
     print("Heavy goals queue through run-heavy; a single-tenant CI runner sets CI=true and GO_MCP_DEDICATED_RUNNER=1.")
     print("race runs the preferred-Go -race lane with CGO only inside its go test child.")
     print("preflight runs the native fleet matrix from an exact-commit snapshot and writes a readiness receipt;")
@@ -98,11 +99,30 @@ def coverage(module: str) -> int:
     return failures
 
 
+def install_ci_npm(pins: dict) -> int:
+    """0027 N9: install the pinned npm globally on a CI runner and require it to report the pin.
+
+    Both CI and GITHUB_ACTIONS must be "true", so the goal never changes a developer host (their npm is the
+    owner's). The install runs from an argument list; the version is read back, never assumed.
+    """
+    if any(os.environ.get(name) != "true" for name in ("CI", "GITHUB_ACTIONS")):
+        return report("setup-ci-npm", ["refused: it runs only on a CI runner (CI and GITHUB_ACTIONS must both be true)"])
+    want = pins["conformance"]["npm"]
+    failed = command("setup-ci-npm.install", ["npm", "install", "-g", f"npm@{want}"], network=True)
+    if failed:
+        return failed
+    result = run(["npm", "--version"], ROOT)
+    got = result.stdout.strip()
+    return report("setup-ci-npm", [] if result.returncode == 0 and got == want else [f"want {want}; got {got!r}"], want)
+
+
 def execute(goals: list[str], module: str, checks: frozenset[str], leaves: frozenset[str]) -> int:
     pins = json.loads((ROOT / "tools/versions.json").read_text())
     failures = 0
     if {"help", "all"} & set(goals):
         print_help()
+    if "ci-npm" in leaves:
+        failures += install_ci_npm(pins)
     if "setup" in leaves:
         online = "setup-network" in goals
         failures += gate.main(["setup", *(["--allow-network"] if online else [])])

@@ -194,7 +194,7 @@ compilation reuse is a separate bounded, immutable-input optimization.
 | Official conformance source | Commit `96a6f9478b7f2e125cf0360a213383cf57533893`, package version `0.2.0-alpha.12`; use source and its lockfile together |
 | Conformance requirement hash | `requirements/2026-07-28.yaml`: SHA-256 `ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57` |
 | Conformance lock hash | `package-lock.json`: SHA-256 `e9d0405b0fbc905c962af951382780743a28dffa6ce9999eb9ec5cc86b28b348` |
-| Conformance build tools | Node `26.13.0`, npm `11.20.0`; development-only pins observed locally; verify on each execution host |
+| Conformance build tools | Node `26.13.0`, npm `11.20.0`; development-only pins observed locally; verify on each execution host. *Annotated 2026-12-20: the npm pin moved to `12.2.3`; see [0027-MADR-move-the-npm-pin-to-12-2-3.md](0027-MADR-move-the-npm-pin-to-12-2-3.md).* |
 | Supported targets | Darwin/arm64, Linux/amd64, Windows/amd64; native execution distinct from cross-compilation |
 
 Pin development tool download checksums and CI action commit SHAs during the

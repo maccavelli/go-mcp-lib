@@ -6,5 +6,5 @@ const (
 	Revision      = "2026-07-28"
 	SchemaSHA256  = "907dcebce6aaeb16c21421ffef8c207093d88b9442fee340658a99cacb06b551"
 	SourceCommit  = "ac00313ff7f5e9f47b0e0d1ebdf9c0ad6411380b"
-	ProfileSHA256 = "42aa96174d95f371d10b7c9bd522caf8eb5fa7274d58587da6d9c1df8c8c27b3"
+	ProfileSHA256 = "32af0ad15827bc863fae8e8d9d0fb4ab3ec6c1187ad6b128a6d0b84918cde451"
 )

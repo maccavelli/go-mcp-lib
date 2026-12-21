@@ -239,3 +239,162 @@ written. N13's row notes that 0019's Phase 6 commit is skipped by SHA too (0019
 L13, "Skip it by SHA, like the pin commit (Recommended)"; 0024 P60); this
 commit's list is unchanged. No row is open. Not done: any build; step 0 waits
 for the owner's word and the phase order in 0024's PLAN Prerequisites.
+
+### Phase 1, pass 2 (2026-12-20)
+
+*Pass 1 stop (2026-12-20).* Pass 1 stopped at step 0's N8 read-back before
+building anything: on both Windows laptops `where npm` found `C:\Program
+Files\nodejs\npm` first, and the gate's own path (the `npm-cli.js` beside it)
+read 11.20.0, while the owner's `npm install -g npm@12.2.3` had gone to the
+per-user `npm` directory (12.2.3, behind it on `PATH`). The owner ruled,
+verbatim: "I update Program Files npm (Recommended)". The coordinator ran
+`npm install -g npm@12.2.3 --prefix "C:\Program Files\nodejs"` over the elevated
+session on both laptops. N8's wording assumed a direct `npm --version` call;
+`run-on-host … -- npm --version` cannot start the Windows `.CMD` shim (exit
+127), so the Windows read-back runs `node <dir of the first npm.cmd on
+where>/node_modules/npm/bin/npm-cli.js --version`, which is the gate's own
+resolution (`scripts/gate_common.py:70-75`).
+
+*N8 read-back, pass 2 (this macOS machine, the Linux machine, both Windows
+laptops; no install):* `npm --version` 12.2.3 on this macOS machine and on the
+Linux machine; on each Windows laptop `where npm.cmd` lists Program Files
+first, and the gate's own path reads 12.2.3 (exit 0). Logs: `n8-*.txt` in the
+pass's evidence directory.
+
+*Deviation, dated 2026-12-20 (owner ruling, verbatim: "Build in a scratch
+clone (Recommended)").* The live checkout holds 0025's uncommitted work
+(`mcp/`, docs, `CHANGELOG.md`, `README.md`), which would leak into
+`protocol/api.json`, the generated artifacts and the gates if the refresher
+ran there. The refresher, the tests and the gates run in a scratch clone of
+HEAD (`4effb5c`) instead of the live checkout (step 4's "in the live
+checkout"); only 0027's own files are copied back, and the files 0025 also
+touches (`docs/README.md` and, were it needed, `CHANGELOG.md`) are held as
+hunks for the coordinator to stage.
+
+*Done in the scratch clone.* Step 2 red: `make setup-network` on a clone of
+HEAD fails `setup.npm: want 11.20.0; got '12.2.3'` and `setup.conformance`
+(this macOS machine). N6 probe: the same clone with only `versions.json:56`
+changed passes `setup.npm: 12.2.3` and `setup.conformance` (runner commit
+`96a6f94…`, lockfile hash verified). N4 plant: that clone's `make
+generate-check` fails (`tools/versions.json: unreviewed-input`). Step 3 pin
+applied (line 56 only). N5: the npm case of `test_refresh_generation_pins.py`
+red against the unchanged refresher (`tools/versions.json changes more than
+the Go pins`), green after `("conformance", "npm")` joined `MASKED_PINS`; the
+`node` case refused before and after. N9: the `TestSetupCiNpm` cases and
+`test_setup_step_installs_the_pinned_npm_first` red at HEAD, green after
+`setup-ci-npm` (leaf `ci-npm`) was added to `Makefile`, `make_tasks.py`,
+`tools/cicd-profile.json`, `verify.yml` and `verify_workflow.py`.
+
+*Stop, state found at step 4.* `python3 -B scripts/refresh_generation_pins.py
+--base 4effb5c --label 0027` exits 0 with `generation already installed`: it
+refreshed `schema/generation-profile.json` and `pins.go` only. `protocol/api.json`
+and `protocol/generated-manifest.json` do not change (no generated file's hash
+moves, because `go.mod`, `go.sum` and the SDK context are unchanged), so the
+refresher writes no `tools/r2-candidate-migration-pre-0027.json` and leaves
+`tools/r2-candidate-migration.json` with the old `profile-sha256`
+(`42aa9617…`) while `mcpgen check` now reports the new one (`32af0ad1…`).
+`make generate-check` exits 0 in the clone. This differs from MADR N4's list
+(which assumes api.json, the manifest, the migration record and a new archive
+change); the commit's list and the migration record's `profile-sha256` need an
+owner decision before the gates, plants and copy-back continue. Not done: the
+plants N1, N3, N5-A, N5-B, N9-A to N9-C, the gates (step 8), the copy-back,
+step 6's records and step 9's file list.
+
+### Phase 1, pass 3 (2026-12-20)
+
+*Deviation, dated 2026-12-20 (third build pass on Phase 1; owner ruling,
+verbatim: "Amend N4; refresh the digest (Recommended)").* Found at step 4 of
+pass 2 (above). Decision: MADR N4 is amended (its list is now
+`tools/versions.json`, `schema/generation-profile.json`, `cmd/mcpgen/internal/profile/pins.go`
+and `tools/r2-candidate-migration.json`; no api.json, manifest or pre-0027
+archive), and the refresher's "generation already installed" path also
+refreshes the migration record's `profile-sha256` to the profile's new
+SHA-256. Scope growth: a change to `scripts/refresh_generation_pins.py` and a
+new case in `scripts/test_refresh_generation_pins.py`, both already in the
+Scope list under N5; no file outside the Scope list is added, and the
+commit's list shrinks by three files (`protocol/api.json`,
+`protocol/generated-manifest.json`, `tools/r2-candidate-migration-pre-0027.json`).
+Step 4's "the commit's name list is N4's plus…" reads against the amended N4.
+New plant N4-B (below).
+
+*Built in the pass-2 scratch clone of `4effb5c` (this macOS machine).*
+
+* **Red then green, N4.** New case
+  `test_already_installed_refresh_updates_the_migration_profile_digest`
+  (`scripts/test_refresh_generation_pins.py`; `publish` with `run` mocked to
+  report no generated-file change): red against the unchanged refresher
+  (`FAIL migration profile digest not refreshed`: record still
+  `4444…`), green after `refresh_profile_digest` was added to
+  `scripts/refresh_generation_pins.py` (6 tests OK).
+* **Refresher re-run** (`run-heavy`, exit 0): `generation already installed`;
+  `tools/r2-candidate-migration.json` changed one line, `profile-sha256`
+  `42aa9617…` to `32af0ad1…`, equal to `shasum -a 256
+  schema/generation-profile.json` and to `mcpgen check`'s. `make
+  generate-check` exit 0.
+* **Defect found and fixed in pass 2's N9 work.** `test_cicd_contract.py`
+  failed twice (`unexplained leaf ci-npm: no obligation selects it`): the
+  profile's graph rule wants an obligation per leaf. Fixed in
+  `tools/cicd-profile.json` (already in Scope) with obligation
+  `preparation.ci-npm`; the test passes (52 tests). Two test literals
+  `11.20.0` (in `test_make_tasks.py`, `test_refresh_generation_pins.py`) broke
+  N3's `git grep` and were replaced by a value read from the fixture and
+  `0.0.0`; `git grep -n -F 11.20.0 -- ':!docs'` prints nothing (exit 1).
+* **0002 and 0020 notes.** The 0002 PLAN's line 197 carries the dated
+  annotation (N3); 0020's MADR S24 carries the dated note (N5, N4).
+* **Held hunks.** `docs/README.md` (rows 62 and 63) and, were it needed,
+  `CHANGELOG.md` (N10: no line) were not copied: 0025 also edits both. The
+  README hunk is in `held-docs-README.hunk.md` in the pass's evidence
+  directory.
+
+Commit P's files (sha256 of the real-tree file after copy-back; the two 0027
+records are edited in the real tree and hold their digest at hand-back):
+
+| File | sha256 |
+| :--- | :--- |
+| `tools/versions.json` | `a10debcd22b0e2b4bcb9070443c4e232630a6623dd142f74e30618379691bcb0` |
+| `schema/generation-profile.json` | `32af0ad15827bc863fae8e8d9d0fb4ab3ec6c1187ad6b128a6d0b84918cde451` |
+| `cmd/mcpgen/internal/profile/pins.go` | `cd9f50307087dfd4b0997931fb0d6947d3040a65355c63f625cec79ea531e786` |
+| `tools/r2-candidate-migration.json` | `cf7c7b6788d855189c456a013ae753bc981db0a6c64eef2089dd0b0a0953ffc0` |
+| `scripts/refresh_generation_pins.py` | `ab2457aa70f27bbd26cd6d418ebb19bdb15b00c9fedba15ebabcb7f626a2f45b` |
+| `scripts/test_refresh_generation_pins.py` | `c0e9696c7d2280aa886d62b4c82b3a7086bb397edcb0e87b87d98bd988418c75` |
+| `Makefile` | `46d7f65a814d3185900d422e89dc223b273bb83f524334632faa87134a8a2c63` |
+| `scripts/make_tasks.py` | `77ebe9323ce0664374ef39f561ab73676c411265cfa160dd6256ca89cc43e359` |
+| `tools/cicd-profile.json` | `08b64b202e045e7b3aab5baf71f1e2ebd3e134f91419b0bfb779fc6292a42e9e` |
+| `.github/workflows/verify.yml` | `2c3ca340a7347ff4b4112ed65f61809814635c4217f4f668d60ef10591d1fbd4` |
+| `scripts/verify_workflow.py` | `5528c7e7eb0a1e36159f9537f18d531068ac3f0cfe829a60693ef5901929b3f0` |
+| `scripts/test_make_tasks.py` | `236a04f63bf91a95e48e1207d82a63bdeab35374b2156d691e91e42e7fe8f596` |
+| `scripts/test_verify_workflow.py` | `66fb48c33b03d36bb0a577efb544e642befa83a84e1af1debd56fc86f8f2427c` |
+| `docs/decisions/0002-PLAN-build-schema-driven-mcp-framework.md` | `66f67701ad493c45b7cfbedd88e6c98c91de333e0b4b98779793f6170286e4af` |
+| `docs/decisions/0020-MADR-move-go-toolchain-pin-to-1-27-5.md` | `cd2fa7a7015a63e20aacf75a581f8c9f001639834bbbd9d2cf6bf4391891e715` |
+| the 0027 MADR and PLAN | edited in the real tree |
+| `docs/README.md` | held (hunk file) |
+
+`scripts/test_cicd_contract.py` is unchanged. Plants (scratch copies of the
+clone; harness `plants.py`; each caught):
+
+| Plant | Result |
+| :--- | :--- |
+| N1 (`versions.json` 12.2.2) | `FAIL setup.npm: want 12.2.2; got '12.2.3'` |
+| N3 (`11.20.0` in `prepare.py`) | `git grep` prints `scripts/prepare.py:4` |
+| N4 (pin moved, chain at HEAD) | `make generate-check` exit 2, `unreviewed-input` |
+| N4-B (digest update dropped) | new case fails `FAIL migration profile digest not refreshed` |
+| N5-A (`conformance.npm` unmasked) | `test_npm_pin_edit_alone_is_accepted` errors, `changes more than the Go pins` |
+| N5-B (whole `conformance` masked) | `FAIL node-pin accepted` |
+| N9-A (CI refusal removed) | `test_goal_refuses_outside_ci_and_never_calls_npm` errors |
+| N9-B (`race` sequence without the goal) | `test_verify_workflow.py` names the gate sequence |
+| N9-C (alias dropped) | `test_cicd_contract.py`: `Make goals and profile aliases differ: ['setup-ci-npm']` |
+
+9 of 9 caught. Gates (owner fast-track, 2026-12-20: each gate once, on one
+host; the three-host preflight waits for the push), all on this macOS machine,
+in the clone:
+
+| Gate | Exit |
+| :--- | :--- |
+| `make setup-network pre-add-check generate-check gate-selftest check-records markdownlint` (`pass setup.npm: 12.2.3`, `pass setup.conformance`) | 0 |
+| `run-heavy -- make conformance` | 0 |
+| `make inventory-check` | 0 |
+| the four test files, `verify_workflow.py` | 0 |
+
+The gate's two `FAIL vuln.*` lines are the selftest's planted-control output;
+the gate's exit is 0. The clone's `check-records` and `markdownlint` read the
+clone's HEAD docs; the real tree's records are checked at hand-back.
