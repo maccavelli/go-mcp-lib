@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"sync"
 	"testing"
 
 	mcp "github.com/maccavelli/go-mcp-lib/mcp"
@@ -107,7 +108,12 @@ func grantValue(request *mcp.ToolRequest) string {
 }
 
 func TestToolProgressReachesClient(t *testing.T) {
-	received := make(chan *p.ProgressNotificationParams, 4)
+	// The SDK delivers a call's response and its progress notification on
+	// different goroutines, so the notification may arrive after the call
+	// returns, and a late one must not reach the next subtest. Each subtest
+	// registers its own channel under its token; the callback routes by token
+	// and ignores tokens nobody registered.
+	var routes sync.Map // token text -> chan *p.ProgressNotificationParams
 	server := consumerServer(t, nil)
 	if err := mcp.AddTool(server, &mcp.ToolRegistration{Name: "progress"},
 		func(ctx context.Context, request *mcp.ToolRequest, _ map[string]any) (*p.CallToolResult, any, error) {
@@ -131,7 +137,12 @@ func TestToolProgressReachesClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	client, _ := consumerPair(t, server, &mcp.ClientOptions{Progress: func(_ context.Context, params *p.ProgressNotificationParams) {
-		received <- params
+		if params == nil {
+			return
+		}
+		if route, ok := routes.Load(fmt.Sprint(params.ProgressToken)); ok {
+			route.(chan *p.ProgressNotificationParams) <- params
+		}
 	}})
 	ctx := consumerDeadline(t)
 	stringToken, err := p.ProgressTokenFromString("step")
@@ -150,12 +161,16 @@ func TestToolProgressReachesClient(t *testing.T) {
 		name  string
 		token p.ProgressToken
 		want  string
+		value string
 	}{
-		{"string", stringToken, "step"},
-		{"integer", integerToken, "7"},
+		{"string", stringToken, "step", "1"},
+		{"integer", integerToken, "7", "2"},
 	}
 	for _, call := range calls {
 		t.Run(call.name, func(t *testing.T) {
+			received := make(chan *p.ProgressNotificationParams, 4)
+			routes.Store(call.want, received)
+			t.Cleanup(func() { routes.Delete(call.want) })
 			params := &p.CallToolRequestParams{
 				Name: "progress",
 				Meta: p.RequestMetaObject{ProgressToken: p.Present(call.token)},
@@ -163,13 +178,19 @@ func TestToolProgressReachesClient(t *testing.T) {
 			if _, err := client.CallToolWithParams(ctx, params); err != nil {
 				t.Fatalf("FAIL progress-%s: call: %v", call.name, err)
 			}
+			// The notification may land after the call returns: wait for this
+			// subtest's own. ctx is only a hang guard, bounded by the test
+			// timeout; no wall-clock deadline decides the result.
 			select {
 			case got := <-received:
-				if got == nil || fmt.Sprint(got.ProgressToken) != call.want {
+				if fmt.Sprint(got.ProgressToken) != call.want {
 					t.Errorf("FAIL progress-%s: client received %+v, want token %s", call.name, got, call.want)
 				}
-			default:
-				t.Errorf("FAIL progress-%s: client received no progress before the call returned", call.name)
+				if fmt.Sprint(got.Progress) != call.value {
+					t.Errorf("FAIL progress-%s: client received progress %v, want %s", call.name, got.Progress, call.value)
+				}
+			case <-ctx.Done():
+				t.Errorf("FAIL progress-%s: client received no progress notification (hang guard): %v", call.name, ctx.Err())
 			}
 		})
 	}

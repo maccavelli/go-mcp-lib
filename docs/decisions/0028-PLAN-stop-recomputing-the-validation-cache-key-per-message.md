@@ -982,3 +982,39 @@ hosts; G1 to G9 exit 0." Step 3's own stop rule, quoted: "Any other drift is a d
     present in this entry (1 hit, exit 1).
 16. Not done: nothing staged, nothing committed. The staging list is `staging-list-p2.txt` in the phase's scratch
     directory. Phase 4 waits for this phase's commit.
+
+### Deviation 2026-12-23: `TestToolProgressReachesClient` ordering race (found at the P3 commit's pre-add run)
+
+1. Found: `make pre-add-check` for the P3 commit failed once under load in `mcp/call_meta_progress_test.go`
+   (`TestToolProgressReachesClient`, "client received no progress before the call returned"). Evidence from the
+   diagnosis: the test checked once, with `select ... default`, right after `CallToolWithParams` returned. go-sdk
+   v1.8.0 delivers a call's response on the read loop and the notification on a separate goroutine
+   (`internal/jsonrpc2/conn.go:526-530` against `:631-646`), so the order is not guaranteed; one subtest's late
+   "step" token was read by the next subtest.
+2. Cause: a pre-existing ordering race in the test (row V21 of
+   `0024-MADR-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md`, case M12). It is not a P3
+   regression: 880 of 880 runs were clean at both P2 and P3, and with a 20 ms delay in the client's `Progress`
+   callback the test fails 5 of 5 at P2. The memo shares no request state.
+3. Decision, owner ruling 2026-12-23, verbatim: "Fix the test (Recommended)". That option read: "Wait for each
+   subtest's own notification instead of checking once, give each subtest its own channel, and show a planted
+   removal of the server's notify call still fails. One test file; recorded as a dated 0028 deviation pointing to
+   0024 V21." Scope gains `mcp/call_meta_progress_test.go` (test only; no library change). The 0024 MADR gets a dated
+   note on row V21; no decision changes, so no amendment.
+4. Done: each subtest registers its own channel under its token in a `sync.Map`; the client callback routes by token
+   and ignores tokens nobody registered; each subtest waits for its own notification, with the test context
+   (bounded by the test timeout) as a hang guard only, so no wall-clock deadline decides the result. The assertions
+   are the same (token value) plus the progress value (1 for the string token, 2 for the integer token), which the
+   old test did not check.
+5. Red to green with the probe (a 20 ms `time.Sleep` first in the `Progress` callback, applied to a scratch clone at
+   HEAD `4e82016`): the unfixed test, `-count=5`, exit 1, five times "FAIL progress-string: client received no
+   progress before the call returned" and the same for integer. The fixed test with the probe: `-count=200` exit 0;
+   `-race -count=200` exit 0; `go test -shuffle=on -count=20 ./mcp` exit 1 only on `TestSubscribeReadUpdate` (item 7),
+   with no failure of `TestToolProgressReachesClient`.
+6. Plant, scratch copy of the fixed test, no probe: both server `NotifyProgressWithParams` calls removed. Exit 1,
+   `-timeout 40s`: "FAIL progress-string: client received no progress notification (hang guard): context
+   deadline exceeded" and "FAIL progress-integer: call: mcp: cancelled: operation cancelled". The guard is the test
+   timeout (here shortened only so the plant ends quickly), not a deadline that decides a pass.
+7. Follow-up, not fixed here: `TestSubscribeReadUpdate` (`mcp/subscribe_test.go:107`, "FAIL resource update never
+   delivered") failed once in 20 shuffled runs at both P2 and P3 (and once in the run of item 5); it is a separate
+   pre-existing flake.
+8. Not done: nothing staged, nothing committed.
