@@ -1498,6 +1498,18 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestRedactMetaSDKPreDecode"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestValidationErrorsGolden"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestGeneratedCodecsMatchManifest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestGoldenDiffIsByteExact"
       }
     ],
     "generator": [

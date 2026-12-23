@@ -25,7 +25,8 @@ K16 and K17 are out of scope.
 In, by phase:
 
 * Phase 1: `mcp/cachekey_bench_test.go` (new), `protocol/cachekey_bench_test.go` (new),
-  `protocol/validation_errors_golden_test.go` (new), `protocol/testdata/validation-errors.golden` (new),
+  `protocol/validation_errors_golden_test.go` (new), ~~`protocol/testdata/validation-errors.golden` (new)~~
+  `internal/testdata/validation-errors.golden` (new; moved 2026-12-22, see the Phase P1, pass 2 entry),
   `protocol/generated_manifest_test.go` (new), `scripts/bench_medians.py` (new), `scripts/test_bench_medians.py`
   (new), the `SELFTESTS` tuple in `scripts/make_tasks.py` (one added name, nothing else), and
   `tools/test-inventory.json`.
@@ -38,7 +39,9 @@ In, by phase:
   `tools/r2-candidate-migration-pre-0028.json`, if the check asks for a migration as it did for 0024; the
   generator test anchors Phase 0 step 5 lists (from `cmd/mcpgen/candidate_runtime_test.go`,
   `cmd/mcpgen/internal/emit/repair_test.go` and `cmd/mcpgen/internal/emit/testdata/`, and only those that pin the
-  changed template lines); `protocol/binding_memo_test.go` (new); the fresh-adapter leg added to
+  changed template lines); `cmd/mcpgen/internal/emit/compiler.go:32` (reserve `newProtocolAdapter`, `bindingMemo` and
+  `memoAfterGenerationRead`; amended 2026-12-22, Q8) with one generator test that a definition named like one of them
+  is refused; `protocol/binding_memo_test.go` (new); the fresh-adapter leg added to
   `protocol/validation_errors_golden_test.go`; `tools/test-inventory.json`; `docs/architecture.md:181-187`.
 * Phase 4: `CHANGELOG.md` (`[0.2.1]`).
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
@@ -210,7 +213,8 @@ Exit criterion: no blocker; drift, counts, the generator pin list and the invent
    prints `FAIL` on the count.
 4. `protocol/validation_errors_golden_test.go` (package `protocol`): `TestValidationErrorsGolden` drives
    `validateBinding` twice per case and writes, per call, `<case> <pointer> <call> <%q of err.Error()>` lines; the
-   whole output is compared byte for byte with `protocol/testdata/validation-errors.golden`. Cases, at least one
+   whole output is compared byte for byte with ~~`protocol/testdata/validation-errors.golden`~~ `internal/testdata/validation-errors.golden`
+   (path amended 2026-12-22), read through the relative path `../internal/testdata/validation-errors.golden`. Cases, at least one
    per class: wrong type, missing required member, unknown member where refused, enum or const mismatch, `allOf` /
    `oneOf` errors, a pattern or format failure, and a nested failure that names a deep location; over
    `#/$defs/TextContent`, `ImageContent`, `ResourceLink`, `EmbeddedResource`, `CallToolRequestParams`,
@@ -302,7 +306,7 @@ PL16, PL23, PL24 and PL26 caught; G10 exit 0 on both hosts; G1 to G9 exit 0.
    MODULE=generator`, exit 0.
 5. Add the fresh-adapter leg to `TestValidationErrorsGolden`: the same cases against `newProtocolAdapter()` and a
    new memo, so call 1 is a true miss and call 2 a memo hit; both legs compare against the unchanged golden.
-   `git diff -- protocol/testdata/validation-errors.golden` is empty (K19).
+   `git diff -- internal/testdata/validation-errors.golden` is empty (K19; path amended 2026-12-22).
 6. `go test -count=1 ./protocol ./internal/validation ./mcp` on the session host, exit 0. Record the wall time of
    `TestMemoBoundedByBindings` (it compiles all 155 bindings; the MADR measured 838 ms and 820 MB allocated) under
    `go test -race` once; if it threatens the race leaf's bound (`gate_common.RACE_TIMEOUTS`, runtime 1,200 s), stop
@@ -541,7 +545,7 @@ the Scope's three places stops for the owner."
 Result: no cited fact changed; no blocker to the phase's own exit criterion. One scope gap found (step 5), carried as
 Q8. `git status --porcelain` lists only this pair, its README rows and no other path.
 
-**Q8, generator namespace reservation (open; blocks Phase 3 step 2).** Options: 1. (Recommended) Amend the Scope
+**Q8, generator namespace reservation (ruled 2026-12-22: option 1; owner, quoted: "Allow P3 to reserve them (Recommended)"; the Scope's Phase 3 list is amended the same day; the MADR names no file scope in any row, so it is not amended).** Options: 1. (Recommended) Amend the Scope
 and MADR: Phase 3 also edits `cmd/mcpgen/internal/emit/compiler.go:32` to reserve `newProtocolAdapter`, `bindingMemo`
 and `memoAfterGenerationRead`, with one generator test that a definition named like one of them is refused; cost: one
 more file and one test in Phase 3, still `mcpgen check` gated. 2. Keep the Scope as written and add no reservation;
@@ -550,3 +554,95 @@ with `bindingMemo`), so not recommended. 3. Fold the helpers into the existing r
 method set on its type): no new top-level names, no generator source edit; cost: the template becomes less direct and
 the unit tests reach the memo through `schemaState`, a variable, so `newProtocolAdapter()` for fresh adapters in the
 golden's second leg (Phase 3 step 5) needs another seam.
+
+Ruled 2026-12-22: option 1 (see the Q8 heading). Scope amended the same day.
+
+### Phase P1, pass 1 (2026-12-22)
+
+Stop rule of the phase, quoted: "The P1 baseline must land within 10% of the MADR's baseline ... otherwise the targets
+rest on other numbers than this tree's, and the phase stops for the owner." Exit criterion: "no blocker; K3 ..., K18's
+test and K19's golden in place and green; PL20, PL21 and PL28 caught; the baseline recorded under the noise rule; G1
+to G9 exit 0."
+
+Status: stopped at G1 on an unexpected state (deviation below). Not complete; nothing staged.
+
+1. Q8 ruled and the Scope amended (above). The MADR names no file scope in any row: not amended.
+2. Written: `mcp/cachekey_bench_test.go` and `protocol/cachekey_bench_test.go` (the probe's files, unchanged),
+   `scripts/bench_medians.py`, `scripts/test_bench_medians.py` (8 cases; added to `SELFTESTS`),
+   `protocol/validation_errors_golden_test.go`, `protocol/testdata/validation-errors.golden` (32 lines, 16 cases, 2
+   calls each), `protocol/generated_manifest_test.go`, two `tools/test-inventory.json` entries (runtime, package
+   `protocol`). Benchmarks are not inventoried: `go test -json` never runs them.
+3. Golden capture, at the unchanged source (equal to `df4858a`'s): the validator lists sibling failures in map order, so
+   the first capture's case `nested-error` (a bad code and a bad message) differed between two runs of the unchanged
+   tree. Replaced by single-failure bodies; the same fix for `missing-required-params` and `allof-data` (renamed
+   `missing-required-name`, `allof-data`). No protocol binding refuses an unknown member (no top-level
+   `additionalProperties: false`), so the case `unknown-member` became `missing-required-members`. Final capture
+   exit 0; then `-count=300` exit 0 and two single runs exit 0.
+4. Baseline, ten runs on the macOS host through `run-on-host --no-wsl --host <macos-host>`, noise rule met on the first set
+   (every B/op and allocs/op spread at most 0.6%; ns/op spread at most 6.0%):
+
+   | Benchmark | ns/op | B/op | allocs/op | MADR B/op | MADR allocs/op |
+   | :--- | ---: | ---: | ---: | ---: | ---: |
+   | `BenchmarkValidateBinding` | 239,793 | 267,745 | 113 | 267,820 | 113 |
+   | `BenchmarkToolsCall` | 4,593,853.5 | 6,201,300 | 4,282 | 6,196,930 | 4,280 |
+   | `BenchmarkToolsCallRejected` | 4,292,227.5 | 5,749,463.5 | 3,724.5 | 5,745,498 | 3,722 |
+   | `BenchmarkToolsList` | 8,128,756.5 | 9,777,000 | 14,328 | 9,779,259 | 14,322 |
+   | `BenchmarkToolsCallParallel` | 4,194,786 | 5,441,315.5 | 4,468.5 | 5,419,019 | 4,469 |
+
+   Every gated median is within 0.5% of the MADR's. Parallel against serial: 4,593,853.5 / 4,194,786 = 1.095x
+   (MADR 1.09x).
+5. Plants, each on a scratch copy of the tree, one at a time: PL20 (one byte inside a comment of
+   `protocol/codecs.go`): `mcpgen check` exit 1, "terminal output changed: codecs.go"; `TestGeneratedCodecsMatchManifest`
+   exit 1, "FAIL codecs.go: SHA-256 ... differs from the manifest's 6ca49baa...". (A first form that changed an
+   identifier failed the test by a build error, so it discriminated nothing and was replaced.) PL21 (`RFC 3986` to
+   `RFC 3987` in `internal/validation/locations.go`): `TestValidationErrorsGolden` exit 1, "FAIL format-uri: golden
+   line 21 differs". PL28: the self-test exit 0 on the real script; with the noise limit raised, the count check
+   removed or the target verdict forced to PASS, the self-test exits 1 in each; the CLI on scratch fixtures prints
+   `NOISY BenchmarkX B/op` (12.0% spread, exit 1), `FAIL BenchmarkX B/op median 1000 <= 999` (exit 1) and `FAIL
+   BenchmarkX count=[9] want 10` (exit 1).
+6. Deviation, found at G1 (`make pre-add-check`, exit 2): `TestRepairA13Recovery` and
+   `TestCLIChildBudgetExhaustionIsReported` in `cmd/mcpgen` fail with `read .../protocol/testdata: is a directory`
+   (`cmd/mcpgen/cli_publication_test.go:424` and `:626` call `protocolSnapshot`, `:402-419`, which reads every
+   non-dot entry of the scratch repository's `protocol/` as a file). The Scope places the golden at
+   `protocol/testdata/validation-errors.golden`; a directory under `protocol/` breaks the generator's tests. Gates G2 to
+   G9 were not run on this tree (a driver started them; it was stopped). Decision needed, with options in the
+   hand-back.
+
+### Phase P1, pass 2 (2026-12-22)
+
+Owner ruling on pass 1's deviation (item 6), 2026-12-22, verbatim: "internal/testdata/ (Recommended)".
+
+1. Scope amended (Phase 1 list, step 4 of Phase 1, step 5 of Phase 3) and the MADR's K19 row annotated: the golden is
+   `internal/testdata/validation-errors.golden`, read by `TestValidationErrorsGolden` through the relative path
+   `../internal/testdata/validation-errors.golden` (a `go test` of `./protocol` runs in `protocol/`). `protocol/testdata/`
+   removed. Nothing under `protocol/` but Go files and the manifest remains for `protocolSnapshot` to read.
+2. Recaptured at the unchanged source (HEAD `c39819d`; no source file changed) with `go test -count=1 -run
+   '^TestValidationErrorsGolden$' ./protocol -update-golden`, exit 0. Byte identity with pass 1's file (kept as a copy
+   before the move): `cmp` exit 0; SHA-256 `aa638517...3860b1` for both. Then `-count=2` exit 0.
+3. Pass 1's replaced cases are kept (item 3 of pass 1: `nested-error`, `missing-required-name`, `allof-data` and
+   `missing-required-members`, each reduced to one failing place): the validator lists sibling failures in map
+   order, so a case with two failing siblings differs between runs of the same tree and a golden containing one could
+   not be deterministic. They are not a loosened assertion; each case still fails exactly one place and the whole
+   text is compared byte for byte.
+4. Gates, each on the final tree, one at a time on this macOS machine (the goals run through `run-heavy`), exit status:
+   G1 `make pre-add-check` 0 (pass 1: 2); G2 `make coverage-check` 0 (87.0%); G3 `make race` 0 (3174 tests under
+   `-race`); G4 `make conformance` 0; G5 `make generate-check` 0; G7 `make gate-selftest` 0 and `make cicd-inspect` 0;
+   also `make build-check` 0 and `make lint-selftest` 0; G9 `go mod tidy -diff` with `GOWORK=off GOPROXY=off` in `.` 0
+   and in `cmd/mcpgen` 0, and `git diff 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` empty. G6
+   `make inventory-check` 0; G8 `make check-records` 0, `make markdownlint` 0 and `make docs-check` 0 (run on the
+   tree with this entry in place).
+5. Plants, each on a scratch copy of the final tree: PL20 `mcpgen check` exit 1 ("terminal output changed: codecs.go")
+   and `TestGeneratedCodecsMatchManifest` exit 1 ("FAIL codecs.go: SHA-256 ... differs from the manifest's 6ca49baa...");
+   PL21 `TestValidationErrorsGolden` exit 1 ("FAIL format-uri: golden line 21 differs", and line 22), so the moved
+   file is the one read; PL28 self-test green exit 0, three plants each exit 1, CLI steady 0, noisy 1, over 1, short 1.
+6. Benchmarks not rerun: no benchmark file changed since pass 1; the medians in pass 1 item 4 stand.
+7. Not done: nothing staged, nothing committed; staging list at `staging-list.txt` in the phase's scratch directory.
+8. 2026-12-22, review finding (Minor, binding under K19): the golden comparison split on newline and padded the shorter
+   side, so a golden that lost its final newline or gained trailing blank lines still passed. `goldenDiff` now returns
+   early on `got == want`, keeps the line loop to name the differing case, and always ends with a byte-length
+   difference, so any remaining mismatch fails. New `TestGoldenDiffIsByteExact` (inventoried) pins the comparison.
+   Red first, on a scratch copy: the golden without its final newline, and with two blank lines appended, each fail
+   `TestValidationErrorsGolden` (exit 1, "FAIL golden bytes differ: got 9098 bytes, want 9100 bytes" and "want 9097").
+   PL21b, the closing byte comparison removed (the padding loop alone): `TestGoldenDiffIsByteExact` exit 1 on the
+   lost-newline and blank-line cases; the same plant leaves `TestValidationErrorsGolden` green on the stripped golden
+   (exit 0), which is the old bug.

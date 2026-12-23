@@ -36,7 +36,7 @@ HEAVY_LEAVES = {"generated", "selftest", "setup", "lint-controls", "coverage", "
 ORCHESTRATORS = {"preflight"}
 SELFTESTS = ("test_gate.py", "test_r2_evidence.py", "test_make_tasks.py", "test_library_layout.py",
              "test_coverage_report.py", "test_conformance.py", "test_ci_summary.py", "test_verify_workflow.py",
-             "test_cicd_contract.py", "test_cicd_receipt.py", "test_refresh_generation_pins.py")
+             "test_cicd_contract.py", "test_cicd_receipt.py", "test_refresh_generation_pins.py", "test_bench_medians.py")
 GOALS = {**MODULE_GOALS, **LEAF_GOALS}
 
 
