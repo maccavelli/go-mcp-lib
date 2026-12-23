@@ -1018,3 +1018,84 @@ hosts; G1 to G9 exit 0." Step 3's own stop rule, quoted: "Any other drift is a d
    delivered") failed once in 20 shuffled runs at both P2 and P3 (and once in the run of item 5); it is a separate
    pre-existing flake.
 8. Not done: nothing staged, nothing committed.
+
+### Phase P4, pass 1 (2026-12-23)
+
+Approval: the owner's word of 2026-12-22 covers Phases 0 to 4 ("Approve; run P0-P4 (Recommended)"); on 2026-12-23
+the owner said to resume all work. HEAD `0f4eb9e`: the Phase 3 commit `4e82016` plus the test fix of the deviation
+above (`mcp/call_meta_progress_test.go` only), so the benchmarked source is the Phase 3 commit's. Stop rule of the
+phase, quoted: "Exit criterion: every target met under the noise rule; PL02 and PL03 caught; the API diff empty; the
+CHANGELOG entry reads back; G1 to G9 exit 0." Step 1's own rule, quoted: "A missed target is a deviation: stop and
+prompt, never loosen."
+
+Status: built, every exit criterion met; nothing staged, nothing committed.
+
+1. Re-ground at `0f4eb9e`. `git diff --name-only 9b1ba22 HEAD` names only Scope files and records (Phases 1 to 3,
+   `mcp/call_meta_progress_test.go` and the 0024 MADR's V21 note from the deviation above). `scripts/bench_medians.py`
+   takes the `--target` form of step 1; `CHANGELOG.md` holds an empty `## [Unreleased]` above `## [0.2.0] -
+   2026-12-21`; `v0.2.0` is an annotated tag peeled to `bc047aa`; `TestOwnedPublicAPI` is at
+   `mcp/api_external_test.go:19`; 0024's V41 rule (MADR row V41) is as cited. No cited fact changed.
+2. Step 1, the targets, red to green. Red: the eight targets over Phase 1's baseline log exit 1, every target `FAIL`
+   (for example "FAIL BenchmarkToolsCall B/op median 6201300 <= 620000", "FAIL BenchmarkValidateBinding allocs/op
+   median 113 <= 45"). Green: one set of ten runs on this macOS machine (the baseline host) through `run-on-host
+   --no-wsl --host`, `env GOWORK=off go test -run '^$' -bench . -benchmem -count 10 ./protocol ./mcp`, exit 0; the
+   command of step 1 exit 0, every target `PASS`. Noise rule met on the first set: B/op and allocs/op spread at most
+   0.1%; ns/op spread at most 5.3% (printed, not judged).
+
+   | Benchmark | ns/op | B/op | allocs/op | Target B/op | Target allocs/op | Baseline ns/op | Baseline B/op | Baseline allocs/op |
+   | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+   | `BenchmarkValidateBinding` | 2,400.5 | 2,519 | 39 | ≤ 3,000 | ≤ 45 | 239,793 | 267,745 | 113 |
+   | `BenchmarkToolsCall` | 324,418.5 | 549,551 | 2,859 | ≤ 620,000 | ≤ 3,000 | 4,593,853.5 | 6,201,300 | 4,282 |
+   | `BenchmarkToolsCallRejected` | 294,237.5 | 560,515.5 | 2,436 | ≤ 620,000 | ≤ 2,600 | 4,292,227.5 | 5,749,463.5 | 3,724.5 |
+   | `BenchmarkToolsList` | 1,371,189 | 1,507,307.5 | 12,050 | ≤ 1,700,000 | ≤ 12,700 | 8,128,756.5 | 9,777,000 | 14,328 |
+   | `BenchmarkToolsCallParallel` | 119,240.5 | 549,967.5 | 2,863.5 | not gated | not gated | 4,194,786 | 5,441,315.5 | 4,468.5 |
+
+   Parallel against serial: 324,418.5 / 119,240.5 = 2.72x, against the baseline's 1.095x. The gated medians are
+   within 0.1% of Phase 3 pass 2's set (item 13) and of the MADR's prototype B.
+3. Step 2, PL03 (K3, K11): a scratch clone of `0f4eb9e` with the memo bypassed (a planted package variable makes
+   every lookup miss) and `cacheKey`'s registry loop restored as at `df4858a` (each registered resource's URI, body and
+   flag appended to the hashed tuple); `go vet` of both packages exit 0; one set through the same command, exit 0;
+   the command of step 1 exit 1, all eight targets `FAIL`, among them "FAIL BenchmarkToolsCall B/op median 6196906.5
+   <= 620000" and "FAIL BenchmarkValidateBinding B/op median 267594.5 <= 3000". Caught. Its medians are back at the
+   baseline (6,196,906.5 B and 4,317 allocations per `tools/call`).
+4. Step 3, K2: scratch clones of `v0.2.0` and `0f4eb9e`; `go doc -all` (with `GOWORK=off GOPROXY=off`) for every
+   package `go list ./...` prints outside `internal/` and `cmd/` (`codec`, `mcp`, `protocol`, `transport`), each to a
+   scratch file, compared with `git diff --no-index`: all four identical, exit 0. PL02: a scratch copy of the HEAD
+   clone with one exported function (`func PL02Plant() int`) added in `protocol`: exit 1, "FAIL
+   github.com/maccavelli/go-mcp-lib/protocol: go doc -all differs", the diff showing the planted function and its
+   comment. Caught. `TestOwnedPublicAPI` is green in G1.
+5. Step 4: `CHANGELOG.md` gains `## [0.2.1] - 2026-12-23` under the empty `## [Unreleased]`: the MADR linked by full
+   filename, the sentence that no exported declaration of `v0.2.0` is added, removed or changed, and one `### Changed`
+   item (the cache keyed per binding with a registry digest, the generation-checked memo, unchanged error text, and
+   `tools/call` at 6,201,300 B and 4,282 allocations before, 549,551 B and 2,859 after). Dated 2026-12-23, the day the
+   owner is expected to commit; Phase 5 step 3 compares it with C's committer date (0024's V41). Read back in full.
+6. Step 5: the release notes are drafted from the `[0.2.1]` entry to `v0.2.1-notes.txt` in the phase's scratch
+   directory, for the owner; not committed.
+7. Step 6: `git diff --name-only 9b1ba22` names only Scope files and records (item 1's list, plus `CHANGELOG.md`,
+   `docs/README.md` and this PLAN). Gates, one at a time, on this macOS machine (the `make` goals queue themselves
+   through `run-heavy`), on the final tree, exit status:
+   * G1 `make pre-add-check` 0.
+   * G2 `make coverage-check` 0.
+   * G3 `make race` 0.
+   * G4 `make conformance` 0.
+   * G5 `make generate-check` 0.
+   * G6 `make inventory-check` 0.
+   * G7 `make gate-selftest` 0 and `make cicd-inspect` 0.
+   * G8 `make check-records`, `make markdownlint` and `make docs-check`, run with this entry in place: see item 8.
+   * G9 `go mod tidy -diff` with `GOWORK=off GOPROXY=off` exits 0 in `.` and in `cmd/mcpgen`, with empty output; `git
+     diff --exit-code 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` exits 0.
+   * The steps of `.github/workflows/verify.yml` run locally: `make setup-network` 0; `pre-add-check`,
+     `coverage-check`, `race` and `conformance` are G1 to G4. `python3 scripts/ci_summary.py native --goos darwin
+     --goarch arm64 --go 1.27.5 --cgo 0` exited 1 ("FAIL native: CGO_ENABLED is '1', want '0'") when run without the
+     workflow's environment; the workflow sets `CGO_ENABLED: "0"` and `GOTOOLCHAIN: local` for every job, and with
+     those two set the same command exits 0 ("pass native: darwin/arm64 go1.27.5 CGO_ENABLED=0"). The `make` goals set
+     both for their children themselves (`scripts/gate_common.py:79`). Not run: `make setup-ci-npm`, which refuses off a
+     CI runner by design (`scripts/make_tasks.py:109`); `ci_summary.py summary`, which reads the CI jobs' results from
+     `CI_NEEDS`; and the Linux and Windows legs, which are Phase 5's `make preflight` (owner ruling of 2026-12-20: full
+     host runs before pushes only). `TestSubscribeReadUpdate` did not fail in any gate of this pass.
+8. G8, run with this entry in its final form: `make check-records` 0, `make markdownlint` 0 and `make docs-check` 0.
+   Identifier scan over every path in `git status --porcelain` (3 paths), for the local account name, the host
+   aliases, the Windows and Linux user directories and absolute scratch paths: 0 hits. The scan was seen to fail first
+   on a control term present in this entry (1 hit, exit 1).
+9. Not done: nothing staged, nothing committed; the `v0.2.1` tag and Phase 5 wait for the owner. The staging list is
+   `staging-list.txt` in the phase's scratch directory. The commit of this phase is the candidate C.

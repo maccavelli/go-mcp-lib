@@ -16,6 +16,24 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+The decision record for this release is
+[0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md](docs/decisions/0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md).
+No exported declaration of `v0.2.0` is added, removed or changed.
+
+### Changed
+
+- The protocol validation cache is keyed per binding, and its key carries a
+  digest of the registered schemas kept with the registry, so a lookup no
+  longer re-encodes and hashes the 181,976-byte protocol schema. Repeated
+  messages reuse a generation-checked memo of each binding's compilation and
+  take no adapter lock; a registration since a compile makes the next message
+  compile again, and a failed compilation is not kept. Validation error text
+  is unchanged. Measured with the repository's benchmarks over the in-memory
+  transport (median of 10 runs on one host), a `tools/call` round trip went
+  from 6,201,300 B and 4,282 allocations to 549,551 B and 2,859 allocations.
+
 ## [0.2.0] - 2026-12-21
 
 The decision record for the result helpers, the frame-following codec and the
