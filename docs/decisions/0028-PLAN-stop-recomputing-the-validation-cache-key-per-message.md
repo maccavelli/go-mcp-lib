@@ -646,3 +646,110 @@ Owner ruling on pass 1's deviation (item 6), 2026-12-22, verbatim: "internal/tes
    PL21b, the closing byte comparison removed (the padding loop alone): `TestGoldenDiffIsByteExact` exit 1 on the
    lost-newline and blank-line cases; the same plant leaves `TestValidationErrorsGolden` green on the stripped golden
    (exit 0), which is the old bug.
+
+### Phase P2, pass 1 (2026-12-22)
+
+Approval: the owner's word of 2026-12-22 covers Phases 0 to 4 ("Approve; run P0-P4 (Recommended)"). HEAD `36b7005`
+(Phase 1). Stop rule of the phase, quoted: "Exit criterion: no blocker; every Phase 2 row tested and green; PL01, PL04,
+PL06, PL07, PL10, PL11, PL13, PL14, PL16, PL23, PL24 and PL26 caught; G10 exit 0 on both hosts; G1 to G9 exit 0."
+
+Status: built, every exit criterion met; nothing staged.
+
+1. Red first. New `internal/validation/cache_test.go` (`TestCompileHitReadsNoRegistryBody`,
+   `TestCompiledCacheReplaceInPlace` with cases `late-registrations` (N = 8), `changed-content` and
+   `full-cache-replacement`, `TestReplacedEntryStaysUsable`, `TestConcurrentCompileDuringRegistration`,
+   `TestIdenticalBodiesKeepTwoIdentities`) and `mcp/tool_schema_cache_test.go` (`TestReAddedToolUsesNewSchema`,
+   `TestIdenticalToolSchemasIndependent`), run on a scratch clone of `36b7005` with stub accessors (`Generation`
+   returns 0; `CompileHits` and `Entries` read the old maps), exit 1:
+   * `TestCompileHitReadsNoRegistryBody`: "FAIL compile hit read a registry body: 20 of 20 hits recomputed the key from
+     registry bodies".
+   * `TestCompiledCacheReplaceInPlace/late-registrations`: "the compiled map holds 6 entries, want 3" after the first
+     late registration, rising to 27 after the eighth (N+1 per identity), and the stub's generation 0 against 1 to 9.
+   * Also red, not listed in step 1, both for the reason K21 states: `changed-content` ("holds 3 entries, want 1": the
+     old map keeps one entry per body) and `full-cache-replacement` ("replacement refused in a full cache": the old
+     bound counts content keys, not identities).
+   * Green, as characterizations: `TestReplacedEntryStaysUsable`, `TestConcurrentCompileDuringRegistration`,
+     `TestIdenticalBodiesKeepTwoIdentities`, `TestReAddedToolUsesNewSchema`, `TestIdenticalToolSchemasIndependent`.
+
+   How K4's test counts: before each of 20 calls it replaces every registered body with different bytes, under
+   `a.mu`. A hit that reads any registry body then computes another key and misses, so the number of misses is the
+   number of registry-body reads on a hit. No counter was added to production code.
+2. `internal/validation/validation.go`: `Adapter` gains `digest` (SHA-256 of the JSON tuple of every resource's URI,
+   body and protocol flag in URI order, `registryDigest`) and `generation` (`atomic.Uint64`), both set in `register`
+   under `a.mu` with the registry map. The compiled map is `map[string]compiledEntry` keyed by caller identity. An
+   entry holds the content key (SHA-256 of the profile version, canonical URI, body and digest), the generation and
+   digest it was compiled under, and the `*Compiled`. A hit needs an equal key, generation and digest. Any mismatch
+   compiles and replaces the entry in place, never writing through the old `*Compiled`. `maxCache` refuses only a new
+   identity. `cacheKey(canonical, body)` reads only the stored digest. The caller identity left the hashed tuple
+   because it is now the map key; the K21 content key names the remaining four parts. Accessors: `Generation()` (an
+   atomic load), `CompileHits(identity)` and `Entries()` (under `a.mu`). The doc comments on `Adapter` and `Compile`
+   state the content key, the generation and replace-in-place.
+3. `go test -count=1 ./internal/validation ./mcp` exit 0; `./protocol` exit 0. Every step 1 test is green, and so is
+   `TestRepairA16ValidationProfile` (all seven subtests). `git diff -- internal/validation/repair_test.go` and
+   `git diff -- internal/testdata/validation-errors.golden` are both empty (K5, K6, K19).
+4. Plants, each on a scratch copy of the built tree and each seen failing. PL04, PL06 and PL10 ran on this macOS
+   machine. The rest ran on the Windows laptop through `run-on-host`, moved there by the coordinator to spread runs
+   across hosts.
+   * PL04 (`cacheKey` rebuilds the digest per call): `TestCompileHitReadsNoRegistryBody` exit 1, "20 of 20 hits
+     recomputed the key from registry bodies".
+   * PL06 (the body left out of the content key): `content-bound-cache` exit 1, "FAIL changed schema reused stale
+     compilation".
+   * PL07 (no digest in the key, and no generation or digest compared): `immutable-schema-and-registry` exit 1,
+     "repair_test.go:50: FAIL registry identity absent from cache key". The first form left `encoding/hex` unused and
+     failed to build, which discriminated nothing, so it was replaced by a form that builds.
+   * PL10 (`prepareSchema` reuses a schema cached by tool name): `TestReAddedToolUsesNewSchema` exit 1, "FAIL second
+     registration, integer: accepted=false".
+   * PL11 (`register` writes the digest from a goroutine, outside `a.mu`): `TestConcurrentCompileDuringRegistration`
+     under `-race`, `GOMAXPROCS=2`, count 1, exit 1, "WARNING: DATA RACE": the read in `cacheKey` (called from
+     `Compile`) against the planted goroutine's write in `register`.
+   * PL13 (the compiled map keyed by the content key alone): `TestIdenticalBodiesKeepTwoIdentities` exit 1, "FAIL two
+     identities with one body share a compiled entry".
+   * PL14 (tool registrations share one schema per body, and `RemoveTools` drops it): `TestIdenticalToolSchemasIndependent`
+     exit 1, "FAIL right after removal, valid: accepted=false".
+   * PL16 (a replacement refused when the map is full): `full-cache-replacement` exit 1, "FAIL replacement refused in
+     a full cache".
+   * PL23 (old entries kept under identity plus content key): `late-registrations` exit 1, "holds 27 entries, want 3".
+   * PL24 (the replacement written through the old `*Compiled`): `TestReplacedEntryStaysUsable` exit 1, "FAIL changed
+     content returned the held handle".
+   * PL26 (the compiled map keyed by the document's Go pointer): `late-registrations` exit 1, "holds 6 entries, want
+     3".
+5. G10: `GOMAXPROCS=2 go test -race -count=50 -run
+   '^(TestConcurrentCompileDuringRegistration|TestRepairA16ValidationProfile)$/^concurrent-compile$' ./internal/validation`
+   through `run-on-host --no-wsl --race`. On this macOS machine: exit 0, 50 of 50 passes of each, no `DATA RACE`. On
+   the Linux machine: exit 0, 50 of 50 passes of each, no `DATA RACE`.
+6. PL01 (K1), one benchmark set of this tree (option A alone) on this macOS machine through `run-on-host --host`, as
+   in Phase 1 step 8, then `bench_medians.py` with the eight targets: exit 1. The noise rule held on the first set:
+   every B/op and allocs/op spread is at most 0.5%, and ns/op spread is at most 4.8% (printed, not judged). As
+   expected, the A-only tree fails the A+B targets: `FAIL` on `BenchmarkToolsCall` allocs/op (4,016 against 3,000) and
+   B/op, on `BenchmarkToolsCallRejected` (both metrics), on `BenchmarkToolsList` allocs/op and on
+   `BenchmarkValidateBinding` (both metrics). Only `BenchmarkToolsList` B/op passes. The medians, against the MADR's
+   prototype A (the A-only figures):
+
+   | Benchmark | ns/op | B/op | allocs/op | Prototype A B/op | Prototype A allocs/op |
+   | :--- | ---: | ---: | ---: | ---: | ---: |
+   | `BenchmarkValidateBinding` | 8,711.5 | 6,583.5 | 99 | 6,834 | 105 |
+   | `BenchmarkToolsCall` | 446,024.5 | 633,252.5 | 4,016 | 638,122 | 4,130 |
+   | `BenchmarkToolsCallRejected` | 405,945.5 | 636,558.5 | 3,475 | 640,696 | 3,577 |
+   | `BenchmarkToolsList` | 1,555,972 | 1,641,892 | 13,867 | 1,650,187 | 14,048 |
+   | `BenchmarkToolsCallParallel` | 180,508.5 | 628,631 | 4,022 | 634,361 | 4,142 |
+
+   Every gated A-only median is at or below prototype A's. Parallel against serial is 446,024.5 / 180,508.5 = 2.47x,
+   against the baseline's 1.09x. This set gates nothing else; Phase 4 measures A+B.
+7. Docs: `docs/architecture.md`, "Qualified validation profile": the cache-key sentence now says one entry per caller
+   identity, keyed by the profile version, canonical URI, schema bytes and a registry digest kept with the registry
+   (recomputed, with a registration generation, on each registration), with no registered body read on a lookup and
+   replacement in place. Read back.
+8. Inventory: the seven new top-level tests are in `tools/test-inventory.json` (runtime). Gates, one at a time, on
+   this macOS machine. The goals queue themselves through `run-heavy`.
+   * G1 `make pre-add-check` 0 (lint 0 issues in both modules).
+   * G2 `make coverage-check` 0 (87.0%).
+   * G3 `make race` 0 (runtime 3185 and generator 616 tests under `-race`).
+   * G4 `make conformance` 0.
+   * G5 `make generate-check` 0.
+   * G6 `make inventory-check` 0.
+   * G7 `make gate-selftest` 0 and `make cicd-inspect` 0.
+   * G8 `make check-records` 0 and `make markdownlint` 0, run with this entry in place.
+   * G9 `go mod tidy -diff` with `GOWORK=off GOPROXY=off` exits 0 in `.` and in `cmd/mcpgen`, with empty output.
+     `git diff 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is empty.
+9. Not done: nothing staged, nothing committed. The staging list is `staging-list.txt` in the phase's scratch
+   directory. Phase 3 (the generated memo) waits for this phase's commit.

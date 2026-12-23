@@ -181,10 +181,15 @@ CGO is enabled only for separately queued race tests on an eligible host.
 ## Qualified validation profile
 
 The canonical adapter accepts the complete Draft 2020-12 dialect and resolves
-references exclusively through immutable registered snapshots. Cache keys bind
-schema bytes, caller identity, canonical URI, the complete registry snapshot and
-the profile version. Registry and compilation retention are bounded; concurrent
-first compilations share one immutable result. Missing compiled handles reject.
+references exclusively through immutable registered snapshots. The compilation
+cache holds one entry per caller identity. Each entry's key binds the profile
+version, canonical URI, schema bytes and a registry digest kept with the
+registry, recomputed with a registration generation on every registration; a
+lookup reads no registered body. Changed schema bytes or a later registration
+compile again and replace that identity's entry in place; a handle already held
+keeps working. Registry and compilation retention are bounded, compilations
+counted per identity; concurrent first compilations share one immutable result.
+Missing compiled handles reject.
 
 Application `format` and content keywords remain annotations. Only the exact
 reviewed protocol input activates mandatory URI, RFC 6570 template and canonical

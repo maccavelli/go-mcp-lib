@@ -1510,6 +1510,34 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/protocol",
         "test": "TestGoldenDiffIsByteExact"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestCompileHitReadsNoRegistryBody"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestCompiledCacheReplaceInPlace"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestReplacedEntryStaysUsable"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestConcurrentCompileDuringRegistration"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/validation",
+        "test": "TestIdenticalBodiesKeepTwoIdentities"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestReAddedToolUsesNewSchema"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestIdenticalToolSchemasIndependent"
       }
     ],
     "generator": [
