@@ -189,7 +189,12 @@ lookup reads no registered body. Changed schema bytes or a later registration
 compile again and replace that identity's entry in place; a handle already held
 keeps working. Registry and compilation retention are bounded, compilations
 counted per identity; concurrent first compilations share one immutable result.
-Missing compiled handles reject.
+Missing compiled handles reject. Generated protocol bindings keep a memo of one
+compilation per binding pointer, stored with the registry generation read
+before it was compiled; a repeated message whose entry's generation equals the
+adapter's validates with that compilation, so it neither hashes nor locks, and
+a later registration makes the next message compile again. A failed
+compilation is not kept.
 
 Application `format` and content keywords remain annotations. Only the exact
 reviewed protocol input activates mandatory URI, RFC 6570 template and canonical

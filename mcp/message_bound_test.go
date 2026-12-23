@@ -284,8 +284,8 @@ var reviewedBounds = map[string]string{
 	"mcp/tools.go deterministicJSON codec.ValidateRaw #1":                    "validation.MessageBounds()",
 	"protocol/codecs.go (*Field).UnmarshalJSONFrom codec.Unmarshal #1":       "validation.MessageBounds()",
 	"protocol/codecs.go NewNumber codec.ValidateRaw #1":                      "codec.DefaultBounds()",
-	"protocol/codecs.go validateBinding codec.Unmarshal #1":                  "codec.DefaultBounds()",
-	"protocol/codecs.go validateBinding codec.Unmarshal #2":                  "validation.MessageBounds()",
+	"protocol/codecs.go newProtocolAdapter codec.Unmarshal #1":               "codec.DefaultBounds()",
+	"protocol/codecs.go (*bindingMemo).validate codec.Unmarshal #1":          "validation.MessageBounds()",
 	"protocol/codecs.go marshalOwned codec.Marshal #1":                       "validation.MessageBounds()",
 	"protocol/codecs.go unmarshalOwned codec.Unmarshal #1":                   "validation.MessageBounds()",
 	"protocol/codecs.go decodeVariant codec.Unmarshal #1":                    "validation.MessageBounds()",
@@ -297,7 +297,7 @@ var reviewedBounds = map[string]string{
 	"mcp/requeststate.go SealState codec.DefaultBounds #1":                   "",
 	"mcp/requeststate.go OpenState codec.DefaultBounds #1":                   "",
 
-	"mcp/subscriptions.go requestIDKey codec.DefaultBounds #1":  "",
-	"protocol/codecs.go NewNumber codec.DefaultBounds #1":       "",
-	"protocol/codecs.go validateBinding codec.DefaultBounds #1": "",
+	"mcp/subscriptions.go requestIDKey codec.DefaultBounds #1":     "",
+	"protocol/codecs.go NewNumber codec.DefaultBounds #1":          "",
+	"protocol/codecs.go newProtocolAdapter codec.DefaultBounds #1": "",
 }

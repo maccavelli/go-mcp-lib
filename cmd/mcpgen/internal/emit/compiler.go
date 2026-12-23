@@ -29,7 +29,7 @@ func newCompiler(opts Options) (*compiler, error) {
 	}
 	c := &compiler{opts: opts, names: make(map[string]string), claimed: make(map[string]string), aliases: newFile(pkg, opts.Revision), owned: newFile(pkg, opts.Revision), constants: newFile(pkg, opts.Revision)}
 	// Reserve the complete static support namespace, including unexported names.
-	for _, name := range []string{"Field", "Present", "Null", "Number", "NewNumber", "ProtocolRevision", "MethodNames", "SchemaBinding", "SchemaBindings", "validateBinding", "marshalOwned", "unmarshalOwned", "marshalUnion", "unmarshalUnion", "decodeVariant", "protocolSchema", "protocolBindings", "schemaState"} {
+	for _, name := range []string{"Field", "Present", "Null", "Number", "NewNumber", "ProtocolRevision", "MethodNames", "SchemaBinding", "SchemaBindings", "validateBinding", "marshalOwned", "unmarshalOwned", "marshalUnion", "unmarshalUnion", "decodeVariant", "protocolSchema", "protocolBindings", "schemaState", "newProtocolAdapter", "bindingMemo", "memoAfterGenerationRead"} {
 		c.claimed[strings.ToLower(name)] = "codec support"
 	}
 	if len(opts.Dispositions.Dispositions) != len(opts.Model.Definitions) {

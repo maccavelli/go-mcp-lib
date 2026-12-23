@@ -125,55 +125,123 @@ func SchemaBindings() ([]SchemaBinding, error) {
 
 // schemaState owns a finite generated input, never application response data.
 // Cache identity and validator differential obligations are qualified in R4.
+// The memo keeps each generated pointer's compilation with the registry
+// generation read before it was compiled; a repeated message whose entry's
+// generation equals the adapter's validates without hashing or locking.
 var schemaState struct {
 	once    sync.Once
 	adapter *validation.Adapter
 	err     error
+	memo    bindingMemo
 }
 
-func validateBinding(pointer string, body []byte) error {
-	schemaState.once.Do(func() {
-		var document any
-		if schemaState.err = codec.Unmarshal(protocolSchema, &document, codec.DefaultBounds()); schemaState.err != nil {
-			return
-		}
-		// Only generated pointers can reach this helper. Bound retention by the
-		// number of nodes in this immutable input, not by caller-supplied keys.
-		var count func(any) int
-		count = func(value any) int {
-			n := 1
-			switch value := value.(type) {
-			case map[string]any:
-				for _, child := range value {
-					n += count(child)
-				}
-			case []any:
-				for _, child := range value {
-					n += count(child)
-				}
-			}
-			return n
-		}
-		schemaState.adapter = validation.New(count(document))
-		schemaState.err = schemaState.adapter.RegisterProtocol("https://schema.invalid/mcp.json", protocolSchema)
-	})
-	if schemaState.err != nil {
-		return schemaState.err
+// newProtocolAdapter builds an adapter holding only the embedded protocol
+// schema. It compiles nothing: each binding compiles on its first use.
+func newProtocolAdapter() (*validation.Adapter, error) {
+	var document any
+	if err := codec.Unmarshal(protocolSchema, &document, codec.DefaultBounds()); err != nil {
+		return nil, err
 	}
+	// Only generated pointers can reach this helper. Bound retention by the
+	// number of nodes in this immutable input, not by caller-supplied keys.
+	var count func(any) int
+	count = func(value any) int {
+		n := 1
+		switch value := value.(type) {
+		case map[string]any:
+			for _, child := range value {
+				n += count(child)
+			}
+		case []any:
+			for _, child := range value {
+				n += count(child)
+			}
+		}
+		return n
+	}
+	adapter := validation.New(count(document))
+	if err := adapter.RegisterProtocol("https://schema.invalid/mcp.json", protocolSchema); err != nil {
+		return nil, err
+	}
+	return adapter, nil
+}
+
+// memoAfterGenerationRead is nil outside tests. A test sets it to act between
+// the memo's generation read and Compile.
+var memoAfterGenerationRead func()
+
+// bindingMemo maps a generated pointer string to its compilation and the
+// registry generation read before that compilation. Only generated pointers
+// reach it, so it holds at most one entry per binding; mapping revision: see
+// ProtocolRevision.
+type bindingMemo struct {
+	entries sync.Map
+}
+
+// load returns the generation and compilation stored for pointer.
+func (memo *bindingMemo) load(pointer string) (uint64, *validation.Compiled, bool) {
+	value, ok := memo.entries.Load(pointer)
+	if !ok {
+		return 0, nil, false
+	}
+	entry := value.(struct {
+		generation uint64
+		compiled   *validation.Compiled
+	})
+	return entry.generation, entry.compiled, true
+}
+
+// compiled returns pointer's compilation. An entry whose generation equals the
+// adapter's is used without calling the adapter. Otherwise the generation is
+// read before Compile and stored with its result, replacing any older entry,
+// so an entry never looks fresher than the registry it was compiled against.
+// A failed compilation is returned and not stored.
+func (memo *bindingMemo) compiled(adapter *validation.Adapter, pointer string) (*validation.Compiled, error) {
+	if generation, compiled, ok := memo.load(pointer); ok && generation == adapter.Generation() {
+		return compiled, nil
+	}
+	generation := adapter.Generation()
+	if memoAfterGenerationRead != nil {
+		memoAfterGenerationRead()
+	}
+	identity := fmt.Sprintf("%x", sha256.Sum256([]byte(pointer)))
+	compiled, err := adapter.Compile(identity, "https://schema.invalid/binding/"+identity, map[string]any{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"$ref":    "https://schema.invalid/mcp.json" + pointer,
+	})
+	if err != nil {
+		return nil, err
+	}
+	memo.entries.Store(pointer, struct {
+		generation uint64
+		compiled   *validation.Compiled
+	}{generation, compiled})
+	return compiled, nil
+}
+
+// validate decodes body under the message bounds and validates it against
+// pointer's compilation on adapter.
+func (memo *bindingMemo) validate(adapter *validation.Adapter, pointer string, body []byte) error {
 	// One production raw/number policy runs before canonical validation.
 	var instance any
 	if err := codec.Unmarshal(body, &instance, validation.MessageBounds()); err != nil {
 		return err
 	}
-	identity := fmt.Sprintf("%x", sha256.Sum256([]byte(pointer)))
-	compiled, err := schemaState.adapter.Compile(identity, "https://schema.invalid/binding/"+identity, map[string]any{
-		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"$ref":    "https://schema.invalid/mcp.json" + pointer,
-	})
+	compiled, err := memo.compiled(adapter, pointer)
 	if err != nil {
 		return err
 	}
-	return schemaState.adapter.Validate(compiled, instance)
+	return adapter.Validate(compiled, instance)
+}
+
+func validateBinding(pointer string, body []byte) error {
+	schemaState.once.Do(func() {
+		schemaState.adapter, schemaState.err = newProtocolAdapter()
+	})
+	if schemaState.err != nil {
+		return schemaState.err
+	}
+	return schemaState.memo.validate(schemaState.adapter, pointer, body)
 }
 
 func marshalOwned[T any](encoder *jsontext.Encoder, pointer string, value T) error {

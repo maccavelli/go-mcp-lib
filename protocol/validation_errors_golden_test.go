@@ -138,4 +138,20 @@ func TestValidationErrorsGolden(t *testing.T) {
 		return
 	}
 	compareValidationGolden(t, got)
+
+	// 0028 Phase 3, K13 and K19: the same cases against a fresh adapter and an empty memo, so call 1 of each case
+	// is a true miss whatever other tests did to the shared state, and call 2 is a memo hit. Both legs compare
+	// against the unchanged golden.
+	adapter, err := newProtocolAdapter()
+	if err != nil {
+		t.Fatalf("FAIL newProtocolAdapter: %v", err)
+	}
+	var memo bindingMemo
+	fresh := renderValidationGolden(t, func(pointer string, body []byte) error {
+		return memo.validate(adapter, pointer, body)
+	})
+	if t.Failed() {
+		return
+	}
+	compareValidationGolden(t, fresh)
 }

@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-12-22
+date: 2026-12-23
 associated-madr: "0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md"
 ---
 
@@ -42,7 +42,10 @@ In, by phase:
   changed template lines); `cmd/mcpgen/internal/emit/compiler.go:32` (reserve `newProtocolAdapter`, `bindingMemo` and
   `memoAfterGenerationRead`; amended 2026-12-22, Q8) with one generator test that a definition named like one of them
   is refused; `protocol/binding_memo_test.go` (new); the fresh-adapter leg added to
-  `protocol/validation_errors_golden_test.go`; `tools/test-inventory.json`; `docs/architecture.md:181-187`.
+  `protocol/validation_errors_golden_test.go`; `tools/test-inventory.json`; `docs/architecture.md:181-187`;
+  `mcp/message_bound_test.go` (amended 2026-12-23, Q9; owner, verbatim: "Rename the three keys (Recommended)"): only
+  the three `reviewedBounds` keys at `:287-288` and `:302` that name `validateBinding`, renamed to the functions that
+  now hold those calls, each bounds value unchanged, and no other line of that file.
 * Phase 4: `CHANGELOG.md` (`[0.2.1]`).
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
 
@@ -177,7 +180,9 @@ and is not run. The three-OS run is `make preflight` (Phase 5), before any push.
    `cmd/mcpgen/internal/emit/repair_test.go:217-229`, `cmd/mcpgen/internal/emit/emit_test.go`, `artifacts_test.go`,
    `testdata/`, `scripts/refresh_generation_pins.py` and `tools/r2-candidate-migration.json`. List each file whose
    anchor or digest covers the `validateBinding` / `schemaState` text; that list is Phase 3's generator test scope.
-   A pin outside the Scope's three places stops for the owner.
+   A pin outside the Scope's three places stops for the owner. (Deviation 2026-12-23, see the Phase P3, pass 2 entry:
+   this step searched only the generator; the runtime test `mcp/message_bound_test.go` also pins `validateBinding` by
+   name.)
 6. Read the inventory gate (`scripts/gate.py`, its inventory leaf) and `scripts/test_cicd_contract.py`: does the
    inventory list benchmarks, and must every `scripts/test_*.py` appear in `SELFTESTS`? Record the answers; Phase 1
    follows them.
@@ -753,3 +758,227 @@ Status: built, every exit criterion met; nothing staged.
      `git diff 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` is empty.
 9. Not done: nothing staged, nothing committed. The staging list is `staging-list.txt` in the phase's scratch
    directory. Phase 3 (the generated memo) waits for this phase's commit.
+
+### Phase P3, pass 1 (2026-12-22)
+
+Approval: the owner's word of 2026-12-22 covers Phases 0 to 4 ("Approve; run P0-P4 (Recommended)"). HEAD `9c4cea3`
+(Phase 2). Stop rule of the phase, quoted: "Exit criterion: no blocker; every Phase 3 row tested and green; the golden
+unchanged; PL05, PL08, PL09, PL12, PL15, PL17 to PL22 and PL25 caught; `mcpgen check` and
+`TestGeneratedCodecsMatchManifest` green; G10 exit 0 on both hosts; G1 to G9 exit 0." The Scope's Out list holds
+"every other source, test, script or profile file".
+
+Status: stopped at step 6 on a test pin outside the Scope (item 5). Not complete; nothing staged; no plant, benchmark,
+G10 or gate run.
+
+1. Re-ground at `9c4cea3`. `git diff --stat 9b1ba22 9c4cea3 -- protocol cmd/mcpgen` names only Phase 1's three
+   `protocol` test files: `protocol/codecs.go` (`schemaState` `:127-133`, `validateBinding` `:135-178`),
+   `cmd/mcpgen/internal/emit/support.go.txt` (`:126-177`), `compiler.go:32` and `emit/repair_test.go:217` are as
+   Phase 0 recorded them. Phase 2 moved `internal/validation/validation.go`: `Adapter` `:30-38`, `register` `:81-97`,
+   `Generation` `:101-103`, `CompileHits` `:106-110`, `Entries` `:113-117`, `Compile` `:126-172`, `cacheKey`
+   `:176-179`; the cache-key sentence of `docs/architecture.md` is now at `:185`. No cited fact changed.
+2. Red first. New `protocol/binding_memo_test.go` (ten tests) and the fresh-adapter leg of `TestValidationErrorsGolden`,
+   run on a scratch clone of `9c4cea3` whose `codecs.go` carries a stub memo (`newProtocolAdapter` as built; a
+   `bindingMemo` whose `compiled` always calls `Compile`, never stores and never calls the hook), exit 1:
+   * Red, as step 1 expects: `TestMemoHitSkipsCompile` ("5 Compile hits after 5 repeated messages, want 0"),
+     `TestMemoMissAfterRegistration` ("no memo entry after the first call"), `TestMemoBoundedByBindings` ("memo holds
+     0 entries, want 155"), `TestMemoGenerationReadBeforeCompile` ("the hook did not register between the read and
+     Compile"), protocol's `TestCompiledCacheReplaceInPlace` ("round 0: memo holds 0 entries, want 3").
+   * Green, as characterizations: `TestProtocolAdapterRegistryFixed`, `TestValidationErrorStableOnMemoHit`,
+     `TestCompileFailureNotMemoised`, `TestNoEagerCompile`, and the golden's fresh-adapter leg.
+   * Red, where step 1 expected green: `TestMemoConcurrentDuringRegistration`, on its closing check that each
+     pointer's entry carries the adapter's generation once registration stops ("memo entry present=false"). The stub
+     stores nothing, so the check K9 states for memo entries cannot pass on it; every concurrent validation result
+     was correct on the stub.
+3. `cmd/mcpgen/internal/emit/support.go.txt`: the `sync.Once` body moved into `newProtocolAdapter()`; `bindingMemo`
+   (a `sync.Map` from the pointer string to a generation and a `*Compiled`, with `load`, `compiled` and `validate`
+   methods); `memoAfterGenerationRead`; `validateBinding` keeps its signature line verbatim (the emitter plant's
+   anchor) and asks `schemaState.memo`. Q8's reservation: `compiler.go:32` gains the three names. New
+   `cmd/mcpgen/internal/emit/support_names_test.go`, `TestSupportNamesReserved`: every package-level name of the
+   template must be refused as a definition's Go name. Red before the reservation (exit 1, "FAIL definition
+   BindingMemo (support name bindingMemo) was not refused", and the same for the other two), green after (exit 0).
+4. Regeneration, first attempt. `go run . check --repo ../.. --format json` exit 1, drift exactly `codecs.go` and
+   `generated-manifest.json`, with a migration; archive and migration written; `go run . generate` exit 0,
+   `data.changed` exactly those two files, `codecs.go` SHA-256 `8416136a...` equal to the migration's proposed value.
+   Then `go test ./internal/emit` (generator) exit 1: `TestEveryDeclarationCarriesSourcePointer`, "declaration `type
+   bindingMemo struct {` lacks source pointer". In scope: the template's `bindingMemo` comment now ends "mapping
+   revision: see ProtocolRevision.", and the test is green (exit 0). The first regeneration was then undone so that the
+   next one starts from `9c4cea3`'s outputs: the generator's journal held the published bytes, so its outputs were put
+   back as published and `go run . recover --action restore` (exit 0, "restored: codecs.go generated-manifest.json")
+   returned them to `9c4cea3`'s; the archive was removed and `tools/r2-candidate-migration.json` equals `9c4cea3`'s.
+   `go run . check` now exits 1 with drift exactly `codecs.go` and `generated-manifest.json` and previous SHA-256
+   `6ca49baa...`, which is the state step 3 starts from.
+5. Deviation, found at step 6 on the first regeneration (`go test -count=1 ./protocol ./internal/validation ./mcp`,
+   exit 1). `./protocol` and `./internal/validation` passed, every new test included, and
+   `git diff -- internal/testdata/validation-errors.golden internal/validation/repair_test.go` was empty. `./mcp`
+   failed one test, `TestMessageBoundSites/reviewed` (`mcp/message_bound_test.go:45`), V45's reviewed table of codec
+   call sites, keyed by file, function and call:
+   * "missing protocol/codecs.go validateBinding codec.Unmarshal #1", "... #2" and "... codec.DefaultBounds #1"
+     (`message_bound_test.go:287-288`, `:302`);
+   * "unreviewed protocol/codecs.go newProtocolAdapter codec.Unmarshal #1 bounds "codec.DefaultBounds()"", "...
+     newProtocolAdapter codec.DefaultBounds #1", and "... (*bindingMemo).validate codec.Unmarshal #1 bounds
+     "validation.MessageBounds()"".
+
+   The same three calls moved function with their bounds unchanged: the schema decode keeps `codec.DefaultBounds()`
+   and the message decode keeps `validation.MessageBounds()`. The table is in `mcp/`, outside the Scope's Phase 3
+   list, and Phase 0 step 5 searched only the generator's pins. Not pre-existing: the test passed at `9c4cea3` (G1 of
+   Phase 2). Decision needed, as Q9 below.
+6. Not done: plants, G10, the benchmark set, the architecture sentence, the inventory and gates G1 to G9. Nothing
+   staged, nothing committed.
+
+**Q9, the V45 reviewed table names the moved decode calls (ruled 2026-12-23: option 1; owner, verbatim: "Rename the
+three keys (Recommended)"; the Scope's Phase 3 list is amended the same day; the MADR names no file scope in any row
+and no decision or asserted fact changes, so it is not amended).** Options:
+
+1. (Recommended) Amend the Scope: Phase 3 also edits the three keys of `reviewedBounds` in `mcp/message_bound_test.go`
+   (`validateBinding` becomes `newProtocolAdapter` for the schema decode and its `codec.DefaultBounds` call, and
+   `(*bindingMemo).validate` for the message decode), every bounds value unchanged. Cost: one dated Scope amendment
+   and a three-key test edit; V45's review keeps its meaning, because the table still names each call and its bounds.
+2. Restructure the template so both decode calls stay inside `validateBinding`: `newProtocolAdapter` takes the
+   decoded schema and `bindingMemo.validate` a decoded instance. Cost: the tests decode the schema and each body
+   themselves, so the golden's fresh-adapter leg no longer runs production's message decode, and step 2's "the
+   `sync.Once` body moves into `newProtocolAdapter()`" is amended.
+3. Stop Phase 3 and amend the pair in a records pass that searches every runtime test for pins of `codecs.go` before
+   another build pass. Cost: a records pass and a second build pass, with the same three keys still to change.
+
+Ruled 2026-12-23: option 1 (see the Q9 heading). Options 2 and 3 are not taken.
+
+### Phase P3, pass 2 (2026-12-23)
+
+Owner ruling on Q9, 2026-12-23, verbatim: "Rename the three keys (Recommended)". That option read: "A dated Scope
+amendment adds mcp/message_bound_test.go; the three keys get the new function names, bounds unchanged. P3 pass 2
+continues from step 3." HEAD `9c4cea3` (Phase 2); pass 1's work is kept, not reverted. Stop rule of the phase,
+quoted: "Exit criterion: no blocker; every Phase 3 row tested and green; the golden unchanged; PL05, PL08, PL09, PL12,
+PL15, PL17 to PL22 and PL25 caught; `mcpgen check` and `TestGeneratedCodecsMatchManifest` green; G10 exit 0 on both
+hosts; G1 to G9 exit 0." Step 3's own stop rule, quoted: "Any other drift is a deviation."
+
+1. Records first. The Scope's Phase 3 list gains `mcp/message_bound_test.go` (dated 2026-12-23, the ruling quoted),
+   limited to the three `reviewedBounds` keys; Q9 is marked ruled. The MADR names no file scope in any row and no
+   decision or asserted fact changes, so it is not amended.
+2. Deviation, 2026-12-23: Phase 0 step 5 searched only the generator (`cmd/mcpgen`, its `testdata/`, the generation
+   pins and the migration record) for anchors on the `validateBinding` / `schemaState` text. It did not search the
+   runtime module's tests, so it missed `mcp/message_bound_test.go`, V45's reviewed table of codec call sites, whose
+   keys name the function that holds each call. Found at pass 1's step 6; resolved by the Q9 ruling (Scope amended
+   above). Phase 0 step 5 is annotated, not rewritten. A search this pass, `git grep -n -e validateBinding -e
+   schemaState` outside `docs/`, `protocol/codecs.go` and the template, names only `compiler.go:32` (Q8's
+   reservation), the emitter plant's anchor `emit/repair_test.go:217` (kept verbatim), the three table keys, and
+   this PLAN's own `protocol` tests.
+3. Step 3, regeneration from `cmd/mcpgen`, each command alone, starting at `codecs.go` SHA-256 `6ca49baa...`:
+   `go run . check --repo ../.. --format json` exit 1, drift exactly `codecs.go` and `generated-manifest.json`, previous
+   `codecs.go` `6ca49baa...`; `tools/r2-candidate-migration.json` copied to `tools/r2-candidate-migration-pre-0028.json`
+   and the check's migration written (two-space indent, trailing newline, read back equal); `go run . generate --repo
+   ../.. --format json` exit 0, `data.changed` exactly `codecs.go` and `generated-manifest.json`, published SHA-256
+   `ecadcba8...` and `b7763015...`, each equal to the migration's `proposed-sha256`; `make generate-check` exit 0
+   ("pass generated"). No other drift. (`ecadcba8...` differs from pass 1's `8416136a...` by the `bindingMemo` source
+   pointer comment pass 1 added after its first regeneration.)
+4. `mcp/message_bound_test.go`, per Q9: the keys `validateBinding codec.Unmarshal #1` and its `codec.DefaultBounds #1`
+   became `newProtocolAdapter codec.Unmarshal #1` and `newProtocolAdapter codec.DefaultBounds #1`, and
+   `validateBinding codec.Unmarshal #2` became `(*bindingMemo).validate codec.Unmarshal #1`; the values
+   `"codec.DefaultBounds()"`, `"validation.MessageBounds()"` and `""` are unchanged. `gofmt` realigned the values of the
+   two other keys of the closing three-key block (`:300-301`), whitespace only, because the new key is longer;
+   `git diff -w` shows only the three keys. Red at pass 1 (item 5: "missing ... validateBinding ..." and "unreviewed ...
+   newProtocolAdapter ..." / "(*bindingMemo).validate ..."), green at step 6 below.
+5. Step 4: no generator anchor needed changing beyond pass 1's (the `bindingMemo` source pointer comment and
+   `compiler.go:32`). `make test MODULE=generator`: first run exit 2, because it started before the table edit of item 4
+   and its `TestRepairA11ActualProduct` runs the runtime pre-add over the actual product (the same three
+   "missing ... validateBinding ..." lines); rerun after the edit exit 0, "636 tests passed; 12 packages accounted",
+   `TestSupportNamesReserved` and `TestEveryDeclarationCarriesSourcePointer` included.
+6. Step 5: the golden's fresh-adapter leg is pass 1's, unchanged; `git diff -- internal/testdata/validation-errors.golden
+   internal/validation/repair_test.go` is empty.
+7. Step 6: `go test -count=1 ./protocol ./internal/validation ./mcp` on this macOS machine exit 0 (`TestMessageBoundSites`
+   green). `TestMemoBoundedByBindings` under `go test -race -count=1 -v`, once, on the second Windows laptop through
+   `run-on-host --host`: exit 0, 6.51 s, far inside the race leaf's 1,200 s.
+8. Rows red to green. Pass 1's red runs stand (pass 1 item 2): `TestMemoHitSkipsCompile`,
+   `TestMemoMissAfterRegistration`, `TestMemoBoundedByBindings`, `TestMemoGenerationReadBeforeCompile`, protocol's
+   `TestCompiledCacheReplaceInPlace` and `TestMemoConcurrentDuringRegistration` red on the stub memo;
+   `TestSupportNamesReserved` red before the reservation (pass 1 item 3); `TestMessageBoundSites/reviewed` red at
+   pass 1 item 5. All green at item 7. Characterizations green throughout: `TestProtocolAdapterRegistryFixed` (K7),
+   `TestValidationErrorStableOnMemoHit` (K13), `TestCompileFailureNotMemoised` (K14), `TestNoEagerCompile` (K15) and
+   the golden's fresh-adapter leg (K19); each is shown able to fail by its plant below.
+9. Step 7, plants, each on a fresh scratch copy of the built tree (`git ls-files -co --exclude-standard`), one at a
+   time; a control copy with no edit passes `TestValidationErrorsGolden`, the memo tests and `mcpgen check` (exit 0).
+   PL12 ran on the first Windows laptop through `run-on-host --host --race`; the rest on this macOS machine.
+   * PL05 (memo lookup bypassed): `TestMemoHitSkipsCompile` exit 1, "FAIL memo hit called Compile: 5 Compile hits
+     after 5 repeated messages, want 0".
+   * PL08 (the memo ignores the generation): `TestMemoMissAfterRegistration` exit 1, "FAIL memo reused the
+     compilation from before the registration".
+   * PL09 (`validateBinding`'s set-up registers an extra resource): `TestProtocolAdapterRegistryFixed` exit 1, "FAIL
+     shared adapter: generation 2 after driving bindings, want the set-up value 1".
+   * PL12 (memo entries in a plain map): `TestMemoConcurrentDuringRegistration` under `-race`, `GOMAXPROCS=2`, count
+     1, exit 1, "WARNING: DATA RACE" (write against write in `mapassign_faststr` from `(*bindingMemo).compiled`).
+   * PL15 (memo keyed by pointer plus body): `TestMemoBoundedByBindings` exit 1, "FAIL memo holds 310 entries, want
+     155".
+   * PL17 (a memo hit returns nil without `Validate`): `TestValidationErrorStableOnMemoHit` exit 1, "FAIL
+     missing-required: first error <nil>, second error <nil>; both must be non-nil" (the shared state had already
+     compiled). The existing emitter plant (`emit/repair_test.go:217-229`) ran inside `TestRepairA10GeneratedWire`
+     in item 5's generator run and logged "generated wire validation bypass caught: FAIL invalid wire accepted;
+     FAIL allOf branch assertion bypassed" on the regenerated template.
+   * PL18 (the memo stores on a compile error): `TestCompileFailureNotMemoised` exit 1, "FAIL memo holds 1 entries
+     after two compile failures, want 0".
+   * PL19 (`newProtocolAdapter` precompiles bindings): `TestNoEagerCompile` exit 1, "FAIL a new adapter holds 2
+     compiled entries, want 0".
+   * PL20, on the regenerated tree (one byte of a `codecs.go` comment): `TestGeneratedCodecsMatchManifest` exit 1,
+     "FAIL codecs.go: SHA-256 c96c0f96... differs from the manifest's ecadcba8..."; `go run . check` exit 1, "check:
+     ownership: prior output missing or changed: codecs.go". The wording differs from Phase 1's ("terminal output
+     changed") because the migration record now names the regenerated `codecs.go`; it still names the file.
+   * PL21 (`is not an absolute URI (RFC 3986)` to `RFC 3987` in `internal/validation/locations.go`):
+     `TestValidationErrorsGolden` exit 1, "FAIL format-uri: golden line 21 differs". A first form replaced every
+     `RFC 3986` and was refused by the harness before running (three anchors); the single-anchor form ran.
+   * PL22 (the generation read after `Compile`): `TestMemoGenerationReadBeforeCompile` exit 1, "FAIL stored
+     generation 2, want 1 (read before Compile); the entry looks fresher than its registry".
+   * PL25 (memo keyed by pointer plus generation): protocol's `TestCompiledCacheReplaceInPlace` exit 1, "FAIL round
+     1: memo holds 6 entries, want 3".
+
+   Caught: 12 of 12 (PL05, PL08, PL09, PL12, PL15, PL17 to PL22, PL25).
+10. Step 8, G10: `GOMAXPROCS=2 go test -race -count=50 -run
+    '^(TestMemoConcurrentDuringRegistration|TestMemoGenerationReadBeforeCompile)$' -v ./protocol` through
+    `run-on-host --no-wsl --race`. This macOS machine (`--need darwin`): exit 0, 50 of 50 passes of each, no
+    `DATA RACE`. The Linux machine: the first attempt (`--need linux`) was refused with exit 75 and nothing run (its Go
+    cache volume was under the free-space floor); after the coordinator freed space, `--host` on the Linux machine:
+    exit 0, 50 of 50 passes of each, no `DATA RACE`. PL12 under the same test is item 9.
+11. Step 9, docs: `docs/architecture.md`, "Qualified validation profile", gains that generated protocol bindings keep
+    a memo of one compilation per binding pointer, stored with the generation read before it was compiled, so a
+    repeated message neither hashes nor locks, a later registration makes the next message compile again, and a
+    failed compilation is not kept. Read back.
+12. Step 10, inventory: the ten new top-level tests of `protocol/binding_memo_test.go` (runtime, package `protocol`)
+    and `TestSupportNamesReserved` (generator, package `cmd/mcpgen/internal/emit`) added to `tools/test-inventory.json`.
+13. A+B medians (the brief of this pass asks for them here; Phase 4 step 1 repeats the set at the Phase 3 commit). One
+    set of ten runs on this macOS machine (the baseline host) through `run-on-host --no-wsl --host`, `env GOWORK=off
+    go test -run '^$' -bench . -benchmem -count 10 ./protocol ./mcp`, exit 0; `scripts/bench_medians.py` with the
+    eight targets of Phase 4 step 1, exit 0, every target `PASS`. Noise rule met on the first set: B/op and allocs/op
+    spread at most 0.1%; ns/op spread at most 1.8% (printed, not judged).
+
+    | Benchmark | ns/op | B/op | allocs/op | Target B/op | Target allocs/op | Baseline B/op | Baseline allocs/op |
+    | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `BenchmarkValidateBinding` | 2,447.5 | 2,519 | 39 | ≤ 3,000 | ≤ 45 | 267,745 | 113 |
+    | `BenchmarkToolsCall` | 321,816.5 | 549,494 | 2,858 | ≤ 620,000 | ≤ 3,000 | 6,201,300 | 4,282 |
+    | `BenchmarkToolsCallRejected` | 291,654 | 560,441.5 | 2,436 | ≤ 620,000 | ≤ 2,600 | 5,749,463.5 | 3,724.5 |
+    | `BenchmarkToolsList` | 1,350,472 | 1,507,046.5 | 12,048.5 | ≤ 1,700,000 | ≤ 12,700 | 9,777,000 | 14,328 |
+    | `BenchmarkToolsCallParallel` | 117,938.5 | 550,010.5 | 2,864 | not gated | not gated | 5,441,315.5 | 4,468.5 |
+
+    Parallel against serial: 321,816.5 / 117,938.5 = 2.73x (baseline 1.095x). The medians match the MADR's prototype B
+    (549,514 / 2,858; 560,470 / 2,436; 1,507,206 / 12,049; 2,519 / 39) within 0.1%, so the generation check adds no
+    measurable allocation.
+14. Gates, one at a time, on this macOS machine (the `make` goals queue themselves through `run-heavy`), on the final
+    tree, exit status:
+    * G1 `make pre-add-check` 0 (runtime 3195 and generator 636 tests; lint 0 issues in both modules, generated files
+      included).
+    * G2 `make coverage-check` 0 (runtime 89.7%, generator 87.0%; every package at or above 80%).
+    * G3 `make race` 0 (runtime 3195 and generator 636 tests under `-race`, `CGO_ENABLED=1`).
+    * G4 `make conformance` 0 (server required 37 pass).
+    * G5 `make generate-check` 0 (also exit 0 at step 3).
+    * G6 `make inventory-check` 0 ("2 test-inventory modules match the gated modules").
+    * G7 `make gate-selftest` 0 and `make cicd-inspect` 0.
+    * G8 `make check-records` and `make markdownlint`, run with this entry in place: see item 15.
+    * G9 `go mod tidy -diff` with `GOWORK=off GOPROXY=off` exits 0 in `.` and in `cmd/mcpgen`, with empty output; `git
+      diff --exit-code 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` exits 0.
+    * The steps of `.github/workflows/verify.yml` run locally: `make setup-network` 0; `python3 scripts/ci_summary.py
+      native --goos darwin --goarch arm64 --go 1.27.5 --cgo 0` 0; `pre-add-check`, `coverage-check`, `race` and
+      `conformance` are G1 to G4. Not run: `make setup-ci-npm`, which refuses off a CI runner by design
+      (`scripts/make_tasks.py:109`); `ci_summary.py summary`, which reads the CI jobs' results from `CI_NEEDS` and
+      has no local input; and the three-OS legs, which are Phase 5's `make preflight`.
+15. G8, run with this entry in its final form: `make check-records` 0 and `make markdownlint` 0. Identifier scan over
+    every path in `git status --porcelain` (13 paths), for the local account name, the host aliases, the Windows and
+    Linux user directories and absolute scratch paths: 0 hits. The scan was seen to fail first on a control term
+    present in this entry (1 hit, exit 1).
+16. Not done: nothing staged, nothing committed. The staging list is `staging-list-p2.txt` in the phase's scratch
+    directory. Phase 4 waits for this phase's commit.

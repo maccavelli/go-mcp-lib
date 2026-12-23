@@ -1538,6 +1538,46 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestIdenticalToolSchemasIndependent"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestMemoHitSkipsCompile"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestMemoMissAfterRegistration"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestProtocolAdapterRegistryFixed"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestValidationErrorStableOnMemoHit"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestCompileFailureNotMemoised"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestNoEagerCompile"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestMemoBoundedByBindings"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestMemoGenerationReadBeforeCompile"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestCompiledCacheReplaceInPlace"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestMemoConcurrentDuringRegistration"
       }
     ],
     "generator": [
@@ -2060,6 +2100,10 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/acquire",
         "test": "TestRunRefusesUnusableInputsDirectory"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/cmd/mcpgen/internal/emit",
+        "test": "TestSupportNamesReserved"
       }
     ]
   }
