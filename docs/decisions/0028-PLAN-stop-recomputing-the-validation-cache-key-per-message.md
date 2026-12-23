@@ -1,0 +1,552 @@
+---
+status: in-progress
+date: 2026-12-22
+associated-madr: "0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md"
+---
+
+# Implement: stop recomputing the validation cache key on every message
+
+Associated MADR: [0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md](0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md)
+
+## Goal
+
+Build option A+B as the MADR rules it (K1): a registry digest and generation kept with the registry, a
+compiled-schema cache keyed by binding that replaces a stale entry in place (K21), and a generation-checked
+per-pointer memo in the generated `validateBinding` that reads the generation before `Compile` (K20). Hold the
+targets with committed benchmarks and PLAN medians (K3), keep validation error text byte-identical to a golden
+captured before any source change (K19), gate the regeneration with `mcpgen check` and a manifest test (K18), and
+release the result as the `v0.2.1` patch with no exported change (K2).
+
+Every decided row K1 to K15 and K18 to K22, and every target, maps to a named test and a plant (Row-to-test map).
+K16 and K17 are out of scope.
+
+## Scope
+
+In, by phase:
+
+* Phase 1: `mcp/cachekey_bench_test.go` (new), `protocol/cachekey_bench_test.go` (new),
+  `protocol/validation_errors_golden_test.go` (new), `protocol/testdata/validation-errors.golden` (new),
+  `protocol/generated_manifest_test.go` (new), `scripts/bench_medians.py` (new), `scripts/test_bench_medians.py`
+  (new), the `SELFTESTS` tuple in `scripts/make_tasks.py` (one added name, nothing else), and
+  `tools/test-inventory.json`.
+* Phase 2: `internal/validation/validation.go` (the `Adapter` fields, `register`, `Compile`, `cacheKey`, the
+  doc comments at `:22-23` and `:78-80`, and three accessors on the internal type: `Generation`, `CompileHits`,
+  `Entries`), `internal/validation/cache_test.go` (new), `mcp/tool_schema_cache_test.go` (new),
+  `tools/test-inventory.json`, and `docs/architecture.md:181-187` (the cache-key sentence).
+* Phase 3: `cmd/mcpgen/internal/emit/support.go.txt`; `protocol/codecs.go` and `protocol/generated-manifest.json`,
+  regenerated, never hand-edited; `tools/r2-candidate-migration.json` and its archive
+  `tools/r2-candidate-migration-pre-0028.json`, if the check asks for a migration as it did for 0024; the
+  generator test anchors Phase 0 step 5 lists (from `cmd/mcpgen/candidate_runtime_test.go`,
+  `cmd/mcpgen/internal/emit/repair_test.go` and `cmd/mcpgen/internal/emit/testdata/`, and only those that pin the
+  changed template lines); `protocol/binding_memo_test.go` (new); the fresh-adapter leg added to
+  `protocol/validation_errors_golden_test.go`; `tools/test-inventory.json`; `docs/architecture.md:181-187`.
+* Phase 4: `CHANGELOG.md` (`[0.2.1]`).
+* Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
+
+Out: any exported declaration (K2); `go.mod` and `go.sum` of both modules (no dependency change;
+modelcontextprotocol/go-sdk stays, by the standing fleet ruling, and santhosh-tekuri/jsonschema v6 stays, go-schemagen
+row S33); tool-schema compilation in `mcp/schema.go` (K8); go-sdk's JSON-RPC decode (K17); go-schemagen (K16); any
+`make` goal, CI job or committed baseline file (K3); `.github/workflows/verify.yml` and `tools/cicd-profile.json`; the
+golden file after its Phase 1 capture; every other source, test, script or profile file.
+
+Downstream records waiting on `v0.2.1`, not touched by this PLAN: mcp-server-duckduckgo
+`docs/decisions/0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md` (row P3), and
+go-schemagen `docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md` (adoption 2).
+
+## Grounding Reference
+
+Re-verify at HEAD in Phase 0 step 2, before the first edit. Drift whose code keeps its meaning is recorded with the
+new line numbers; drift that changes a cited fact is a deviation and stops. All at `9b1ba22`, whose source equals
+`df4858a`'s (the only commit between them adds the MADR and its index row):
+
+* `protocol/codecs.go:1` (generated header), `:106-107` (`//go:embed schema.json`), `:135-178`
+  (`validateBinding`: the `sync.Once` set-up `:136-160`, the node-count bound `:141-158`, the identity and the
+  `Compile` call, `:158` and `:170` the two `Compile`/`New` sites the MADR counts), `:180-205` (`marshalOwned`,
+  `unmarshalOwned`, `marshalUnion`).
+* `cmd/mcpgen/internal/emit/support.go.txt`: the template text that renders `validateBinding` and `schemaState`.
+* `internal/validation/validation.go:22-30` (`Adapter`, its lock), `:62-76` (`register`; duplicate refusal
+  `:68-70`), `:78-124` (`Compile`; lock `:89-90`, hit `:91-95`, bound `:96-98`), `:126-137` (`cacheKey`),
+  `:163-165` (`Validate` takes no lock); `hits` has no reader outside `Compile`.
+* `internal/validation/protocol.go:11-17` (`RegisterProtocol`, the pinned SHA-256).
+* `internal/validation/repair_test.go:16-52` (`TestRepairA16ValidationProfile`: `content-bound-cache` `:17-24`,
+  `immutable-schema-and-registry` `:25-52`, the line `:50`), `:119` (`concurrent-compile`).
+* `mcp/schema.go:109-122`, `:132` (per-registration adapters); `mcp/tools.go:202-211`, `:224-256` (FA24).
+* `mcp/consumer_api_test.go:163` (`TestRemoveAllToolsListsEmpty`), `:185` (`TestRemoveToolsInFlight`);
+  `mcp/admission_dispatch_test.go:19` (`TestAdmittedToolDispatchedExactly`); `mcp/api_external_test.go:19`
+  (`TestOwnedPublicAPI`).
+* `protocol/schema.json` (181,976 bytes); `protocol/bindings.json` (155 entries, 155 distinct pointers);
+  `protocol/generated-manifest.json:8`, `:18` (`codecs.go` listed and its SHA-256).
+* `cmd/mcpgen/cli.go:135` (`check`: render and qualify in scratch, compare bytes and inventory, publish nothing);
+  `scripts/make_tasks.py:155` (`make generate-check` runs it), `:216-217` (`preflight` runs alone, outside a
+  queued worker), `:221-230` (heavy goals queue themselves through `run-heavy` on the session host, because they
+  need its pinned tools).
+* `cmd/mcpgen/internal/emit/repair_test.go:217-229` (the plant that bypasses validation);
+  `cmd/mcpgen/internal/emit/wire_test.go.txt:17` (`TestIndependentWire`, cases `invalid-input` and `allof-errors`).
+* `scripts/refresh_generation_pins.py`, `tools/r2-candidate-migration.json` and `ee7a367` (the 0024 regeneration
+  precedent); [0024-PLAN-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md](0024-PLAN-release-core-v0-2-0-with-the-image-and-resource-link-helpers.md)
+  Phase 3 step 5 (the regeneration procedure) and Phases 5 to 8 (the release gates and plants P16, P19 to P21,
+  P53 to P57).
+* `.gitattributes` (`* text=auto eol=lf`: the golden file stays LF on Windows); `tools/test-inventory.json`;
+  `docs/architecture.md:181-187`; `CHANGELOG.md` `[Unreleased]`.
+* go-schemagen `docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md` row S43 and its Efficiency section
+  (`:463-469`): 10 runs, the median, a set whose spread exceeds 10% reruns once, a second noisy set fails as
+  unmeasurable.
+
+## Prerequisites
+
+* The MADR is `accepted` (2026-12-22) and every row K1 to K22 is decided or out of scope.
+* This PLAN is approved, and the owner says `proceed`, `execute the plan` or `do phase N`. Each phase waits for its
+  own word.
+* Q1 (below) is ruled before Phase 2's plants run (ruled 2026-12-22).
+* Approval, 2026-12-22, owner, quoted: "Approve; run P0-P4 (Recommended)". This PLAN is `in-progress`; the owner's
+  word covers Phases 0 to 4. Phase 5 waits for its own word.
+* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags and pushes, each
+  on an explicit ask in that turn. Phase 1's commit is the first commit after this PLAN's records commit and holds no
+  source change (K19).
+* Hosts: the session macOS host `<macos-host>` (the host that took the MADR's baseline, Apple M1 Pro, so every
+  benchmark set runs there), `<linux-host>`, and `<windows-host>` in native Windows. Nothing runs on WSL.
+* One heavy run per host at a time. `make` goals queue themselves through `run-heavy` on the session host
+  (`scripts/make_tasks.py:221-230`); `make preflight` queues its own three legs and runs unwrapped; every direct
+  heavy `go test` (benchmark sets, repeat-race runs) goes through
+  `~/.agents/skills/available-dev-hosts/scripts/run-on-host --no-wsl`, with `--race` when it uses `-race`.
+
+## Open question
+
+**Q1, K4's plant observable (ruled 2026-12-22: option 1; owner, quoted: "Catch it with K4's counting test (Recommended)"; the MADR's K4 Plant column is amended the same day).** The MADR's K4 plant reads "a scratch build whose
+`cacheKey` rebuilds the digest per call fails the B/op target". Under A+B the memo keeps `Compile` off every
+benchmarked hot path, so that plant cannot move any of the five benchmarks; with the memo bypassed as well, the
+target fails whatever `cacheKey` does (prototype A, no memo: 4,130 allocs/op against the 3,000 target).
+
+1. (Recommended) Hold PL04 with `TestCompileHitReadsNoRegistryBody`, K4's unit test, which counts registry-body
+   reads on a hit and fails on the plant; amend MADR row K4's Plant column to name that test, records only. The B/op
+   target stays on K4 through the memo path (PL05, PL03). Cost: one dated MADR amendment line.
+2. Add a sixth benchmark, `BenchmarkCompileHit` (a warm `Compile` hit on the protocol adapter), with a gated B/op
+   target set from Phase 2's medians. Cost: a new target for the owner to set, and one more benchmark in every
+   release check.
+3. Run the plant with the memo bypassed in the same scratch build. Cost: the plant discriminates nothing, because
+   the memo bypass alone fails the allocs target, so it proves nothing about the digest.
+
+Ruled: option 1. PL04 is now held by `TestCompileHitReadsNoRegistryBody`, not by B/op. Options 2 and 3 are not taken.
+
+## Implementation Steps
+
+Every command that decides something writes its output to a scratch log under `<scratch>` and its exit status is
+captured before any filter. Every plant runs on a scratch clone of the phase's tree, never in the tree, one at a time,
+and is seen failing with a `FAIL` line, a race report or a non-zero exit as the map says. A plant on generated code
+edits `protocol/codecs.go` directly in its scratch clone and runs only the named test with `-run`; PL20 is the one
+plant aimed at the manifest. Every new test reports each failure as a `FAIL` line naming its case and goes on to the
+next case. Each phase ends with every new top-level test in `tools/test-inventory.json`.
+
+### Gates (every phase)
+
+Run on the session macOS host, one at a time, each exit 0, after the phase's own steps:
+
+* G1 `make pre-add-check` (fmt, vet, test and lint, both modules).
+* G2 `make coverage-check` (every package at or above 80%).
+* G3 `make race` (`-race`, both modules).
+* G4 `make conformance`.
+* G5 `make generate-check` (`mcpgen check`; K18's gate).
+* G6 `make inventory-check`.
+* G7 `make gate-selftest` and `make cicd-inspect`.
+* G8 `make check-records` and `make markdownlint`.
+* G9 `go mod tidy -diff` in `.` and in `cmd/mcpgen`, each with `GOWORK=off` and `GOPROXY=off`, exit 0; and
+  `git diff 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` empty.
+* G10 (Phases 2 and 3) the repeat-race set of K9 and K20: `GOMAXPROCS=2 go test -race -count=50` over the phase's
+  named tests, through `run-on-host --no-wsl --race --need darwin` and then `--need linux`, before the phase's
+  commit (the MADR's K9 and K20 rule "on this macOS host and on Linux before commit").
+
+These are the CI workflow's goals (`pre-add-check`, `coverage-check`, `race`, `conformance`) and every other local
+goal that is not an orchestrator. `make setup-ci-npm` refuses off a CI runner by design (`scripts/make_tasks.py:109`)
+and is not run. The three-OS run is `make preflight` (Phase 5), before any push.
+
+### Phase 0: re-ground and probes (read-only, plus scratch clones)
+
+1. `git rev-parse HEAD` is `9b1ba22` or a descendant; `git diff --name-only df4858a HEAD` names only files under
+   `docs/` (so the tree's source is `df4858a`'s, for K19); `git status --porcelain` lists no tracked change.
+2. Read every Grounding Reference line at HEAD and record drift.
+3. Count, with Python reading the files: `protocol/bindings.json` holds 155 entries with 155 distinct pointers;
+   `protocol/schema.json` is 181,976 bytes; the SHA-256 of `protocol/codecs.go` equals the manifest's. Confirm the
+   golden pointers of Phase 1 step 4 are in `bindings.json`.
+4. `git grep -n "schemaState\."` names only `protocol/codecs.go` (K7); `git grep -n "\.Compile(\|validation\.New"`
+   outside tests names `mcp/schema.go:109`, `:111`, `:132` and `protocol/codecs.go` only (K8);
+   `git grep -n "func Benchmark"` names no Go file (so `-bench .` runs only this PLAN's benchmarks).
+5. Read the generator's pins of the template: `cmd/mcpgen/candidate_runtime_test.go`,
+   `cmd/mcpgen/internal/emit/repair_test.go:217-229`, `cmd/mcpgen/internal/emit/emit_test.go`, `artifacts_test.go`,
+   `testdata/`, `scripts/refresh_generation_pins.py` and `tools/r2-candidate-migration.json`. List each file whose
+   anchor or digest covers the `validateBinding` / `schemaState` text; that list is Phase 3's generator test scope.
+   A pin outside the Scope's three places stops for the owner.
+6. Read the inventory gate (`scripts/gate.py`, its inventory leaf) and `scripts/test_cicd_contract.py`: does the
+   inventory list benchmarks, and must every `scripts/test_*.py` appear in `SELFTESTS`? Record the answers; Phase 1
+   follows them.
+7. G9's probe and plant PL27, in a scratch clone of HEAD: `go mod tidy -diff` in both modules, exit 0 (a failure at
+   HEAD is pre-existing: stop); then with an unused `require` added to the clone's root `go.mod`, the same command
+   exits non-zero and prints the line.
+8. `make setup` (offline), exit 0: the pinned tools are present.
+9. `run-on-host --no-wsl --host <macos-host> -- go version`, exit 0: the baseline host is reachable through the
+   queue. If the alias cannot be pinned, the session host's `run-heavy` is the same queue; record which one runs the
+   benchmarks, and use it for every set.
+
+Exit criterion: no blocker; drift, counts, the generator pin list and the inventory answers recorded; PL27 caught;
+`git status --porcelain` lists no path this phase wrote.
+
+### Phase 1: benchmarks, comparator and golden at today's behaviour (MADR K3, K18, K19)
+
+1. `mcp/cachekey_bench_test.go` (package `mcp_test`): a `NewServer` / `NewClient` pair over `transport.InMemory()`,
+   typed tools (`In{Query string; Limit int}`, `Out{Count int}`), one warm-up request, then `BenchmarkToolsCall`,
+   `BenchmarkToolsCallRejected` (an unknown member, an `isError` result), `BenchmarkToolsList` (ten tools) and
+   `BenchmarkToolsCallParallel` (`b.RunParallel`, one session). `protocol/cachekey_bench_test.go` (package
+   `protocol`): `BenchmarkValidateBinding`, one warm call on `#/$defs/TextContent`. Each calls `b.ReportAllocs()`.
+   These are the MADR probe's files.
+2. `scripts/bench_medians.py`: reads one or more `go test -bench` logs; groups samples by benchmark name (the
+   `-N` GOMAXPROCS suffix dropped); requires exactly 10 samples per benchmark; prints, per benchmark and metric
+   (ns/op, B/op, allocs/op), `MEDIAN <name> <metric> <value> spread=<pct>`; applies the S43 noise rule to the gated
+   metrics (B/op and allocs/op; ns/op spread is printed, not judged) and prints `NOISY <name> <metric>` over 10%;
+   with `--target NAME:METRIC<=VALUE` arguments, prints `PASS` or `FAIL` per target; exits 0 only when every target
+   passes, no gated metric is noisy and every count is 10. Standard library, Python 3.12, no network.
+   `scripts/test_bench_medians.py` covers each branch with fixtures. Add its name to `SELFTESTS`, so
+   `make gate-selftest` and `make preflight` run it.
+3. Plant PL28: `python3 -B scripts/test_bench_medians.py` exit 0; then, on scratch fixtures, a set with 12% B/op
+   spread prints `NOISY` and exits non-zero; a median over a target prints `FAIL`; a benchmark with nine samples
+   prints `FAIL` on the count.
+4. `protocol/validation_errors_golden_test.go` (package `protocol`): `TestValidationErrorsGolden` drives
+   `validateBinding` twice per case and writes, per call, `<case> <pointer> <call> <%q of err.Error()>` lines; the
+   whole output is compared byte for byte with `protocol/testdata/validation-errors.golden`. Cases, at least one
+   per class: wrong type, missing required member, unknown member where refused, enum or const mismatch, `allOf` /
+   `oneOf` errors, a pattern or format failure, and a nested failure that names a deep location; over
+   `#/$defs/TextContent`, `ImageContent`, `ResourceLink`, `EmbeddedResource`, `CallToolRequestParams`,
+   `CallToolResult`, `ListToolsResult` and `JSONRPCErrorResponse`. A flag `-update-golden` writes the file.
+5. Capture, once, at this phase's tree (source equal to `df4858a`'s): `go test -count=1 -run
+   '^TestValidationErrorsGolden$' ./protocol -update-golden`, exit 0. Read the file back in full: every case has a
+   non-nil error on both calls (a case that validates is replaced before the capture, and the replacement
+   recorded). Then the same run without the flag, twice, exit 0. The file is never rewritten after this step.
+6. `protocol/generated_manifest_test.go`: `TestGeneratedCodecsMatchManifest` compares the SHA-256 of every file
+   `generated-manifest.json` lists, `codecs.go` included, with the manifest; green at HEAD.
+7. Plants: PL20 (one byte of `protocol/codecs.go` changed in a scratch clone: `go run . check --repo ../..
+   --format json` from `cmd/mcpgen` exits non-zero naming drift in `codecs.go`, and `TestGeneratedCodecsMatchManifest`
+   fails naming `codecs.go`); PL21 (one character of a validation error string in `internal/validation` changed:
+   `TestValidationErrorsGolden` fails naming the case).
+8. Baseline: one benchmark set on `<macos-host>`: `run-on-host --no-wsl --host <macos-host> -- env GOWORK=off
+   go test -run '^$' -bench . -benchmem -count 10 ./protocol ./mcp`, to `<scratch>/bench-phase1.log`; then
+   `python3 -B scripts/bench_medians.py <scratch>/bench-phase1.log`. Noise rule as step 2 (one rerun; a second noisy
+   set stops as unmeasurable). Each gated median lies within 10% of the MADR's baseline at `df4858a`; otherwise the
+   targets rest on other numbers than this tree's, and the phase stops for the owner.
+9. Inventory: `TestValidationErrorsGolden`, `TestGeneratedCodecsMatchManifest` (and the benchmarks, if Phase 0
+   step 6 found them inventoried). Gates G1 to G9.
+10. Docs: the Execution Record holds the baseline medians (ns/op, B/op, allocs/op, spread) for all five benchmarks;
+    this pair's rows in `docs/README.md`. Stage by path; the owner commits.
+
+Exit criterion: no blocker; K3 (the benchmarks compile and run; the comparator self-test passes), K18's test and
+K19's golden in place and green; PL20, PL21 and PL28 caught; the baseline recorded under the noise rule; G1 to G9
+exit 0.
+
+### Phase 2: option A, the registry digest and the binding-keyed cache (K4 to K6, K8 to K10, K12, K21, K22)
+
+1. Red first, `internal/validation/cache_test.go` (package `validation`) and `mcp/tool_schema_cache_test.go`, the
+   tests of the map's Phase 2 rows. Names that do not exist yet are compiled against stubs in a scratch clone
+   (`Generation` returns 0, `CompileHits` and `Entries` read the old maps). Run on the unmodified code, single
+   packages on the session host. Expected red: `TestCompileHitReadsNoRegistryBody`,
+   `TestCompiledCacheReplaceInPlace` (case `late-registrations` holds N+1 entries per identity). Expected green,
+   recorded as characterizations: `TestReplacedEntryStaysUsable`, `TestConcurrentCompileDuringRegistration`,
+   `TestIdenticalBodiesKeepTwoIdentities`, `TestReAddedToolUsesNewSchema`, `TestIdenticalToolSchemasIndependent`.
+   Any other result is recorded with its reason.
+2. `internal/validation/validation.go`: `Adapter` gains `generation` (an `atomic.Uint64`) and `digest` (SHA-256 over
+   every registered resource's URI, body and protocol flag in URI order), both recomputed in `register` under
+   `a.mu` together with the registry map (K6, K9, K11). The compiled map becomes `map[string]compiledEntry`, keyed by
+   caller identity; an entry holds the content key (SHA-256 over the profile version, canonical URI, body and the
+   digest), the generation and digest it was compiled under, and the `*Compiled` (K21). `Compile` looks the identity
+   up: a matching content key and generation is a hit; any mismatch compiles and replaces the entry in place, never
+   writing through the old `*Compiled` (K21). `maxCache` refuses only a new identity when the map is full (K12).
+   `cacheKey` reads no registry body (K4). Accessors on the internal type: `Generation() uint64` (an atomic load, no
+   lock; the memo reads it), `CompileHits(identity string) int` and `Entries() int` (under `a.mu`; tests read them).
+   Doc comments at `:22-23` and `:78-80` state the content key, the generation and replace-in-place.
+3. `go test -count=1 ./internal/validation ./mcp` on the session host, exit 0; every step 1 test green;
+   `TestRepairA16ValidationProfile` green and `git diff -- internal/validation/repair_test.go` empty (K5, K6).
+4. Plants PL04 (per Q1's ruling), PL06, PL07, PL10, PL11, PL13, PL14, PL16, PL23, PL24, PL26, as the map says.
+5. G10 for `TestConcurrentCompileDuringRegistration` and `TestRepairA16ValidationProfile/concurrent-compile` in
+   `./internal/validation`, `--need darwin` then `--need linux`, exit 0 each, no `DATA RACE`. PL11 under the same
+   command (count 1 is enough to show the report) on a scratch clone.
+6. PL01 (K1): one benchmark set of this phase's tree (option A alone) on `<macos-host>`, as Phase 1 step 8, then
+   `bench_medians.py` with the eight targets: `FAIL` on `BenchmarkToolsCall` allocs/op at least (prototype A:
+   4,130 against 3,000). The medians are recorded; this set gates nothing else.
+7. Docs: `docs/architecture.md:181-187`, the cache-key sentence: the key binds the profile, identity, canonical URI,
+   schema bytes and a registry digest kept with the registry; one entry per identity, replaced in place. Read back.
+8. Inventory; gates G1 to G9; records. Stage by path; the owner commits.
+
+Exit criterion: no blocker; every Phase 2 row tested and green; PL01, PL04, PL06, PL07, PL10, PL11, PL13, PL14,
+PL16, PL23, PL24 and PL26 caught; G10 exit 0 on both hosts; G1 to G9 exit 0.
+
+### Phase 3: option B, the generated memo, and the regeneration (K4, K6, K7, K9, K12 to K15, K18 to K21)
+
+1. Red first, `protocol/binding_memo_test.go` (package `protocol`), the tests of the map's Phase 3 rows, against a
+   stub memo in a scratch clone (the type exists and always calls `Compile`). Expected red:
+   `TestMemoHitSkipsCompile`, `TestMemoMissAfterRegistration`, `TestMemoBoundedByBindings`,
+   `TestMemoGenerationReadBeforeCompile`, protocol's `TestCompiledCacheReplaceInPlace`. Expected green,
+   characterizations: `TestProtocolAdapterRegistryFixed`, `TestValidationErrorStableOnMemoHit`,
+   `TestCompileFailureNotMemoised`, `TestNoEagerCompile`, `TestMemoConcurrentDuringRegistration`.
+2. `cmd/mcpgen/internal/emit/support.go.txt`: the `sync.Once` body moves into `newProtocolAdapter()`, so tests build
+   fresh adapters; a `bindingMemo` type (a `sync.Map` from the pointer string to an entry holding a generation and a
+   `*Compiled`, K22) with `compiled(adapter, pointer)`: a loaded entry whose generation equals
+   `adapter.Generation()` is a hit, validated with no adapter call but `Validate` (K4); otherwise read the
+   generation, call the unexported hook `memoAfterGenerationRead` if set (tests only), call `Compile`, return its
+   error without storing (K14), and store the entry with the generation read before `Compile`, replacing any old
+   entry for that pointer (K20, K21). `schemaState` gains the memo; `validateBinding` asks it. The `schemaState`
+   comment states the memo and its generation check.
+3. Regenerate, each command alone, from `cmd/mcpgen`, as 0024's PLAN Phase 3 step 5: `go run . check --repo ../..
+   --format json` to a scratch file, exit 1 with drift exactly `codecs.go` and `generated-manifest.json`; the
+   migration archive and write if the check asks for one (`tools/r2-candidate-migration.json` copied to
+   `tools/r2-candidate-migration-pre-0028.json`, then the check's migration object written, two-space indent,
+   trailing newline; both read back); `go run . generate --repo ../.. --format json`, exit 0, `data.changed` exactly
+   those two files, each published SHA-256 equal to the migration's `proposed-sha256`; then `make generate-check`,
+   exit 0 (K18, first leg). Any other drift is a deviation.
+4. Update the generator test anchors Phase 0 step 5 listed, and nothing else in `cmd/mcpgen`; then `make test
+   MODULE=generator`, exit 0.
+5. Add the fresh-adapter leg to `TestValidationErrorsGolden`: the same cases against `newProtocolAdapter()` and a
+   new memo, so call 1 is a true miss and call 2 a memo hit; both legs compare against the unchanged golden.
+   `git diff -- protocol/testdata/validation-errors.golden` is empty (K19).
+6. `go test -count=1 ./protocol ./internal/validation ./mcp` on the session host, exit 0. Record the wall time of
+   `TestMemoBoundedByBindings` (it compiles all 155 bindings; the MADR measured 838 ms and 820 MB allocated) under
+   `go test -race` once; if it threatens the race leaf's bound (`gate_common.RACE_TIMEOUTS`, runtime 1,200 s), stop
+   for the owner.
+7. Plants PL05, PL08, PL09, PL12, PL15, PL17 (with the existing emitter plant), PL18, PL19, PL20 (again, on the
+   regenerated tree), PL21 (again), PL22, PL25, as the map says.
+8. G10 for `TestMemoConcurrentDuringRegistration` and `TestMemoGenerationReadBeforeCompile` in `./protocol`,
+   `--need darwin` then `--need linux`, exit 0 each, no `DATA RACE`; PL12 under the same command on a scratch clone.
+9. Docs: `docs/architecture.md:181-187` gains that protocol bindings keep a generation-checked memo, so a repeated
+   message neither hashes nor locks. Read back.
+10. Inventory; gates G1 to G9 (G5 is K18's second leg); records. Stage by path; the owner commits.
+
+Exit criterion: no blocker; every Phase 3 row tested and green; the golden unchanged; PL05, PL08, PL09, PL12, PL15,
+PL17 to PL22 and PL25 caught; `mcpgen check` and `TestGeneratedCodecsMatchManifest` green; G10 exit 0 on both
+hosts; G1 to G9 exit 0.
+
+### Phase 4: medians against the targets, the API check, CHANGELOG and release notes (K1 to K3, K11, targets)
+
+1. At the Phase 3 commit, one benchmark set on `<macos-host>` as Phase 1 step 8, then:
+
+   ```text
+   python3 -B scripts/bench_medians.py \
+     --target 'BenchmarkToolsCall:B/op<=620000' --target 'BenchmarkToolsCall:allocs/op<=3000' \
+     --target 'BenchmarkToolsCallRejected:B/op<=620000' --target 'BenchmarkToolsCallRejected:allocs/op<=2600' \
+     --target 'BenchmarkToolsList:B/op<=1700000' --target 'BenchmarkToolsList:allocs/op<=12700' \
+     --target 'BenchmarkValidateBinding:B/op<=3000' --target 'BenchmarkValidateBinding:allocs/op<=45' \
+     <scratch>/bench-phase4.log
+   ```
+
+   Exit 0, every target `PASS`, under the noise rule (one rerun; a second noisy set fails as unmeasurable). Record
+   all five benchmarks' medians beside Phase 1's baseline, with ns/op and the parallel figure (recorded, not gated;
+   the parallel-to-serial ratio is written down against the baseline's 1.09x). A missed target is a deviation:
+   stop and prompt, never loosen.
+2. PL03 (K3, K11): a scratch clone of the Phase 3 commit with the memo bypassed and `cacheKey`'s registry loop
+   restored as at `df4858a`; one set; the same command exits non-zero with `FAIL` on `BenchmarkToolsCall` and
+   `BenchmarkValidateBinding` B/op.
+3. K2: in scratch clones of `v0.2.0` and of HEAD, `go doc -all` for every package `go list ./...` prints outside
+   `internal/` and `cmd/`, each to a scratch file; `git diff --no-index` per package is empty. PL02: a scratch
+   copy of HEAD with one exported function added to `protocol` makes the diff report it. `TestOwnedPublicAPI` is
+   green in G1.
+4. `CHANGELOG.md`: `## [0.2.1] - <date>`, dated the day the owner is expected to commit (corrected by 0024's V41
+   rule if the certified commit is dated otherwise), under it a link to the MADR by full filename, the sentence that
+   no exported declaration changes, and a `### Changed` item: the protocol validation cache is keyed per binding with
+   a registry digest, and repeated messages reuse a generation-checked memo; the measured B/op and allocs/op per
+   `tools/call` before and after. Read back in full.
+5. Release notes: the text of the annotated tag message, drafted from the `[0.2.1]` entry to
+   `<scratch>/v0.2.1-notes.txt` and shown to the owner, who may use it or their own. Not committed.
+6. `git diff --name-only 9b1ba22` names only Scope files and records. Gates G1 to G9.
+7. Docs: this pair's statuses (PLAN `in-progress`) and rows; the Execution Record holds both median tables. Stage by
+   path; the owner commits. That commit is the candidate C.
+
+Exit criterion: every target met under the noise rule; PL02 and PL03 caught; the API diff empty; the CHANGELOG
+entry reads back; G1 to G9 exit 0.
+
+### Phase 5: three-OS run, the owner's tag and push, and the proxy check (K2)
+
+The release gates of 0024's PLAN Phases 6 to 8, with `v0.2.1` for `v0.2.0` and C for its candidate.
+
+1. At C, from the session host and unwrapped, `make preflight` once: exit 0, exactly three legs (`<macos-host>`,
+   `<linux-host>`, `<windows-host>` native), no log line naming `wsl` or `--distro`. This is the pre-push Linux and
+   Windows run of every gate, `-race` included.
+2. `make vuln-evidence`, exit 0.
+3. `git rev-parse HEAD` equals C; the CHANGELOG's `## [0.2.1] - <date>` equals `git show -s --format=%cs C` (a
+   mismatch is 0024's V41: a fix commit, then Phases 4 and 5 again); the owner runs `git tag -a v0.2.1 C` on an
+   explicit ask; one file holding the `main` line and the tag line, fed to `make verify-receipt` on stdin, exit 0
+   with an `accept` line for each.
+4. The global pre-push disclosure guard over the outgoing commits, fed each ref line from a file.
+5. The owner pushes `main` on an explicit ask, inside the hour of steps 1 and 2. The tag push waits for a green
+   `verify` run of C, read and retried as 0024's Phase 7 step 4; then the owner pushes `v0.2.1` on an explicit ask.
+6. `git ls-remote --tags origin refs/tags/v0.2.1 'refs/tags/v0.2.1^{}'` prints two lines, the peeled SHA equal to C.
+7. In an empty scratch module: `go list -m <module>@v0.2.1` prints that version; `go list -m -retracted -json` of it
+   has no `Retracted` field; `@latest` names `v0.2.1` (one bounded 300-second wait and one more read if stale).
+   `<module>` is the root `go.mod`'s `module` line.
+8. Report to the coordinator, editing no other repository: `v0.2.1` is on the proxy, with the tag and peeled SHAs,
+   for mcp-server-duckduckgo `docs/decisions/0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`
+   (P3) and go-schemagen `docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md` (adoption 2).
+9. Records: PLAN `complete`; the MADR's index row notes the release. Stage by path; the owner commits and pushes.
+
+Exit criterion: certified three-leg receipt; the annotated tag on origin, peeled to C, after a green `verify` run;
+the proxy reads hold; the coordinator told.
+
+### Row-to-test map
+
+Phase is where the test lands and its plant is caught. Tests named in `internal/validation` are package
+`validation`; in `protocol`, package `protocol`.
+
+| Row | Named test or check | Plant | Phase |
+| :--- | :--- | :--- | :--- |
+| K1 | the Phase 4 targets below; the K4, K6 and K9 tests | PL01: option A alone (the Phase 2 tree) fails `BenchmarkToolsCall` allocs/op | 2, 4 |
+| K2 | the `go doc -all` diff against `v0.2.0`; `TestOwnedPublicAPI` | PL02: one exported function added to `protocol` appears in the diff | 4 |
+| K3 | the committed benchmarks under `go test -run '^$' -bench . ./protocol ./mcp`; `scripts/bench_medians.py` and `test_bench_medians.py` | PL03: memo bypassed and the per-message key restored fails B/op; PL28: noisy, over-target and short fixtures each fail | 1, 4 |
+| K4 | `validation.TestCompileHitReadsNoRegistryBody`; `protocol.TestMemoHitSkipsCompile`; the targets | PL04: `cacheKey` rebuilds the digest per call; caught by `TestCompileHitReadsNoRegistryBody` (Q1 ruled), not by B/op; PL05: memo lookup bypassed, `CompileHits` rises | 2, 3 |
+| K5 | `TestRepairA16ValidationProfile/content-bound-cache` | PL06: the body left out of the content key | 2 |
+| K6 | `TestRepairA16ValidationProfile/immutable-schema-and-registry`; `protocol.TestMemoMissAfterRegistration` | PL07: neither digest nor generation compared on lookup (`repair_test.go:50`); PL08: the memo ignores the generation | 2, 3 |
+| K7 | `protocol.TestProtocolAdapterRegistryFixed` (after driving bindings, `Generation()` equals its value after set-up) | PL09: `validateBinding` registers an extra resource on first use | 3 |
+| K8 | `TestRemoveToolsInFlight`, `TestAdmittedToolDispatchedExactly`, `TestRemoveAllToolsListsEmpty`; `mcp.TestReAddedToolUsesNewSchema` | PL10: `AddTool` reuses a compiled input schema cached by tool name | 2 |
+| K9 | `validation.TestConcurrentCompileDuringRegistration`; `concurrent-compile`; `protocol.TestMemoConcurrentDuringRegistration`; G10 | PL11: `register` updates the digest outside `a.mu` (race report); PL12: memo entries in an unsynchronised map (race report) | 2, 3 |
+| K10 | `validation.TestIdenticalBodiesKeepTwoIdentities`; `mcp.TestIdenticalToolSchemasIndependent` | PL13: the compiled map keyed by body hash; PL14: tool registrations share one compiled schema per body and `RemoveTools` drops it | 2 |
+| K11 | `BenchmarkValidateBinding` against its target | PL03 (its `BenchmarkValidateBinding` leg) | 4 |
+| K12 | `protocol.TestMemoBoundedByBindings`; `validation.TestCompiledCacheReplaceInPlace` case `full-cache-replacement` | PL15: the memo keyed by pointer plus body; PL16: a replacement refused when the map is full | 2, 3 |
+| K13 | `protocol.TestValidationErrorStableOnMemoHit`; `TestIndependentWire` cases `invalid-input`, `allof-errors` | PL17: a memo hit returns nil without `Validate`, and the existing plant `cmd/mcpgen/internal/emit/repair_test.go:217-229` | 3 |
+| K14 | `protocol.TestCompileFailureNotMemoised` | PL18: the memo stores on a compile error | 3 |
+| K15 | `protocol.TestNoEagerCompile` (one use, one entry) | PL19: `newProtocolAdapter` precompiles every binding | 3 |
+| K16, K17 | out of scope | none | none |
+| K18 | `make generate-check` after the regeneration and in every gate run; `protocol.TestGeneratedCodecsMatchManifest` | PL20: one byte of `protocol/codecs.go` changed fails both | 1, 3 |
+| K19 | `protocol.TestValidationErrorsGolden` (Phase 1 capture; Phase 3 fresh-adapter leg) | PL21: one character of an error string changed | 1, 3 |
+| K20 | `protocol.TestMemoGenerationReadBeforeCompile` (the hook registers between the read and `Compile`); G10 | PL22: the generation read after `Compile` leaves the entry fresh | 3 |
+| K21 | `validation.TestCompiledCacheReplaceInPlace` case `late-registrations` (N = 8); `validation.TestReplacedEntryStaysUsable`; `protocol.TestCompiledCacheReplaceInPlace` | PL23: old entries kept under the content key, N+1 per identity; PL24: the replacement writes through the old `*Compiled`; PL25: the memo keyed by pointer plus generation | 2, 3 |
+| K22 | the K12 and K21 tests | PL26: the compiled map keyed by the schema document's Go pointer | 2 |
+| Target `BenchmarkToolsCall` | ≤ 620,000 B/op, ≤ 3,000 allocs/op, Phase 4 step 1 | PL01, PL03 | 4 |
+| Target `BenchmarkToolsCallRejected` | ≤ 620,000 B/op, ≤ 2,600 allocs/op | PL03 | 4 |
+| Target `BenchmarkToolsList` | ≤ 1,700,000 B/op, ≤ 12,700 allocs/op | PL03 | 4 |
+| Target `BenchmarkValidateBinding` | ≤ 3,000 B/op, ≤ 45 allocs/op | PL03 | 4 |
+| Gate G9 | `go mod tidy -diff`, both modules | PL27: an unused `require` | 0 |
+
+## Verification
+
+* Phase 0: the drift record, the counts and PL27.
+* Phase 1: the golden captured once and green twice; `TestGeneratedCodecsMatchManifest` green; PL20, PL21 and PL28
+  caught; baseline medians within 10% of the MADR's; G1 to G9.
+* Phase 2: every Phase 2 test green, `repair_test.go` unchanged; its plants caught; G10 on both hosts; G1 to G9.
+* Phase 3: `mcpgen check` exit 1 before and `make generate-check` exit 0 after the regeneration; the golden
+  unchanged on both legs; its plants caught; G10 on both hosts; G1 to G9.
+* Phase 4: every target `PASS` under the noise rule; PL02 and PL03 caught; the API diff empty; G1 to G9.
+* Phase 5: `make preflight` three legs; `verify-receipt` accepts both lines; green `verify`; the tag peeled to C;
+  the proxy reads.
+
+## Rollout
+
+`v0.2.1` is a patch with no exported change: consumers take it with `go get <module>@v0.2.1`. The downstream
+adoptions are their own records' work (Scope). The first use of each pointer still compiles (MADR Consequences).
+
+## Rollback
+
+* Before the `main` push: the owner does not push; a phase commit is reverted by the owner, newest first (Phase 3
+  depends on Phase 2's `Generation`). Reverting Phase 3's commit restores the template, `codecs.go`, the manifest
+  and the migration record together; `make generate-check` confirms.
+* After the `main` push, before the tag: a revert commit on `main`; no tag.
+* After the tag push: the tag is never moved or deleted. A defect is fixed in a later patch under an amendment of
+  this pair; a release that must not be used is retracted in the next release's `go.mod`, with its reason.
+
+## Completion Criteria
+
+* [ ] Q1 ruled and recorded.
+* [ ] Every decided row K1 to K15 and K18 to K22 has its named test green; K16 and K17 recorded out of scope.
+* [ ] PL01 to PL28 each seen failing on a scratch copy, as the map says.
+* [ ] The golden file unchanged since its Phase 1 capture, green on a first call and a memo hit.
+* [ ] Every target met in Phase 4 under the noise rule; baseline and after-fix medians in the Execution Record.
+* [ ] G10 passed on the macOS host and the Linux host in Phases 2 and 3.
+* [ ] `make preflight` certified C on three hosts; `verify` green on C.
+* [ ] `v0.2.1` annotated on origin, peeled to C; the proxy resolves it and `@latest` names it.
+* [ ] The coordinator told; this PLAN `complete`.
+
+## Execution Record
+
+### Phase P0, pass 1 (2026-12-22)
+
+Approval: the owner, 2026-12-22, quoted: "Approve; run P0-P4 (Recommended)". Q1 ruled the same day: "Catch it with
+K4's counting test (Recommended)"; the MADR's K4 Plant column is amended (Amendments section) and PL04 is remapped to
+`TestCompileHitReadsNoRegistryBody`. The phase is read-only plus scratch clones; the only tracked files written are
+this pair and their `docs/README.md` rows.
+
+Stop rule of the phase, quoted: "Exit criterion: no blocker; drift, counts, the generator pin list and the inventory
+answers recorded; PL27 caught; `git status --porcelain` lists no path this phase wrote." Step 5 adds: "A pin outside
+the Scope's three places stops for the owner."
+
+1. HEAD: `git rev-parse HEAD` prints `9b1ba224a622dcf0dfc8cf947e84af2e6fa6614f` (`9b1ba22`). `git diff --name-only
+   df4858a HEAD` prints `docs/README.md` and the 0028 MADR only (docs; source equals `df4858a`'s, K19 holds).
+   `git status --porcelain` before any write listed `docs/README.md` (modified) and the PLAN (untracked) only: no
+   tracked source change.
+2. Re-ground at `9b1ba22`: every Grounding Reference line read; no drift, no cited fact changed.
+   `protocol/codecs.go:1` generated header; `:106-107` embed; `:135-178` `validateBinding` (`sync.Once` `:136-160`,
+   node count `:141-158`, `validation.New` `:158`, `RegisterProtocol` `:159`, `Compile` `:170`, `Validate` `:177`);
+   `:180-205` `marshalOwned`, `unmarshalOwned`, `:207` `marshalUnion`. `internal/validation/validation.go`: `Adapter`
+   `:24-30`, `register` `:62-76` (duplicate refusal `:68-70`), `Compile` `:81-124` (lock `:89-90`, hit `:92-95`, bound
+   `:96-98`), `cacheKey` `:126-138`, `Validate` `:163-165` takes no lock; the comments to change are `:22-23` and
+   `:78-80`. `protocol.go:11-17` pinned SHA and `RegisterProtocol`. `repair_test.go:17-24`, `:25-52` (line `:50`
+   present), `:119`. `mcp/schema.go:109`, `:111`, `:115`, `:132`; `mcp/tools.go:202-211`, `:224`;
+   `consumer_api_test.go:163`, `:185`; `admission_dispatch_test.go:19`; `api_external_test.go:19`;
+   `generated-manifest.json:8`, `:18`; `cmd/mcpgen/cli.go:135`; `make_tasks.py:155`, `:216-217`, `:221-230`;
+   `emit/repair_test.go:217-229` (the plant anchors on `func validateBinding(pointer string, body []byte) error {`);
+   `wire_test.go.txt:17`; `.gitattributes` `eol=lf` rule present; `docs/architecture.md:181-187`.
+   Read for text only, not the cited `:224-256` extent of `mcp/tools.go` (only its start `:224`).
+3. Counts (Python, `<scratch>/gml-0028-p0/p0_probe.py`): `protocol/bindings.json` holds 155 entries with 155 distinct
+   pointers; `protocol/schema.json` is 181,976 bytes; the SHA-256 of `protocol/codecs.go` is
+   `6ca49baa9f7efa189b371ff2fc9d940d37dfbac5cfcf150b534f2e635dc54c61` and equals the manifest's (`:18`). All eight
+   Phase 1 golden pointers (`TextContent`, `ImageContent`, `ResourceLink`, `EmbeddedResource`,
+   `CallToolRequestParams`, `CallToolResult`, `ListToolsResult`, `JSONRPCErrorResponse`) are in `bindings.json`.
+4. Greps: `git grep -n "schemaState\."` names `protocol/codecs.go` (`:136-177`), its template
+   `cmd/mcpgen/internal/emit/support.go.txt` (`:135-176`) and the MADR text; no other code (K7). The adapter
+   `Compile` / `validation.New` sites outside tests are `mcp/schema.go:109`, `:111`, `:132` and `protocol/codecs.go:158`,
+   `:170` (K8). The pattern also matches three other `Compile` calls that are not this adapter
+   (`cmd/mcpgen/check.go:70`, `internal/validation/profile.go:124`, `internal/validation/validation.go:110`, the
+   regexp and jsonschema compilers); not a drift. `git grep -n "func Benchmark"` names no file (exit 1): `-bench .`
+   will run only this PLAN's benchmarks.
+5. Generator pins of the template text. Files whose anchor or digest covers `validateBinding` / `schemaState`:
+   * `cmd/mcpgen/internal/emit/repair_test.go:217-229`: anchor on the `validateBinding` signature line (kept unchanged
+     by the template change, so the plant keeps working; the line `func validateBinding(pointer string, body []byte)
+     error {` must stay verbatim).
+   * `tools/r2-candidate-migration.json` (`codecs.go` previous `be0d16df...` and proposed `6ca49baa...`): the
+     regeneration record, archived to `tools/r2-candidate-migration-pre-0028.json` in Phase 3 step 3.
+   * `protocol/generated-manifest.json` (`codecs.go` SHA-256): regenerated.
+   * `scripts/qualify_r4.py:55` and `scripts/test_r4_review.py:12-18` mention `codecs.go` generically (imports
+     inventory, fixtures); neither pins the template text. No `testdata/` file, `candidate_runtime_test.go`,
+     `emit_test.go`, `artifacts_test.go` or `scripts/refresh_generation_pins.py` references `validateBinding`,
+     `schemaState` or `support.go.txt`. `protocol/api.json` and `coverage.json` do not name `validateBinding` or
+     `schemaState`.
+   * **Finding, outside the Scope's three places:** `cmd/mcpgen/internal/emit/compiler.go:32` reserves the static
+     support namespace (`validateBinding`, `marshalOwned`, `protocolSchema`, `schemaState`, ...; each lowercased into
+     `c.claimed`, so a schema definition with a colliding Go name is rejected). Phase 3 adds new unexported names to
+     the template (`newProtocolAdapter`, `bindingMemo`, `memoAfterGenerationRead`). It is not a text anchor, so no
+     test fails if they are left out, but a protocol definition that later claims one of those names would then
+     collide in the generated package. The PLAN's Scope allows only `support.go.txt`, generated outputs and test
+     anchors in `cmd/mcpgen`. Decision needed from the owner before Phase 3; see Q8 below.
+6. Inventory and self-test answers: `tools/test-inventory.json` holds `modules.runtime` and `modules.generator`, each
+   a list of `{package, test}` for top-level tests; it holds no `Benchmark` entry and none exists at HEAD, so
+   whether `go test -list` style generation would add benchmarks is not shown by HEAD. Phase 1 adds the benchmarks
+   only if the inventory gate (`make inventory-check`) reports them missing; the two new top-level tests are
+   inventoried either way. `scripts/make_tasks.py:37` holds `SELFTESTS`, run by `gate-selftest` (`:164`);
+   `tools/cicd-profile.json:164` names it as the owner of the self-test goal and `:575` lists `scripts/test_*.py` as
+   that goal's input glob, so Phase 1 adds `test_bench_medians.py` to the tuple as the PLAN says.
+7. G9 and PL27, in a scratch clone of `9b1ba22` (`<scratch>/gml-0028-p0/clone`, `GOWORK=off GOPROXY=off`):
+   `go mod tidy -diff` exit 0, empty output, in `.` and in `cmd/mcpgen`. PL27, first form (a `require` of an
+   unresolvable module, `example.invalid/unused`): exit 1, a module-lookup-disabled error. That form fails for
+   a reason other than the diff, so it is not the plant. PL27, second form (an unused `require` of
+   `github.com/dlclark/regexp2 v1.11.0`, present in `go.sum`): exit 1 and a unified diff of `go.mod` (the block is
+   reordered and the unused line dropped; the diff prints it). Caught.
+8. `make setup` exit 0 (`gate setup: all cases pass`; it queued through `run-heavy`, 20 s; the repository's pinned
+   conformance runner and tools verified).
+9. Baseline host: this macOS machine (Apple M1 Pro, arm64, 10 CPUs, `go1.27.5 darwin/arm64`) is the fleet host
+   `<macos-host>`. `run-on-host --no-wsl --host <macos-host> -- go version` exit 0 after 175 s in the queue
+   (other heavy runs ahead of it): the alias can be pinned, so every benchmark set of Phases 1, 2 and 4 runs through
+   that command. The alias is the host table's own name for the session host, not a free-text label (a made-up
+   alias is refused by `pick-host` with exit 2).
+
+Result: no cited fact changed; no blocker to the phase's own exit criterion. One scope gap found (step 5), carried as
+Q8. `git status --porcelain` lists only this pair, its README rows and no other path.
+
+**Q8, generator namespace reservation (open; blocks Phase 3 step 2).** Options: 1. (Recommended) Amend the Scope
+and MADR: Phase 3 also edits `cmd/mcpgen/internal/emit/compiler.go:32` to reserve `newProtocolAdapter`, `bindingMemo`
+and `memoAfterGenerationRead`, with one generator test that a definition named like one of them is refused; cost: one
+more file and one test in Phase 3, still `mcpgen check` gated. 2. Keep the Scope as written and add no reservation;
+cost: a known latent collision (`claimed` compares lowercased names, so a future definition `BindingMemo` collides
+with `bindingMemo`), so not recommended. 3. Fold the helpers into the existing reserved name `schemaState` (a field of the state struct and a
+method set on its type): no new top-level names, no generator source edit; cost: the template becomes less direct and
+the unit tests reach the memo through `schemaState`, a variable, so `newProtocolAdapter()` for fresh adapters in the
+golden's second leg (Phase 3 step 5) needs another seam.
