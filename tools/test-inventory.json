@@ -253,6 +253,14 @@
       },
       {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestResourceUpdateDuringAcknowledgement"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestAcknowledgePanicReleasesGate"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestElicitValidation"
       },
       {

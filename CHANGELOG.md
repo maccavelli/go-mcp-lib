@@ -34,6 +34,14 @@ No exported declaration of `v0.2.0` is added, removed or changed.
   transport (median of 10 runs on one host), a `tools/call` round trip went
   from 6,201,300 B and 4,282 allocations to 549,551 B and 2,859 allocations.
 
+### Fixed
+
+- A resource update sent right after the client received a subscription's
+  acknowledgement could be dropped on the server, which had not yet marked the
+  subscription ready. With one CPU it was dropped almost every time. The server
+  now holds the subscription's send gate while it sends the acknowledgement, so
+  such an update waits for the acknowledgement and is then delivered.
+
 ## [0.2.0] - 2026-12-21
 
 The decision record for the result helpers, the frame-following codec and the

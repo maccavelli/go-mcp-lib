@@ -124,6 +124,16 @@
       "requires": [],
       "consumes": []
     },
+    "single-cpu": {
+      "owner": "scripts/gate_common.py:single_cpu_consumer",
+      "context": "every-role",
+      "scope": "repository",
+      "cgo": "0",
+      "count": "1",
+      "predicates": ["go test -vet=off -count=1 -json -run '^TestPublicConsumer$' ./internal/contracttest exits 0 in the runtime module at the preferred Go with GOMAXPROCS=1, which the nested consumer go test inherits", "the package and TestPublicConsumer reach a passing terminal event"],
+      "requires": [],
+      "consumes": []
+    },
     "generated": {
       "owner": "cmd/mcpgen check",
       "context": "session",
@@ -222,7 +232,7 @@
       "scope": "repository",
       "cgo": "0",
       "predicates": ["every required cell passes on its native environment from one exact-commit snapshot"],
-      "requires": ["setup", "fmt", "vet", "test", "lint", "race", "generated", "inventory", "records", "markdown", "selftest", "lint-controls", "coverage", "conformance", "scaffold"],
+      "requires": ["setup", "fmt", "vet", "test", "lint", "race", "single-cpu", "generated", "inventory", "records", "markdown", "selftest", "lint-controls", "coverage", "conformance", "scaffold"],
       "consumes": []
     },
     "verify-receipt": {
@@ -451,6 +461,19 @@
       "evidence": "receipt race results per native role and module",
       "acceptance": "scripts/test_cicd_contract.py::TestLC12CGOIsolation",
       "control": "missing C toolchain and wrong compiler refuse the lane"
+    },
+    {
+      "id": "native.single-cpu",
+      "area": "Native qualification",
+      "source": "0028 MADR K23 and K25: a resource update lost only with one CPU failed CI while every local gate passed",
+      "applicability": "required",
+      "leaf": "single-cpu",
+      "inputs": "exact-commit snapshot",
+      "context": "preferred Go on every required role, CGO=0, GOMAXPROCS=1",
+      "command": "make preflight (the single-cpu leaf in each role's cell)",
+      "evidence": "receipt single-cpu result per required role",
+      "acceptance": "scripts/test_cicd_contract.py::TestSingleCPUConsumerLeg",
+      "control": "a missing role's single-cpu result fails certify; the leaf without GOMAXPROCS=1 fails the selftest"
     },
     {
       "id": "generated.drift",

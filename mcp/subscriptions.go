@@ -268,6 +268,29 @@ func (s *Server) acknowledge(ctx context.Context, request sdk.Request, next sdk.
 		return nil, typed(ErrProtocol, "acknowledgment identity rejected", err)
 	}
 	c := op.connection
+	// The listen's gate is held while the listen is registered and its
+	// acknowledgement sent (0028 MADR K23). An update that finds the listen
+	// once the client may hold the acknowledgement waits here and is sent
+	// after it, instead of being dropped. Nothing else can hold the gate of a
+	// listen that is not registered yet, so the lock is taken at once and the
+	// caller's cancellation is left to the send, as before. (A duplicate
+	// acknowledgement of a registered listen waits at most for one in-flight
+	// send, then is refused below.)
+	if err := op.gate.Lock(context.WithoutCancel(ctx)); err != nil {
+		return nil, err
+	}
+	// Released exactly once on every path: by the deferred call on a refusal,
+	// a send error or a send that panics, which liveReceiving recovers, and
+	// otherwise below, before the application callback, which may itself
+	// send an update on this listen.
+	held := true
+	release := func() {
+		if held {
+			held = false
+			op.gate.Unlock()
+		}
+	}
+	defer release()
 	c.mu.Lock()
 	if op.key != "" || c.listens[key] != nil || op.expected != "" && key != op.expected || op.finished {
 		c.mu.Unlock()
@@ -285,6 +308,7 @@ func (s *Server) acknowledge(ctx context.Context, request sdk.Request, next sdk.
 	op.ready = true
 	c.signalLocked()
 	c.mu.Unlock()
+	release()
 	if ready := s.opts.SubscriptionReady; ready != nil {
 		ready(ctx, c.view(), id)
 	}

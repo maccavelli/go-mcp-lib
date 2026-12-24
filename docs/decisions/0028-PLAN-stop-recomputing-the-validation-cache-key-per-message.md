@@ -18,7 +18,8 @@ captured before any source change (K19), gate the regeneration with `mcpgen chec
 release the result as the `v0.2.1` patch with no exported change (K2).
 
 Every decided row K1 to K15 and K18 to K22, and every target, maps to a named test and a plant (Row-to-test map).
-K16 and K17 are out of scope.
+K16 and K17 are out of scope. Added 2026-12-23: Phase 5 fixes a resource update lost under one CPU (K23), pins it with
+a regression test (K24) and adds a one-CPU consumer leaf to `make preflight` (K25), before the release in Phase 6.
 
 ## Scope
 
@@ -47,12 +48,20 @@ In, by phase:
   the three `reviewedBounds` keys at `:287-288` and `:302` that name `validateBinding`, renamed to the functions that
   now hold those calls, each bounds value unchanged, and no other line of that file.
 * Phase 4: `CHANGELOG.md` (`[0.2.1]`).
+* Phase 5 (added 2026-12-23, MADR K23 to K25; see the deviation entry of that date): `mcp/subscriptions.go` (only
+  `acknowledge`), `mcp/subscription_ack_window_test.go` (new), `mcp/subscription_ack_panic_test.go` (new; added
+  2026-12-23, owner ruling "Fix all three in this commit (Recommended)"), `tools/test-inventory.json`; the
+  `single-cpu` leaf in `tools/cicd-profile.json` (the leaf, the `preflight` leaf's `requires`, one obligation row),
+  `scripts/gate_common.py` (the leaf's function, and `GOMAXPROCS` added to the overrides `run` accepts),
+  `scripts/cicd_cell.py` (the leaf run in every role's cell), and `scripts/test_cicd_contract.py`
+  (`TestSingleCPUConsumerLeg`); a `### Fixed` item in `CHANGELOG.md`'s `[0.2.1]`.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
 
 Out: any exported declaration (K2); `go.mod` and `go.sum` of both modules (no dependency change;
 modelcontextprotocol/go-sdk stays, by the standing fleet ruling, and santhosh-tekuri/jsonschema v6 stays, go-schemagen
 row S33); tool-schema compilation in `mcp/schema.go` (K8); go-sdk's JSON-RPC decode (K17); go-schemagen (K16); any
-`make` goal, CI job or committed baseline file (K3); `.github/workflows/verify.yml` and `tools/cicd-profile.json`; the
+`make` goal, CI job or committed baseline file (K3); `.github/workflows/verify.yml` and `tools/cicd-profile.json`
+(amended 2026-12-23: Phase 5 edits `tools/cicd-profile.json` for the K25 leaf only; `verify.yml` stays out); the
 golden file after its Phase 1 capture; every other source, test, script or profile file.
 
 Downstream records waiting on `v0.2.1`, not touched by this PLAN: mcp-server-duckduckgo
@@ -105,7 +114,9 @@ new line numbers; drift that changes a cited fact is a deviation and stops. All 
   own word.
 * Q1 (below) is ruled before Phase 2's plants run (ruled 2026-12-22).
 * Approval, 2026-12-22, owner, quoted: "Approve; run P0-P4 (Recommended)". This PLAN is `in-progress`; the owner's
-  word covers Phases 0 to 4. Phase 5 waits for its own word.
+  word covers Phases 0 to 4. ~~Phase 5 waits for its own word.~~ Amended 2026-12-23: Phase 5 is the lost-update fix,
+  ruled by the owner on 2026-12-23, verbatim: "Fix it as 0028 P5, plus a 1-CPU leg (Recommended)". That ruling is
+  Phase 5's word. The release phase is now Phase 6 and still waits for its own word.
 * `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags and pushes, each
   on an explicit ask in that turn. Phase 1's commit is the first commit after this PLAN's records commit and holds no
   source change (K19).
@@ -163,7 +174,7 @@ Run on the session macOS host, one at a time, each exit 0, after the phase's own
 
 These are the CI workflow's goals (`pre-add-check`, `coverage-check`, `race`, `conformance`) and every other local
 goal that is not an orchestrator. `make setup-ci-npm` refuses off a CI runner by design (`scripts/make_tasks.py:109`)
-and is not run. The three-OS run is `make preflight` (Phase 5), before any push.
+and is not run. The three-OS run is `make preflight` (~~Phase 5~~ Phase 6, renumbered 2026-12-23), before any push.
 
 ### Phase 0: re-ground and probes (read-only, plus scratch clones)
 
@@ -366,9 +377,63 @@ hosts; G1 to G9 exit 0.
 Exit criterion: every target met under the noise rule; PL02 and PL03 caught; the API diff empty; the CHANGELOG
 entry reads back; G1 to G9 exit 0.
 
-### Phase 5: three-OS run, the owner's tag and push, and the proxy check (K2)
+### Phase 5: the lost resource update and the 1-CPU preflight leg (K23 to K25; added 2026-12-23)
 
-The release gates of 0024's PLAN Phases 6 to 8, with `v0.2.1` for `v0.2.0` and C for its candidate.
+Owner ruling, 2026-12-23, verbatim: "Fix it as 0028 P5, plus a 1-CPU leg (Recommended)". The work starts at
+`79902c5`, the pushed Phase 4 commit, whose CI run failed. No step adds a retry or a longer wait, and no step loosens a
+test.
+
+1. Re-ground at HEAD: `mcp/subscriptions.go` `acknowledge` (`:261-292`) and the sending middleware (`:217-259`);
+   go-sdk v1.8.0 `mcp/server.go:1260-1320` (`subscriptionsListen`) and `:810-824` (`notifySubscribedSessions`);
+   `scripts/cicd_cell.py` `run_cells`; `scripts/gate_common.py` `run` and `test_module`; `tools/cicd-profile.json`
+   leaves, `preflight.requires` and obligations. Reproduce the loss first: `GOMAXPROCS=1 go test -count=5 -run
+   '^TestSubscribeReadUpdate$' ./mcp` fails.
+2. Trace (scratch clone only): log the sending middleware's drop branches and run step 1's command. The cause is
+   where the update is dropped. If it is in go-sdk, or the fix needs a decision the ruling does not make, stop and
+   prompt with three options.
+3. K24 red: add `mcp/subscription_ack_window_test.go` with `TestResourceUpdateDuringAcknowledgement` to a scratch
+   clone of `79902c5`. It must fail with both `FAIL` lines, under `GOMAXPROCS=1` and the default.
+4. K23 fix: in `acknowledge`, take the listen's gate before the listen is registered, and keep it held while the
+   acknowledgement is sent and the listen is marked ready. Release it on every error path, and before the
+   `SubscriptionReady` callback. The new test, `TestSubscribeReadUpdate` and `TestPublicConsumer` pass with
+   `GOMAXPROCS=1`. Add the test to `tools/test-inventory.json`. (Amended 2026-12-23, owner ruling "Fix all three in
+   this commit (Recommended)": the release is deferred, exactly once on every path, a panicking send included, and
+   still before the callback; `mcp.TestAcknowledgePanicReleasesGate` pins the panic path, red before the defer.)
+5. PL29 (scratch copy of the fixed tree): `acknowledge` locks a private gate in place of the listen's, which restores
+   the bug; K24's test must fail. PL32 (added 2026-12-23): the deferred release removed;
+   `TestAcknowledgePanicReleasesGate` must fail.
+6. K25 leg: `gate_common.single_cpu_consumer`, the `single-cpu` leaf (context `every-role`, scope `repository`) in the
+   profile with its obligation, `preflight.requires` gaining it, and `cicd_cell.run_cells` running it once in every
+   role. Add `TestSingleCPUConsumerLeg` to `scripts/test_cicd_contract.py`: certify needs one passing row per
+   required role, and the leaf's command carries `GOMAXPROCS=1`, the `-run` pattern and the package. Show the leaf's
+   function failing on a scratch clone of `79902c5` and passing on the fixed tree. Plants: PL30 (the leaf dropped
+   from `preflight`'s `requires` fails the selftest; the selftest's own controls remove each role's row in turn) and
+   PL31 (the leaf without `GOMAXPROCS=1` fails the selftest).
+7. `CHANGELOG.md` `[0.2.1]` gains a `### Fixed` item for K23.
+8. Gates, one heavy run per host at a time, through `run-heavy` or `run-on-host`:
+   * `GOMAXPROCS=1 go test -count=20 ./internal/contracttest` (amended 2026-12-23: with `-timeout=3600s`; see the
+     deviation of that date), on this macOS machine and on the Linux machine;
+   * `GOMAXPROCS=2 go test -race -count=50 -run '^TestResourceUpdateDuringAcknowledgement$' ./mcp`, on the Linux
+     machine and on this macOS machine;
+   * `make pre-add-check`;
+   * the steps of `.github/workflows/verify.yml` on each OS (`make setup-network`, the `ci_summary.py native`
+     identity check with the workflow's environment, `make pre-add-check`, `make coverage-check`, `make race`, and
+     `make conformance` on Linux): Linux and Windows-native through `run-on-host`, darwin through `run-heavy` here;
+   * `make gate-selftest`, `make cicd-inspect` and `make inventory-check`, because the gate tooling changes;
+   * `go mod tidy -diff` in both modules, with `go.mod` and `go.sum` unchanged against `9b1ba22`;
+   * `make check-records` and `make markdownlint`.
+9. Records: this phase's execution record, the MADR rows' state, and the `docs/README.md` rows. Nothing is staged or
+   committed; the staging list comes from `git status --porcelain`.
+
+Exit criterion: no blocker; K23 to K25 each tested; PL29 to PL32 caught; K24's test seen red at `79902c5`; the leaf
+seen red on the unfixed tree and green on the fix; every gate of step 8 exits 0. Stop rule: an unexpected state, or
+one step failing twice, stops the phase with its evidence.
+
+### Phase 6: three-OS run, the owner's tag and push, and the proxy check (K2; ~~Phase 5~~, renumbered 2026-12-23)
+
+The release gates of 0024's PLAN Phases 6 to 8, with `v0.2.1` for `v0.2.0` and C for its candidate. Amended
+2026-12-23: C is now the Phase 5 commit, not the Phase 4 commit, and the three-leg `make preflight` of step 1 runs the
+K25 `single-cpu` leaf in each leg.
 
 1. At C, from the session host and unwrapped, `make preflight` once: exit 0, exactly three legs (`<macos-host>`,
    `<linux-host>`, `<windows-host>` native), no log line naming `wsl` or `--distro`. This is the pre-push Linux and
@@ -426,6 +491,9 @@ Phase is where the test lands and its plant is caught. Tests named in `internal/
 | Target `BenchmarkToolsList` | ≤ 1,700,000 B/op, ≤ 12,700 allocs/op | PL03 | 4 |
 | Target `BenchmarkValidateBinding` | ≤ 3,000 B/op, ≤ 45 allocs/op | PL03 | 4 |
 | Gate G9 | `go mod tidy -diff`, both modules | PL27: an unused `require` | 0 |
+| K23 | `mcp.TestResourceUpdateDuringAcknowledgement`; `mcp.TestAcknowledgePanicReleasesGate`; `TestSubscribeReadUpdate` and `TestPublicConsumer` under `GOMAXPROCS=1` | PL29: `acknowledge` holds a private gate, not the listen's (the bug restored); PL32: the deferred release removed | 5 |
+| K24 | `mcp.TestResourceUpdateDuringAcknowledgement`, red at `79902c5` | PL29 | 5 |
+| K25 | `scripts/test_cicd_contract.py::TestSingleCPUConsumerLeg`; the leaf red on the unfixed tree and green on the fix | PL30: the leaf dropped from `preflight`'s `requires` (and, as controls, each role's row removed) fails; PL31: the leaf without `GOMAXPROCS=1` fails the selftest | 5 |
 
 ## Verification
 
@@ -436,8 +504,10 @@ Phase is where the test lands and its plant is caught. Tests named in `internal/
 * Phase 3: `mcpgen check` exit 1 before and `make generate-check` exit 0 after the regeneration; the golden
   unchanged on both legs; its plants caught; G10 on both hosts; G1 to G9.
 * Phase 4: every target `PASS` under the noise rule; PL02 and PL03 caught; the API diff empty; G1 to G9.
-* Phase 5: `make preflight` three legs; `verify-receipt` accepts both lines; green `verify`; the tag peeled to C;
-  the proxy reads.
+* Phase 5 (added 2026-12-23): K24's test red at `79902c5` and green on the fix; PL29 to PL32 caught; the leaf red on
+  the unfixed tree and green on the fix; the step 8 gates.
+* Phase 6 (~~Phase 5~~): `make preflight` three legs; `verify-receipt` accepts both lines; green `verify`; the tag
+  peeled to C; the proxy reads.
 
 ## Rollout
 
@@ -461,6 +531,7 @@ adoptions are their own records' work (Scope). The first use of each pointer sti
 * [ ] The golden file unchanged since its Phase 1 capture, green on a first call and a memo hit.
 * [ ] Every target met in Phase 4 under the noise rule; baseline and after-fix medians in the Execution Record.
 * [ ] G10 passed on the macOS host and the Linux host in Phases 2 and 3.
+* [ ] K23 to K25 tested in Phase 5; PL29 to PL32 caught; the `single-cpu` leaf red before the fix and green after.
 * [ ] `make preflight` certified C on three hosts; `verify` green on C.
 * [ ] `v0.2.1` annotated on origin, peeled to C; the proxy resolves it and `@latest` names it.
 * [ ] The coordinator told; this PLAN `complete`.
@@ -1016,7 +1087,7 @@ hosts; G1 to G9 exit 0." Step 3's own stop rule, quoted: "Any other drift is a d
    timeout (here shortened only so the plant ends quickly), not a deadline that decides a pass.
 7. Follow-up, not fixed here: `TestSubscribeReadUpdate` (`mcp/subscribe_test.go:107`, "FAIL resource update never
    delivered") failed once in 20 shuffled runs at both P2 and P3 (and once in the run of item 5); it is a separate
-   pre-existing flake.
+   pre-existing flake. (Note 2026-12-23: this flake is the update loss of MADR row K23; Phase 5 fixes it.)
 8. Not done: nothing staged, nothing committed.
 
 ### Phase P4, pass 1 (2026-12-23)
@@ -1098,4 +1169,156 @@ Status: built, every exit criterion met; nothing staged, nothing committed.
    aliases, the Windows and Linux user directories and absolute scratch paths: 0 hits. The scan was seen to fail first
    on a control term present in this entry (1 hit, exit 1).
 9. Not done: nothing staged, nothing committed; the `v0.2.1` tag and Phase 5 wait for the owner. The staging list is
-   `staging-list.txt` in the phase's scratch directory. The commit of this phase is the candidate C.
+   `staging-list.txt` in the phase's scratch directory. The commit of this phase is the candidate C. (Amended
+   2026-12-23: the release phase is now Phase 6, and C is the Phase 5 commit; see the deviation below.)
+
+### Deviation 2026-12-23: CI red at `79902c5`; a resource update is lost with one CPU (Phase 5 added, release renumbered to Phase 6)
+
+1. Found: the `verify` run of `79902c5` (the Phase 4 commit, pushed) failed five jobs: native darwin, Linux and
+   Windows, and race Windows and darwin. Each failure was the consumer subtest `TestR5RuntimeEdges/notifications`,
+   "FAIL resource update not delivered" (`runtime_test.go:211`) after `pair()`'s 12-second context, reached through
+   `TestPublicConsumer` and again through `TestRepairA11ActualProduct`'s nested `unit.runtime`.
+2. Reproduced on this macOS machine: `go test -run '^TestPublicConsumer$' ./internal/contracttest` with
+   `GOMAXPROCS=1` failed four runs of four at `79902c5` and at `9b1ba22` (before any 0028 source change), and passed six
+   of six with `GOMAXPROCS=2` at both. The bug predates 0028; the CI runners' scheduling exposed it. The local
+   pre-push gate missed it because no leg runs with one CPU.
+3. Decision, owner ruling 2026-12-23, verbatim: "Fix it as 0028 P5, plus a 1-CPU leg (Recommended)". The option
+   read: "Amend 0028 with a debug-and-fix phase: trace the lost update with the GOMAXPROCS=1 reproduction, fix the
+   cause, pin it with a test (red first), and add a GOMAXPROCS=1 consumer leg (about 15 s) to the local preflight.
+   Main stays red until it lands." MADR rows K23 to K25 record it (MADR Amendments, 2026-12-23).
+4. Plan changes: Phase 5 is added (the fix, its test and the leaf); ~~Phase 5~~ the release phase becomes Phase 6,
+   and its candidate C becomes the Phase 5 commit. Scope gains the Phase 5 files listed under Scope.
+   `tools/cicd-profile.json` moves from Out to Phase 5 for the K25 leaf only. The Prerequisites, Gates, Row-to-test
+   map, Verification and Completion Criteria sections carry the renumbering and the rows.
+5. The deviation entry of 2026-12-23 above left `TestSubscribeReadUpdate`'s flake open (its item 7). It is the same
+   loss, and Phase 5 closes it.
+
+### Phase P5, pass 1 (2026-12-23)
+
+Approval: the owner's ruling of 2026-12-23, quoted in the deviation above, is Phase 5's word. Start: `79902c5`, clean
+tree. Stop rule of the phase, quoted: "an unexpected state, or one step failing twice, stops the phase with its
+evidence."
+
+Status: built; every exit criterion met; nothing staged, nothing committed.
+
+1. Step 1, re-ground and reproduce. The cited lines hold at `79902c5`: `acknowledge` is `mcp/subscriptions.go:261-292`
+   (registration `:276-279`, the send `:280`, ready `:284-287`) and the sending middleware is `:217-259`; go-sdk
+   v1.8.0's `subscriptionsListen` registers the subscription and then sends the acknowledgement through the sending
+   middleware (`mcp/server.go:1286-1312`), its client `Subscribe` sends `subscriptions/listen` and returns without
+   waiting (`mcp/transport.go:283-290`), and `notifySubscribedSessions` (`mcp/server.go:810-824`) logs a send error
+   and goes on. `GOMAXPROCS=1 go test -count=5 -run '^TestSubscribeReadUpdate$' ./mcp`: exit 1, four of five runs
+   "FAIL resource update never delivered" (`subscribe_test.go:107`).
+2. Step 2, the trace, on a scratch clone. A log line on each drop branch of the sending middleware printed, with
+   `GOMAXPROCS=1`, "drop notifications/resources/updated ready false ending false finished false" in each failing
+   run, and none with `GOMAXPROCS=4`. The update is dropped by this library's own middleware, at `:250-255`, because
+   the listen is registered and its acknowledgement already delivered but not yet marked ready. go-sdk is not the
+   cause; no stop.
+3. Step 3, K24 red. `mcp/subscription_ack_window_test.go` added to a scratch clone of `79902c5`; with
+   `GOMAXPROCS=1` and with the default, `-count=1`, exit 1 each time, both lines: "FAIL update finished while the
+   acknowledgement was still being sent, so it was dropped: <nil>" (`:105`) and "FAIL update sent after the client
+   held the acknowledgement was never delivered" (`:117`).
+4. Step 4, the fix in `acknowledge`: the listen's gate is locked (with the caller's cancellation removed, since no one
+   else can hold a gate of an unregistered listen) before the duplicate check and the registration, and is unlocked
+   on the duplicate and send-error paths and after `op.ready = true`, before the `SubscriptionReady` callback. The new
+   test and `TestSubscribeReadUpdate`, `-count=20`, exit 0 with the default `GOMAXPROCS` and with `GOMAXPROCS=1`;
+   `GOMAXPROCS=1 go test -count=4 -run '^TestPublicConsumer$' ./internal/contracttest` exit 0 on the prototype.
+   `tools/test-inventory.json` lists the new test.
+5. Step 5, PL29, on a scratch copy of the fixed tree: `acknowledge` locks a private `transporthandle.Gate` in place of
+   the listen's. K24's test exit 1 with both `FAIL` lines of item 3. Caught. A first plant, the listen's gate released
+   before `op.ready = true`, was not caught (exit 0): the bubble's goroutine that sends the acknowledgement sets ready
+   before the waiting update runs, so that narrower window is scheduling-dependent and K24 does not claim it. The
+   records name the plant that restores the bug.
+6. Step 6, K25. `gate_common.single_cpu_consumer` and the `single-cpu` leaf (context `every-role`, scope
+   `repository`, owner the function), `preflight`'s `requires`, the `native.single-cpu` obligation, and
+   `cicd_cell.run_cells` running the leaf once per role after the race lane. `run` accepts `GOMAXPROCS` as an
+   override. `TestSingleCPUConsumerLeg` (four tests: one passing row per required role, with each role's row removed
+   in turn and a failed row as controls; the command's `GOMAXPROCS=1`, `-run`, package and bounds; failed, not-run
+   and non-zero-exit consumer streams as controls; the CPU count reaching a child and any other override refused):
+   OK, with `TestLC03`, `TestLC08` and `TestLC10` (19 tests, exit 0).
+   * The leaf red and green: its function on a scratch clone of `79902c5` with only `scripts/gate_common.py` copied
+     in, exit 1, "FAIL single-cpu: …/TestPublicConsumer: unexpected fail", "missing required passing test", and the
+     retained detail "runtime_test.go:211: FAIL resource update not delivered"; on a scratch copy of the fixed tree,
+     exit 0, "pass single-cpu: TestPublicConsumer passed with GOMAXPROCS=1".
+   * PL30, scratch copy: `single-cpu` removed from `preflight`'s `requires`; the selftest exit 1 ("Items in the second
+     set but not the first: ('darwin-session', '1.27.5', '*', '0', False)"). Caught.
+   * PL31, scratch copy: the leaf's `env_updates={"GOMAXPROCS": "1"}` removed; the selftest exit 1 ("None !=
+     {'GOMAXPROCS': '1'} : FAIL the leaf must run with GOMAXPROCS=1"). Caught.
+   * Not run: `make preflight` itself, which qualifies a committed HEAD; it runs the leaf in each of its three legs in
+     Phase 6.
+7. Step 7: `CHANGELOG.md` `[0.2.1]` gains `### Fixed` with one item for K23. Read back in full.
+8. Step 8, gates, one heavy job per host at a time, each step's exit status captured by a script that runs the
+   steps in order and reports every failure (`ci_steps.py` in the phase's scratch directory):
+   * This macOS machine, through `run-heavy`: `make setup-network` 0; `ci_summary.py native` with `CGO_ENABLED=0
+     GOTOOLCHAIN=local` 0 ("pass native: darwin/arm64 go1.27.5 CGO_ENABLED=0"); `make pre-add-check` 0; `make
+     coverage-check` 0; `make race` 0; `GOMAXPROCS=2 go test -race -count=50 -run
+     '^TestResourceUpdateDuringAcknowledgement$' ./mcp` 0; `make gate-selftest` 0; `make cicd-inspect` 0; `make
+     inventory-check` 0; `go mod tidy -diff` 0 in `.` and in `cmd/mcpgen` (`GOWORK=off GOPROXY=off`); `git diff
+     --exit-code 9b1ba22 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum` 0.
+   * The Linux machine, through `run-on-host --host`: `make setup-network` 0; `ci_summary.py native` 0
+     ("linux/amd64"); `make pre-add-check` 0; `make coverage-check` 0; `make race` 0; `make conformance` 0; the
+     `-race -count=50` run of the new test 0.
+   * The Windows laptop, native, through `run-on-host --host`: `make setup-network` 0; `ci_summary.py native` 0
+     ("windows/amd64"); `make pre-add-check` 0; `make coverage-check` 0; `make race` 0.
+   * `GOMAXPROCS=1 go test -count=20 ./internal/contracttest`: see the deviation below. With `-timeout=3600s`, the
+     Linux machine exit 0 (`ok … 1233.305s`; its first attempt ran nothing, exit 75, ssh dropped after the copy);
+     this macOS machine exit 0 (`ok … 1192.901s`). No `--- FAIL` line in either log.
+9. `make check-records` 0 and `make markdownlint` 0 (67 files), run with this entry in its final form. The diff of
+   every changed path was scanned for host aliases, the local account name and absolute local paths: 0 hits.
+10. Not done: nothing staged, nothing committed. The staging list is `staging-list.txt` in the phase's scratch
+    directory. Phase 6 (the release) waits for the owner's word; its `make preflight` is the first run of the
+    `single-cpu` leaf inside a real preflight.
+
+### Deviation 2026-12-23: the one-CPU `-count=20` gate needs a binary timeout above go test's default
+
+1. Found: `GOMAXPROCS=1 go test -count=20 ./internal/contracttest`, as step 8 writes it, exited 1 on this macOS
+   machine and on the Linux machine with "panic: test timed out after 10m0s" (`FAIL … 600.4s`, `600.0s`), the test
+   binary's default ten-minute limit. The package holds 65 top-level tests, and with one CPU twenty passes of it take
+   about 20 minutes. No test failed before the limit: neither log holds a `--- FAIL` line.
+2. Decision: the gate's command gains `-timeout=3600s`, as `go test`'s own bound for one binary run; nothing in a test
+   changes and no wait is added inside a test. Re-run once per host. The builder made this change before asking; the
+   owner then ruled on it, 2026-12-23, verbatim: "Accept -timeout=3600s (Recommended)".
+
+### Deviation 2026-12-23: three code-review findings on Phase 5 pass 1, fixed before the commit
+
+1. Found by the code review of pass 1 (verdict COMMIT):
+   * (a) `acknowledge` released the listen's gate by hand (`mcp/subscriptions.go:279-303` in pass 1). If go-sdk's send
+     panics inside `acknowledge` (`next`, `:292`), `liveReceiving` recovers it (`mcp/dispatch.go:105`) but the gate
+     stays held, and an update waiting on it is stuck until go-sdk's ten-second send limit.
+   * (b) `TestResourceUpdateDuringAcknowledgement` pins that an update sent in the gap waits for the acknowledgement
+     and is then delivered. It does not pin that the gate is held until `op.ready` is set; the narrower plant of item 5
+     of pass 1 showed that ordering is unpinned, yet K23 claimed it.
+   * (c) The CHANGELOG and K23 said the update was dropped "every time" with one CPU; the record shows four of five
+     runs of `TestSubscribeReadUpdate`.
+2. Decision, owner ruling 2026-12-23, verbatim: "Fix all three in this commit (Recommended)". (a) The release is
+   deferred and runs exactly once on every path, still before `SubscriptionReady`, with a panic-path test, red first,
+   and a plant (PL32) that removes the defer. (b) K23 claims only what the tests pin. (c) "almost every time".
+   Scope gains `mcp/subscription_ack_panic_test.go`. MADR K23 is reworded in place (the row is part of this
+   uncommitted amendment), and its Check and Plant columns gain the new test and PL32.
+3. Done: see Phase P5, pass 2.
+
+### Phase P5, pass 2 (2026-12-23)
+
+A short follow-up on pass 1 for the three review findings above; nothing else changed. Status: built; nothing staged,
+nothing committed.
+
+1. (a) `mcp.TestAcknowledgePanicReleasesGate` (package `mcp`, in a synctest bubble) calls `acknowledge` with a send
+   that starts an update waiting on the listen's gate and then panics; it recovers the panic as `liveReceiving` does.
+   Red on pass 1's code, `-count=1`, exit 1: "FAIL the listen's gate stayed held after a panicking send; the waiting
+   update is stuck" (`:59`). The fix: one `release` closure, guarded so it unlocks once, deferred right after the
+   lock and called directly after `op.ready = true`, before `SubscriptionReady`. Green: the new test,
+   `TestResourceUpdateDuringAcknowledgement` and `TestSubscribeReadUpdate`, `-count=20`, exit 0. PL32 (scratch
+   copy, the `defer release()` line removed): exit 1 with the same `FAIL` line. Caught. The test is in
+   `tools/test-inventory.json`.
+2. (b) MADR K23 now claims only what the tests pin: an update in the gap waits for the acknowledgement and is then
+   delivered, and a panicking send leaves the gate free. It says that the gate still being held when `op.ready` is set
+   is not pinned (pass 1, item 5's narrower plant).
+3. (c) K23 and the `CHANGELOG.md` `### Fixed` item say "almost every time"; K23 gives the counts.
+4. Re-runs, one heavy job per host at a time (`pass2_steps.py` in the phase's scratch directory). Each `-count=20`
+   run carries `-timeout=3600s`, as ruled above. With one CPU the `mcp` package's twenty passes took 696 s here and
+   1,478 s on Linux, past go test's ten-minute default.
+   * This macOS machine, through `run-heavy`: `GOMAXPROCS=1 go test -count=20 ./mcp/...` 0 (`ok …/mcp 696.359s`);
+     the same with the default `GOMAXPROCS` 0 (`419.038s`); `GOMAXPROCS=2 go test -race -count=50 -run
+     '^(TestResourceUpdateDuringAcknowledgement|TestAcknowledgePanicReleasesGate)$' ./mcp` 0; `make pre-add-check` 0.
+   * The Linux machine, through `run-on-host --host`: the two `-count=20` runs 0 (`1478.466s`, `933.445s`); the
+     `-race -count=50` run 0.
+   * `make check-records` 0 and `make markdownlint` 0, with this entry in its final form.

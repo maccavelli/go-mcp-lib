@@ -28,6 +28,12 @@ MODULES = {"runtime": ".", "generator": "cmd/mcpgen"}
 TEST_TIMEOUTS = {"runtime": 600, "generator": 1800}
 RACE_TIMEOUTS = {"runtime": 1200, "generator": 2400}
 TIMEOUT_GRACE = 60
+# The single-cpu leaf (0028 MADR K25): the public consumer run with GOMAXPROCS=1, which its nested consumer
+# `go test` inherits. A resource update lost only with one CPU (0028 K23) failed CI while every multi-CPU local
+# gate passed. The bound covers one consumer build and run (about 15 seconds) with headroom.
+SINGLE_CPU_PACKAGE = "./internal/contracttest"
+SINGLE_CPU_TEST = "TestPublicConsumer"
+SINGLE_CPU_TIMEOUT = 300
 # Native Windows runs npm and npx through their JavaScript entry points (npm_entry). Tests patch this flag;
 # pathlib's own flavour still follows os.name.
 WINDOWS = os.name == "nt"
@@ -102,8 +108,8 @@ def run(args: list[str], cwd: Path, *, network: bool = False,
         "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     env = environment(network=network, race=race)
     if env_updates:
-        if set(env_updates) - {"GO_MCP_LINTER", "GO_MCP_REVIVE"}:
-            raise ValueError("execution overrides are limited to prepared tool selection")
+        if set(env_updates) - {"GO_MCP_LINTER", "GO_MCP_REVIVE", "GOMAXPROCS"}:
+            raise ValueError("execution overrides are limited to prepared tool selection and the CPU count")
         env.update(env_updates)
     if gobin is not None:
         env["GOBIN"] = str(gobin)
@@ -335,6 +341,23 @@ def test_module(root: Path, name: str, outcomes: dict[str, int] | None = None) -
     if not errors and getattr(result, "log_directory", None):
         print("test-logs " + json.dumps({"module": name, "directory": result.log_directory}), flush=True)
     return failures + _outcome(outcomes, "test", report(f"unit.{name}", errors, f"{passed} tests passed; {len(packages)} packages accounted"))
+
+
+def single_cpu_consumer(root: Path) -> int:
+    """The single-cpu leaf: the runtime module's public consumer test, accounted, with GOMAXPROCS=1 (0028 K25)."""
+    listed = run(["go", "list", SINGLE_CPU_PACKAGE], root)
+    package = listed.stdout.strip()
+    if listed.returncode or not package or "\n" in package:
+        return report("single-cpu", [f"package {SINGLE_CPU_PACKAGE} unavailable: {(listed.stdout + listed.stderr).strip()}"])
+    result = run(["go", "test", "-vet=off", "-count=1", "-json", f"-timeout={SINGLE_CPU_TIMEOUT - TIMEOUT_GRACE}s",
+                  "-run", f"^{SINGLE_CPU_TEST}$", SINGLE_CPU_PACKAGE], root,
+                 timeout=SINGLE_CPU_TIMEOUT, env_updates={"GOMAXPROCS": "1"})
+    errors, _ = account_tests(result.stdout, {package}, set(), {(package, SINGLE_CPU_TEST)})
+    errors.extend(failed_test_diagnostics(result.stdout))
+    if result.returncode:
+        logs = getattr(result, "log_directory", "unavailable")
+        errors.append(f"go test exit {result.returncode}; complete logs: {logs}: {(result.stdout + result.stderr)[-2000:]}")
+    return report("single-cpu", errors, f"{SINGLE_CPU_TEST} passed with GOMAXPROCS=1")
 
 
 def _outcome(outcomes: dict[str, int] | None, part: str, failures: int) -> int:

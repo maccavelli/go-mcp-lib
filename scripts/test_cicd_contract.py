@@ -972,5 +972,81 @@ class TestLC16CostAccounting(unittest.TestCase):
                 control(f"lc16-{name}", reasons[name])
 
 
+class TestSingleCPUConsumerLeg(unittest.TestCase):
+    """0028 MADR K25: every required role's preflight cell runs the public consumer once with GOMAXPROCS=1."""
+
+    PACKAGE = "github.com/maccavelli/go-mcp-lib/internal/contracttest"
+
+    def stream(self, test_action: str | None) -> str:
+        events = [{"Action": "start", "Package": self.PACKAGE}]
+        if test_action is not None:
+            events += [{"Action": "run", "Package": self.PACKAGE, "Test": gate_common.SINGLE_CPU_TEST},
+                       {"Action": test_action, "Package": self.PACKAGE, "Test": gate_common.SINGLE_CPU_TEST}]
+        events.append({"Action": "pass" if test_action in (None, "pass") else "fail", "Package": self.PACKAGE})
+        return "\n".join(json.dumps(event) for event in events) + "\n"
+
+    def leaf(self, test_action: str | None, code: int) -> tuple[int, list]:
+        calls = []
+
+        def fake(args, cwd, **kwargs):
+            calls.append((args, kwargs))
+            if args[:2] == ["go", "list"]:
+                return subprocess.CompletedProcess(args, 0, self.PACKAGE + "\n", "")
+            return subprocess.CompletedProcess(args, code, self.stream(test_action), "")
+        with patch.object(gate_common, "run", side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
+            failures = gate_common.single_cpu_consumer(ROOT)
+        return failures, calls
+
+    def test_every_required_role_needs_one_passing_result(self):
+        profile = real_profile()
+        cells = [cell for cell in cicd_profile.required_cells(profile) if cell["leaf"] == "single-cpu"]
+        self.assertEqual({(cell["role"], cell["go"], cell["module"], cell["cgo"], cell["race"]) for cell in cells},
+                         {(role, profile["go"]["preferred"], "*", "0", False)
+                          for role in ("darwin-session", "linux-standalone", "windows-native")},
+                         "FAIL single-cpu runs once per required role at the preferred Go with CGO off")
+        self.assertIn("single-cpu", profile["leaves"]["preflight"]["requires"])
+        self.assertEqual(cicd_profile.certify(profile, passing_results(profile)), [])
+        for role in ("darwin-session", "linux-standalone", "windows-native"):
+            with self.subTest(missing=role):
+                results = [row for row in passing_results(profile)
+                           if not (row["leaf"] == "single-cpu" and row["role"] == role)]
+                errors = cicd_profile.certify(profile, results)
+                self.assertIn(f"missing result {(role, profile['go']['preferred'], '*', 'single-cpu')}", errors)
+                control(f"single-cpu-missing-{role}", "readiness without the role's single-cpu result")
+        failed = passing_results(profile)
+        next(row for row in failed if row["leaf"] == "single-cpu").update(status="fail")
+        self.assertTrue(any(error.endswith(": fail") for error in cicd_profile.certify(profile, failed)))
+        control("single-cpu-failed", "readiness with a failed single-cpu result")
+
+    def test_leaf_runs_the_consumer_with_one_cpu(self):
+        failures, calls = self.leaf("pass", 0)
+        self.assertEqual(failures, 0)
+        tests = [(args, kwargs) for args, kwargs in calls if args[:2] == ["go", "test"]]
+        self.assertEqual(len(tests), 1, "FAIL exactly one go test run")
+        args, kwargs = tests[0]
+        self.assertEqual(kwargs.get("env_updates"), {"GOMAXPROCS": "1"}, "FAIL the leaf must run with GOMAXPROCS=1")
+        self.assertEqual(args[args.index("-run") + 1], "^TestPublicConsumer$")
+        self.assertEqual(args[-1], "./internal/contracttest")
+        for flag in ("-count=1", "-json", "-vet=off",
+                     f"-timeout={gate_common.SINGLE_CPU_TIMEOUT - gate_common.TIMEOUT_GRACE}s"):
+            self.assertIn(flag, args)
+        self.assertEqual(kwargs.get("timeout"), gate_common.SINGLE_CPU_TIMEOUT)
+
+    def test_leaf_fails_unless_the_consumer_test_passes(self):
+        for name, action, code in (("test-failed", "fail", 1), ("test-not-run", None, 0), ("exit-nonzero", "pass", 1)):
+            with self.subTest(plant=name):
+                failures, _ = self.leaf(action, code)
+                self.assertGreater(failures, 0, f"FAIL {name} accepted")
+                control(f"single-cpu-{name}", "the leaf passed without a passing TestPublicConsumer")
+
+    def test_cpu_count_reaches_the_child(self):
+        result = gate_common.run([sys.executable, "-c", "import os; print(os.environ.get('GOMAXPROCS'))"], ROOT,
+                                 timeout=60, env_updates={"GOMAXPROCS": "1"})
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "1"))
+        with self.assertRaisesRegex(ValueError, "execution overrides"):
+            gate_common.run([sys.executable, "-c", "pass"], ROOT, env_updates={"GOFLAGS": "-mod=mod"})
+        control("single-cpu-override", "an override other than tool selection and the CPU count")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

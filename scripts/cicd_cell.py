@@ -4,7 +4,8 @@ preflight.py routes this script through run-heavy (session role) or run-on-host
 (fleet roles). It verifies that the transferred snapshot is the exact candidate and
 that it runs in the declared environment, prepares pinned Go inputs explicitly, then
 runs the canonical leaves: vet and fresh tests per module at both compilers with CGO
-off, the race leaf at the preferred compiler where the role is race-eligible, and the
+off, the race leaf at the preferred compiler where the role is race-eligible, the
+single-cpu consumer leaf (0028 MADR K25) at the preferred compiler, and the
 session-only leaves on the session role. The last stdout line is
 `CICD-CELL-RESULT <json>`; the exit status is nonzero unless every cell passed.
 """
@@ -23,7 +24,7 @@ import time
 
 import cicd_profile
 from cicd_runtime import CostRecorder, SharedExecutor, environment_errors
-from gate_common import environment, linter, precheck, race_module, run, test_module
+from gate_common import environment, linter, precheck, race_module, run, single_cpu_consumer, test_module
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULT_PREFIX = "CICD-CELL-RESULT "
@@ -176,6 +177,10 @@ def run_cells(profile: dict, role_name: str, role: dict, tree: str, network: boo
             outcome = executor.request("race", context("race", preferred, name), "race-lane",
                                        timed(lambda r=ROOT / relative, n=name: race_module(r, n, pins)))
             record("race", preferred, name, outcome, race=True)
+    # 0028 MADR K25: every role runs the public consumer once with one CPU, at the preferred Go.
+    outcome = executor.request("single-cpu", context("single-cpu", preferred, "*"), "preflight",
+                               timed(lambda: single_cpu_consumer(ROOT / profile["modules"]["runtime"])))
+    record("single-cpu", preferred, "*", outcome)
     if role["session"]:
         import cicd_scaffold
         for name in profile["modules"]:
