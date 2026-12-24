@@ -1,6 +1,6 @@
 ---
-status: in-progress
-date: 2026-12-23
+status: implemented
+date: 2026-12-24
 associated-madr: "0028-MADR-stop-recomputing-the-validation-cache-key-per-message.md"
 ---
 
@@ -1322,3 +1322,39 @@ nothing committed.
    * The Linux machine, through `run-on-host --host`: the two `-count=20` runs 0 (`1478.466s`, `933.445s`); the
      `-race -count=50` run 0.
    * `make check-records` 0 and `make markdownlint` 0, with this entry in its final form.
+
+### Phase P6, preparation (2026-12-24)
+
+Preparation only: no tag, no push, no `make preflight`, no `make vuln-evidence` was run by this entry. The tag is on
+C, the Phase 5 commit `54881b5`, which is already on `origin/main`; no release commit is needed.
+
+1. Version. `v0.2.1` is a patch (K2): `go doc -all` of the three public packages and the root, taken from clean
+   archives of `v0.2.0` and `54881b5` with `GOWORK=off GOPROXY=off`, is byte-identical (4 packages, every exit 0).
+   The repository has no `make api-check` or apidiff goal; this is the Phase 4 step 3 method. It is free: `git tag -l
+   'v0.2*'` lists only `v0.2.0`, and `git ls-remote --tags origin` lists `v0.1.0`, `fleet/v0.1.0` and `v0.2.0`
+   (tag object `b9aa0de`, peeled `bc047aa`).
+2. Date rule. `v0.2.0` was released with `## [0.2.0] - 2026-12-21`, equal to `git log -1 --format=%cs` of its
+   peeled commit (the committer's local date, 2026-12-21 13:13 in UTC-6). `CHANGELOG.md` at C already reads
+   `## [0.2.1] - 2026-12-23` and C's committer date is 2026-12-23 23:24 in UTC-6, so Phase 6 step 3's equality holds
+   with no CHANGELOG edit. The tag-triggered job: the `verify` workflow runs on `main` pushes and pull requests only
+   (`on.push.branches: [main]`), so a tag push starts no job; the only gate on the tag is step 5's green `verify` run of
+   C (run 51613750446, every job green, including race on darwin/arm64) and the owner-side `make verify-receipt`.
+   There is no release-notes extraction command in the repository.
+3. Still to run, in this order, by the owner and the coordinator: steps 1 and 2 (`make preflight`, three legs;
+   `make vuln-evidence`), step 3's tag and receipt, steps 4 to 8. The PLAN becomes `complete` when step 6 shows the
+   peeled tag at C; this entry is amended with those outputs then.
+4. Gates with this entry in its final form: `make check-records`, `make markdownlint` and `make docs-check`, see the
+   handoff for the exits.
+
+### Phase P6, the tag (2026-12-24)
+
+* `make preflight` on a clean clone at `54881b5`: exit 0, all three roles (darwin-session, linux-standalone,
+  windows-native), the `single-cpu` leaf passing in each; `make vuln-evidence` exit 0.
+* Tag `v0.2.1` (annotated, "go-mcp-lib v0.2.1") on `54881b5`; `verify-receipt` with the `main` and tag lines:
+  `accept refs/heads/main 54881b5…`, `accept refs/tags/v0.2.1 54881b5…`, "all outgoing tips qualified", exit 0.
+* CI `verify` run on `54881b5`: success on every job, macOS included (the owner's rule: no tag on a push whose
+  macOS jobs did not run and pass). The pre-push disclosure guard exited 0; the tag was pushed.
+* Post-tag: `git ls-remote` shows the tag peeled to `54881b5`; through the module proxy, `go list -m @v0.2.1` and
+  `@latest` both name v0.2.1, and `-retracted` shows no Retracted field.
+
+This PLAN is implemented.
