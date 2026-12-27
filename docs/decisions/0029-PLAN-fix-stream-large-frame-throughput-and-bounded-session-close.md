@@ -10,13 +10,19 @@ Associated MADR: [0029-MADR-fix-stream-large-frame-throughput-and-bounded-sessio
 
 **Amended 2026-12-27 (record pass 5, owner rulings on the delta review against go-sdk `v1.9.1`; MADR R45, R50, R52,
 R53, R55, R56).** (1) The go-sdk `v1.9.1` bump (`0032-MADR-move-the-go-sdk-pin-to-1-9-1.md`) ships first, alone, as
-`v0.3.0`, so this PLAN's release is ~~`v0.2.2`~~ `v0.3.1` and the second PLAN's is ~~`v0.2.3`~~ `v0.3.2`; every
+`v0.3.0`, so this PLAN's release is ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` and the second PLAN's is ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`; every
 release mention in the steps, tables, Rollout, Rollback and Completion Criteria below is struck and followed by the
 new number, and the Execution Record keeps its original words. (2) Phase 3 pass 2 rebases onto the 0032 commit and
 re-grounds on `v1.9.1` (go-sdk issue #1370 is on the list). After the bump `Request.GetID` exists, but R53 stands:
 the transport is the only source of ledger entries. (3) Phase 3 step 5 gains R55's cancel handling, step 8 its legs
 and `TestServerShutdownAfterCancelledCall`, and the plants gain PL49–PL52; `TestReplyKeyMatchesWireID` computes each
 expected key with the pinned decoder and PL45 keeps the forms `1.0`, `1e0`, `1.5`, `-0`.
+
+**Ruling 2026-12-27 (owner, verbatim: "include completing P 3-5, then ship it v0.3.0"; MADR R45).** `v0.3.0` ships after
+this PLAN's Phases 3–5 complete, so the tag carries 0029 Phase 2 (already on `main`), the go-sdk `v1.9.1` bump
+(`0032-MADR-move-the-go-sdk-pin-to-1-9-1.md`) and Phases 3–5. The tag waits for Phase 5's gates. This PLAN's release
+moves from ~~`v0.3.1`~~ to `v0.3.0`, and the second PLAN's from ~~`v0.3.2`~~ to `v0.3.1`. Paragraph (1)'s "alone" is
+superseded for the release contents only; 0032's own record is not edited by this note.
 
 ## Goal
 
@@ -44,7 +50,7 @@ PLAN (see PLAN ordering).
    remain (`R17`, `R25`), cap `TestLargeResultsFollowFrame`'s concurrency by `min(largeResultsParallel, max(1,
    runtime.GOMAXPROCS(0)))` (`R18`), commit a stream large-frame benchmark with before/after medians (`R5` option a),
    qualify `TestLargeResultsFollowFrame` under `-race` with `GOMAXPROCS=2` at the gate's `-timeout=1140s` on native
-   Linux, macOS and native Windows (R22), release ~~`v0.2.2`~~ `v0.3.1` as a patch with no exported API change, and close issue
+   Linux, macOS and native Windows (R22), release ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` as a patch with no exported API change, and close issue
    #2.
 
 Every decided row maps to a named test or gate and a plant in the Row-to-test map. R20's bridge restructuring, R41 and
@@ -53,7 +59,7 @@ until the owner approves this PLAN.
 
 ## PLAN ordering
 
-This PLAN lands first and ships ~~`v0.2.2`~~ `v0.3.1`; the second PLAN ships ~~`v0.2.3`~~ `v0.3.2` after it. Reasons:
+This PLAN lands first and ships ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; the second PLAN ships ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` after it. Reasons:
 
 * This PLAN changes issue #2's outcome (the harness collision, the bounded closes, the cancelled pipeline, replies in
   the grace window, the qualification); the second PLAN changes only how long the 20 MiB call takes, by about a tenth.
@@ -65,7 +71,7 @@ This PLAN lands first and ships ~~`v0.2.2`~~ `v0.3.1`; the second PLAN ships ~~`
 * The second PLAN's end-to-end measurement reuses this PLAN's `BenchmarkStreamLargeImageCall` (Phase 1).
 
 The two PLANs never run heavy work at the same time on one host; the second starts its Phase 1 only after this PLAN's
-Phase 5 has published ~~`v0.2.2`~~ `v0.3.1`.
+Phase 5 has published ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`.
 
 ## Scope
 
@@ -104,7 +110,7 @@ In, by phase:
   `GetID` branch in `beginOperation` stays for `op.expected` only (R53). `mcp/close_bound_windows_test.go`'s test is
   not added to `tools/test-inventory.json` (R24 as amended).
 * Phase 4 (after-fix benchmarks, API stability check, `CHANGELOG.md`, release prep): `CHANGELOG.md` (~~`[0.2.2]`~~ `[0.3.1]`).
-* Phase 5 (three-OS preflight, Linux repeat-race, owner's annotated ~~`v0.2.2`~~ `v0.3.1` tag, push, proxy check, issue #2 close):
+* Phase 5 (three-OS preflight, Linux repeat-race, owner's annotated ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` tag, push, proxy check, issue #2 close):
   records only.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
 
@@ -231,7 +237,7 @@ line numbers; drift that contradicts a cited fact is a deviation and stops. All 
   2026-12-26; the review's five cases and two small gaps were ruled the same day; this PLAN is amended to all of
   them). Met.
 * This PLAN is approved by the owner and the owner says `proceed`, `execute the plan`, or `do phase N`.
-* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (~~`v0.2.2`~~ `v0.3.1`), and
+* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`), and
   pushes only on an explicit per-turn ask (or quoted session grant for commit/push, never for tags or releases).
 * Heavy runs (`go test -race`, `make race`, `make preflight`, benchmark sets) run one per host via
   `~/.agents/skills/available-dev-hosts/scripts/run-on-host` or `run-heavy`. Never brief two heavy runs onto one host
@@ -866,14 +872,14 @@ decoder, and the #1370 re-ground recorded;
    * `### Performance`: stream framing reads and writes in bulk and scans the outbound value cap once (R4, R8), with the
      Phase 4 medians quoted as measured.
    The ~~`[0.2.3]`~~ `[0.3.2]` section belongs to the second PLAN.
-4. Draft release notes to ~~`<scratch>/v0.2.2-notes.txt`~~ `<scratch>/v0.3.1-notes.txt` (uncommitted) for the owner's review.
+4. Draft release notes to ~~`<scratch>/v0.2.2-notes.txt`~~ ~~`<scratch>/v0.3.1-notes.txt`~~ `<scratch>/v0.3.0-notes.txt` (uncommitted) for the owner's review.
 5. Run Gates G1–G9 and verify `git diff --name-only e069dea4` names only Scope files and records. Stage by path for
    owner commit (candidate C).
 
 Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff empty; `CHANGELOG.md` read back in full,
 its `### Changed` entry stating the drain-only bound and the idle-close worst case; G1–G9 exit 0.
 
-### Phase 5: three-OS preflight, Linux repeat-race, owner's ~~`v0.2.2`~~ `v0.3.1` tag, push, and proxy check (MADR R5, R12, R22, R27)
+### Phase 5: three-OS preflight, Linux repeat-race, owner's ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` tag, push, and proxy check (MADR R5, R12, R22, R27)
 
 1. At candidate C, run `make preflight` unwrapped from this macOS machine (three legs: macOS, native Linux, native
    Windows, including the `single-cpu` leaf), exit 0.
@@ -882,29 +888,29 @@ its `### Changed` entry stating the drain-only bound and the idle-close worst ca
    at a different commit than C's Go sources).
 3. Run `make vuln-evidence`, exit 0.
 4. Confirm `git rev-parse HEAD` equals C and `CHANGELOG.md`'s ~~`[0.2.2]`~~ `[0.3.1]` date equals `git show -s --format=%cs C`.
-   On the owner's explicit per-turn word, create annotated tag ~~`git tag -a v0.2.2 C`~~ `git tag -a v0.3.1 C`, feed both `main` and ~~`v0.2.2`~~ `v0.3.1`
+   On the owner's explicit per-turn word, create annotated tag ~~`git tag -a v0.2.2 C`~~ ~~`git tag -a v0.3.1 C`~~ `git tag -a v0.3.0 C`, feed both `main` and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`
    ref lines in one file to `make verify-receipt` (exit 0, two `accept` lines), and run the global pre-push disclosure
    guard over outgoing commits.
 5. On the owner's explicit per-turn word, push `main` within the receipt/evidence hour; wait for a green GitHub
    Actions `verify` run on C with its macOS jobs run and passed; then on the owner's explicit per-turn word, push
-   ~~`v0.2.2`~~ `v0.3.1`.
-6. Verify ~~`git ls-remote --tags origin refs/tags/v0.2.2 'refs/tags/v0.2.2^{}'`~~ `git ls-remote --tags origin refs/tags/v0.3.1 'refs/tags/v0.3.1^{}'` peels to C, and verify in a scratch
-   module against `proxy.golang.org` that ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.2.2`~~ `go list -m github.com/maccavelli/go-mcp-lib@v0.3.1` resolves, has no
-   `Retracted` field, and `@latest` names ~~`v0.2.2`~~ `v0.3.1`.
+   ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`.
+6. Verify ~~`git ls-remote --tags origin refs/tags/v0.2.2 'refs/tags/v0.2.2^{}'`~~ ~~`git ls-remote --tags origin refs/tags/v0.3.1 'refs/tags/v0.3.1^{}'`~~ `git ls-remote --tags origin refs/tags/v0.3.0 'refs/tags/v0.3.0^{}'` peels to C, and verify in a scratch
+   module against `proxy.golang.org` that ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.2.2`~~ ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.3.1`~~ `go list -m github.com/maccavelli/go-mcp-lib@v0.3.0` resolves, has no
+   `Retracted` field, and `@latest` names ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`.
 7. This PLAN owns issue #2's closing. On the owner's word, comment on GitHub issue #2 with: the diagnosis (the failing
    runs were under budget; the 5 s-vs-5 s collision; the server pipeline that ignored cancellation; the profile's 4%
-   framing share), what ~~`v0.2.2`~~ `v0.3.1` changes (R2, R17, R18, R23–R25, R30, R31, part 1), the R22 qualification results on
-   the three hosts, C and ~~`v0.2.2`~~ `v0.3.1`, and that the owned validation passes are optimised separately in
-   `0029-PLAN-optimise-owned-validation-passes.md` for ~~`v0.2.3`~~ `v0.3.2`; then close it.
+   framing share), what ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` changes (R2, R17, R18, R23–R25, R30, R31, part 1), the R22 qualification results on
+   the three hosts, C and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`, and that the owned validation passes are optimised separately in
+   `0029-PLAN-optimise-owned-validation-passes.md` for ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`; then close it.
 8. Record the downstream follow-ups in the Execution Record: `mcp-server-duckduckgo` (`v0.2.1`) and the
-   `mcp-server-magictools` fleet module (`v0.2.0`) adopt ~~`v0.2.2`~~ `v0.3.1` in their own changes, each noting R2's
+   `mcp-server-magictools` fleet module (`v0.2.0`) adopt ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` in their own changes, each noting R2's
    `ClientSession.Close()` behaviour change (a close that meets a slow in-flight call, or a `transport.Command` child
    that stops reading, now returns `ErrCancelled` after 5 s and stops the child; an idle close still waits for the
-   child's stop sequence, as in `v0.2.1`) and that ~~`v0.2.3`~~ `v0.3.2` follows with no behaviour change.
+   child's stop sequence, as in `v0.2.1`) and that ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` follows with no behaviour change.
 9. Mark this PLAN `implemented`, update `docs/README.md`, and stage for owner commit.
 
 Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualification green; `verify` CI green on C;
-~~`v0.2.2`~~ `v0.3.1` annotated and resolved on the Go module proxy; GitHub issue #2 closed referencing C and ~~`v0.2.2`~~ `v0.3.1`.
+~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated and resolved on the Go module proxy; GitHub issue #2 closed referencing C and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`.
 
 ### Row-to-test map
 
@@ -914,7 +920,7 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R2 | `TestClientCloseBoundedOnBlockedPipe`; `TestClientCloseIdleWaitsForCarrier` (`child-outlives-bound`, `stalled-delete`); `go doc -all` diff vs `v0.2.1`; `TestOwnedPublicAPI` | PL07, PL11; PL29: the bound aborts after the close-started mark; PL30: no close-started mark on the DELETE path | 3, 4 |
 | R3 | `TestServerShutdownAfterAbortedCall` (grace leg, handler not cancelled); existing `TestServerRunLifecycle` (`TestServerShutdownLive` has no in-flight call) | PL14: cancel operations at the start of `serverConnection.shutdown` | 3 |
 | R4 | `TestFrameReaderBufferScaling` (with the `in-memory-hint` leg); `BenchmarkStreamFrameRoundTrip20MiB` | PL01: fixed `4096` buffer in `newFrameReader`; PL37: the in-memory hint ignored | 2, 4 |
-| R5 | `BenchmarkStreamFrameRoundTrip1MiB`, `BenchmarkStreamFrameRoundTrip20MiB`, `BenchmarkStreamLargeImageCall`; ~~`v0.2.2`~~ `v0.3.1` release checks | PL18: benchmark fails on a round-trip error; PL11 | 1, 4, 5 |
+| R5 | `BenchmarkStreamFrameRoundTrip1MiB`, `BenchmarkStreamFrameRoundTrip20MiB`, `BenchmarkStreamLargeImageCall`; ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` release checks | PL18: benchmark fails on a round-trip error; PL11 | 1, 4, 5 |
 | R6 | `TestStreamFramingBulkBoundaries`; `TestFrameReaderLimitBeforeNextRead` (over the limit, then a stalled peer; added 2026-12-27, Phase 2 pass 2); existing `TestG08PredecodeGuards`, `TestTransportLimits` | PL02: off-by-one `count >= remaining` in `frameReader.line`; PL39: `ReadSlice` restored | 2 |
 | R7 | `TestStreamBulkMarkerAllowance`; existing `TestDefaultFrameErrorKinds`, `TestOutboundOversizePerRequest` | PL03: drop `w.raw.allowance()` in `frameWriter.write` | 2 |
 | R8 | `TestOutboundValueCapRunsOnce`; existing `TestInboundValueBound`, `TestOutboundValueBound` | PL04: restore the duplicate outbound `overValueCap` | 2 |
@@ -973,27 +979,27 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
   or recorded not applicable (R53); the dependency premises re-grounded before code (R54).
 * Phase 4: after-fix medians recorded; PL11 caught; `go doc -all` diff vs `v0.2.1` empty; `CHANGELOG.md` verified,
   including the drain-only bound and the idle-close worst case; G1–G9 exit 0.
-* Phase 5: three-leg `make preflight` certified; `make verify-receipt` accepts `main` and ~~`v0.2.2`~~ `v0.3.1`; disclosure guard
-  clean; GitHub Actions `verify` green on C; ~~`v0.2.2`~~ `v0.3.1` resolved on `proxy.golang.org`; issue #2 closed.
+* Phase 5: three-leg `make preflight` certified; `make verify-receipt` accepts `main` and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; disclosure guard
+  clean; GitHub Actions `verify` green on C; ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` resolved on `proxy.golang.org`; issue #2 closed.
 
 ## Rollout
 
-~~`v0.2.2`~~ `v0.3.1` is a backwards-compatible patch release with no exported API change. Consumers adopt it with
-~~`go get github.com/maccavelli/go-mcp-lib@v0.2.2`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.1`. No configuration or migration is required, but
+~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` is a backwards-compatible patch release with no exported API change. Consumers adopt it with
+~~`go get github.com/maccavelli/go-mcp-lib@v0.2.2`~~ ~~`go get github.com/maccavelli/go-mcp-lib@v0.3.1`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.0`. No configuration or migration is required, but
 `ClientSession.Close()` now gives up with `ErrCancelled` and closes the carrier when in-flight work has not drained
 within 5 s (R2); a consumer that relied on `Close()` waiting for a slow in-flight call must wait for that call before
 closing. An idle close still waits for the carrier's own close, as in `v0.2.1` (R13). Known consumers:
 `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fleet module (`v0.2.0`, which closes
 `transport.Command` child sessions: a child that stops reading is now stopped and reaped after the bound, R24). A
-server shut down with calls in flight now delivers replies finished inside the 5 s window (R30, R31). ~~`v0.2.3`~~ `v0.3.2`
+server shut down with calls in flight now delivers replies finished inside the 5 s window (R30, R31). ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`
 (second PLAN) follows with no behaviour change.
 
 ## Rollback
 
 * Before pushing `main`: revert individual phase commits in reverse order (Phase 3's bounded `ClientSession.Close()`
   is independent of Phase 2's stream framing, so either can be reverted cleanly without affecting the other).
-* After pushing `main`, before tagging ~~`v0.2.2`~~ `v0.3.1`: land a revert commit on `main`; do not cut the tag.
-* After pushing ~~`v0.2.2`~~ `v0.3.1`: never move or delete the published tag; ship a ~~`v0.2.3`~~ `v0.3.2` fix (or retract ~~`v0.2.2`~~ `v0.3.1` in the next
+* After pushing `main`, before tagging ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`: land a revert commit on `main`; do not cut the tag.
+* After pushing ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`: never move or delete the published tag; ship a ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` fix (or retract ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` in the next
   release's `go.mod` if defective), and tell the two known consumers.
 
 ## Completion Criteria
@@ -1010,7 +1016,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
   native Windows host.
 * [ ] `go doc -all` diff against `v0.2.1` is empty across all exported packages.
 * [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
-* [ ] ~~`v0.2.2`~~ `v0.3.1` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
+* [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record

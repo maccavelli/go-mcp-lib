@@ -10,10 +10,14 @@ Associated MADR: [0029-MADR-fix-stream-large-frame-throughput-and-bounded-sessio
 
 **Amended 2026-12-27 (record pass 5, owner ruling: the go-sdk `v1.9.1` bump, record
 `0032-MADR-move-the-go-sdk-pin-to-1-9-1.md`, ships first and alone as `v0.3.0`; MADR R45).** This PLAN's release is
-~~`v0.2.3`~~ `v0.3.2` and it begins after the first PLAN's ~~`v0.2.2`~~ `v0.3.1`; every release mention in the steps,
+~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` and it begins after the first PLAN's ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; every release mention in the steps,
 tables, Rollout, Rollback and Completion Criteria below is struck and followed by the new number, and the Execution
-Record keeps its original words. "No exported declaration changes" is measured against `v0.3.1`. Nothing else in this
+Record keeps its original words. "No exported declaration changes" is measured against ~~`v0.3.1`~~ `v0.3.0`. Nothing else in this
 PLAN changes: the delta review's rulings (R50, R55) belong to the first PLAN.
+
+**Ruling 2026-12-27 (owner, verbatim: "include completing P 3-5, then ship it v0.3.0"; MADR R45).** The first PLAN's
+release is `v0.3.0`, which carries its Phases 3–5 with the go-sdk bump. This PLAN's release is `v0.3.1`, after
+`v0.3.0`; 0030 and 0031 stay `v0.4.0`.
 
 ## Goal
 
@@ -26,7 +30,7 @@ with a new plan"), as decided in MADR rows R32–R46:
    bytes (R35), and a `marshalUnion` that validates only a zero value (R36); regenerate `protocol/`.
 3. Meet R32's target: payload validations per 20 MiB image round trip 10 -> 5, and `BenchmarkOwnedResultPipeline/20MiB`
    at least 30% faster under `-race` on this macOS machine, with identical results and errors (R40).
-4. Release ~~`v0.2.3`~~ `v0.3.2` as a patch with no exported API change (R44, R45).
+4. Release ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` as a patch with no exported API change (R44, R45).
 
 Every decided row maps to a named test or check and a plant in the Row-to-test map. R41 and R42 are out of scope.
 
@@ -34,7 +38,7 @@ Every decided row maps to a named test or check and a plant in the Row-to-test m
 
 This PLAN runs after
 [0029-PLAN-fix-stream-large-frame-throughput-and-bounded-session-close.md](0029-PLAN-fix-stream-large-frame-throughput-and-bounded-session-close.md)
-has published ~~`v0.2.2`~~ `v0.3.1` (its Phase 5), and ships separately as ~~`v0.2.3`~~ `v0.3.2` (MADR R45). That PLAN changes issue #2's
+has published ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` (its Phase 5), and ships separately as ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` (MADR R45). That PLAN changes issue #2's
 outcome and owns its closing; this one changes only the owned passes' cost. Its R23 pass boundaries must stay (R43),
 so this PLAN's equivalence, cancellation and benchmark baselines are taken with them in place. Two releases keep the
 regenerated codecs a rollback unit of their own.
@@ -99,8 +103,8 @@ numbers; drift that contradicts a cited fact is a deviation and stops.
 
 * The MADR is `accepted` after its missing-case record review (met 2026-12-26, record pass 3), and this PLAN is
   approved; the owner says `proceed`, `execute the plan`, or `do phase N` for this PLAN.
-* The first PLAN's Phase 5 is complete: ~~`v0.2.2`~~ `v0.3.1` is published and HEAD contains it.
-* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (~~`v0.2.3`~~ `v0.3.2`) and
+* The first PLAN's Phase 5 is complete: ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` is published and HEAD contains it.
+* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`) and
   pushes on an explicit per-turn word (a quoted session grant covers commit and push, never a tag or a release push).
 * Heavy runs (any `-race`, benchmark sets, fuzz, `make race`, `make preflight`) run one per host through
   `~/.agents/skills/available-dev-hosts/scripts/run-on-host` or `run-heavy`. Nothing runs on WSL (MADR R27, R46).
@@ -120,7 +124,7 @@ Each exits 0, one heavy job at a time per host:
 * H1 `make pre-add-check`; H2 `make coverage-check`; H3 `make race`; H4 `make conformance`; H5 `make generate-check`;
   H6 `make inventory-check`; H7 `make gate-selftest` and `make cicd-inspect`; H8 `make check-records` and
   `make markdownlint`; H9 `go mod tidy -diff` in `.` and `cmd/mcpgen` (`GOWORK=off`, `GOPROXY=off`) and
-  ~~`git diff --exit-code v0.2.2 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`~~ `git diff --exit-code v0.3.1 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`.
+  ~~`git diff --exit-code v0.2.2 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`~~ ~~`git diff --exit-code v0.3.1 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`~~ `git diff --exit-code v0.3.0 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`.
 * H10 (Phase 3) repeat-race for `TestOwnedDecodeElisionConcurrent`:
   `GOMAXPROCS=2 go test -race -count=50 -run '^TestOwnedDecodeElisionConcurrent$' ./protocol`.
 * H11 fuzz seeds: plain `go test` runs each fuzz target's committed seeds (in H1); the timed fuzz runs are Phase 5.
@@ -134,7 +138,7 @@ Each exits 0, one heavy job at a time per host:
 
 ### Phase 0: re-ground (read-only plus scratch clones)
 
-1. Confirm HEAD contains ~~`v0.2.2`~~ `v0.3.1` and that ~~`git diff --name-only v0.2.2 HEAD`~~ `git diff --name-only v0.3.1 HEAD` names only files under `docs/`.
+1. Confirm HEAD contains ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` and that ~~`git diff --name-only v0.2.2 HEAD`~~ ~~`git diff --name-only v0.3.1 HEAD`~~ `git diff --name-only v0.3.0 HEAD` names only files under `docs/`.
 2. Re-verify every cite in Grounding Reference; record drift.
 3. Probe, in a scratch module, the two `encoding/json/v2` facts part 4 rests on: a `WithUnmarshalers` function for `T`
    replaces `T`'s `UnmarshalJSONFrom`, and it is applied to a `T` nested two levels inside the value passed to
@@ -283,19 +287,19 @@ H1–H10 exit 0.
    'BenchmarkOwnedResultPipeline/20MiB:ns/op<=<0.70 x the Phase 1 -race median>'`. T3: the non-race median is not above
    the Phase 1 median beyond the noise rule. Record every median, B/op and allocs/op, and the end-to-end
    `BenchmarkStreamLargeImageCall` before/after. A missed target stops the PLAN as a deviation.
-2. API: `go doc -all` of every exported package outside `internal/` and `cmd/`, in scratch clones of ~~`v0.2.2`~~ `v0.3.1` and HEAD;
+2. API: `go doc -all` of every exported package outside `internal/` and `cmd/`, in scratch clones of ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` and HEAD;
    `git diff --no-index` empty. Plant PO12b: one exported helper added in a scratch copy makes the diff report it.
 3. `CHANGELOG.md`: ~~`## [0.2.3] - <date>`~~ `## [0.3.2] - <date>` (the expected commit date, subject to 0024 V41), linking the MADR and this
-   PLAN, stating that no exported declaration of ~~`v0.2.2`~~ `v0.3.1` changes and no result or error changes, and listing under
+   PLAN, stating that no exported declaration of ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` changes and no result or error changes, and listing under
    `### Performance`: payload validations per owned round trip halved (ten to five for an image result), the one-pass
    exact `any` decode, and the measured T2/T3 medians.
-4. Draft release notes to ~~`<scratch>/v0.2.3-notes.txt`~~ `<scratch>/v0.3.2-notes.txt` (uncommitted) for the owner.
-5. Gates H1–H9; ~~`git diff --name-only v0.2.2`~~ `git diff --name-only v0.3.1` names only Scope files and records. Stage by path (candidate C).
+4. Draft release notes to ~~`<scratch>/v0.2.3-notes.txt`~~ ~~`<scratch>/v0.3.2-notes.txt`~~ `<scratch>/v0.3.1-notes.txt` (uncommitted) for the owner.
+5. Gates H1–H9; ~~`git diff --name-only v0.2.2`~~ ~~`git diff --name-only v0.3.1`~~ `git diff --name-only v0.3.0` names only Scope files and records. Stage by path (candidate C).
 
 Exit criterion: T2 and T3 met and recorded; PO12b caught; `go doc -all` diff empty; `CHANGELOG.md` read back in full;
 H1–H9 exit 0.
 
-### Phase 5: preflight, Linux repeat-race and fuzz, ~~`v0.2.3`~~ `v0.3.2` (MADR R45, R46)
+### Phase 5: preflight, Linux repeat-race and fuzz, ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` (MADR R45, R46)
 
 1. At C, `make preflight` unwrapped from this macOS machine (macOS, native Linux, native Windows, with the
    `single-cpu` leaf), exit 0.
@@ -305,20 +309,20 @@ H1–H9 exit 0.
    fix under an amended PLAN.
 3. `make vuln-evidence`, exit 0.
 4. Confirm HEAD equals C and the ~~`[0.2.3]`~~ `[0.3.2]` date equals `git show -s --format=%cs C`. On the owner's per-turn word, tag
-   ~~`git tag -a v0.2.3 C`~~ `git tag -a v0.3.2 C`; feed the `main` and ~~`v0.2.3`~~ `v0.3.2` ref lines in one file to `make verify-receipt` (exit 0, two
+   ~~`git tag -a v0.2.3 C`~~ ~~`git tag -a v0.3.2 C`~~ `git tag -a v0.3.1 C`; feed the `main` and ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` ref lines in one file to `make verify-receipt` (exit 0, two
    `accept` lines); run the global pre-push disclosure guard over the outgoing commits.
 5. On the owner's per-turn word push `main`; wait for a green `verify` run on C with its macOS jobs run and passed; on
-   the owner's per-turn word push ~~`v0.2.3`~~ `v0.3.2`.
-6. Verify the tag peels to C on origin and that ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.2.3`~~ `go list -m github.com/maccavelli/go-mcp-lib@v0.3.2` resolves on
-   `proxy.golang.org` with no `Retracted` field and `@latest` naming ~~`v0.2.3`~~ `v0.3.2`.
+   the owner's per-turn word push ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`.
+6. Verify the tag peels to C on origin and that ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.2.3`~~ ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.3.2`~~ `go list -m github.com/maccavelli/go-mcp-lib@v0.3.1` resolves on
+   `proxy.golang.org` with no `Retracted` field and `@latest` naming ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`.
 7. Issue #2 was closed by the first PLAN. On the owner's word, add one comment to it with the T1/T2/T3 results and
-   ~~`v0.2.3`~~ `v0.3.2`.
+   ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`.
 8. Record downstream notes in the Execution Record: `mcp-server-duckduckgo` and the `mcp-server-magictools` fleet module
-   may adopt ~~`v0.2.3`~~ `v0.3.2` in their own changes after ~~`v0.2.2`~~ `v0.3.1`; it changes no behaviour, result or error, so it needs no
+   may adopt ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` in their own changes after ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; it changes no behaviour, result or error, so it needs no
    code change there.
 9. Mark this PLAN `implemented`, update `docs/README.md`, stage for the owner's commit.
 
-Exit criterion: three-leg preflight certified; H10 Linux and both fuzz runs clean; `verify` green on C; ~~`v0.2.3`~~ `v0.3.2`
+Exit criterion: three-leg preflight certified; H10 Linux and both fuzz runs clean; `verify` green on C; ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`
 resolved on the proxy.
 
 ### Row-to-test map
@@ -338,7 +342,7 @@ resolved on the proxy.
 | R41 | Out of scope | none | none |
 | R42 | Out of scope | none | none |
 | R43 | First PLAN's `TestServerPipelineStopsAfterCancel`, unchanged, in H1 | that PLAN's PL19 | 3 |
-| R44 | `go doc -all` diff against ~~`v0.2.2`~~ `v0.3.1`; `make generate-check`; `TestOwnedPublicAPI` | PO12; PO12b | 2–4 |
+| R44 | `go doc -all` diff against ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; `make generate-check`; `TestOwnedPublicAPI` | PO12; PO12b | 2–4 |
 | R45 | Phase 5 release checks | — (release vehicle) | 5 |
 | R46 | Gate table: `make preflight` legs, H10 and fuzz on the Linux host, benchmark hosts | — (platform coverage) | 1, 4, 5 |
 
@@ -351,12 +355,12 @@ resolved on the proxy.
   constructor, union, root-validation and concurrency tests green; PO1–PO6, PO10–PO12, PO15, PO16 caught; H1–H10
   green. No test asserts elapsed time; benchmarks measure, tests count.
 * Phase 4: T2 and T3 met; `go doc -all` diff empty; `CHANGELOG.md` verified.
-* Phase 5: preflight certified; Linux H10 and fuzz clean; ~~`v0.2.3`~~ `v0.3.2` on the proxy.
+* Phase 5: preflight certified; Linux H10 and fuzz clean; ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` on the proxy.
 
 ## Rollout
 
-~~`v0.2.3`~~ `v0.3.2` is a patch with no exported API change and no change to any result or error. Consumers adopt it with
-~~`go get github.com/maccavelli/go-mcp-lib@v0.2.3`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.2` after ~~`v0.2.2`~~ `v0.3.1`; no configuration or code change is needed. Known
+~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` is a patch with no exported API change and no change to any result or error. Consumers adopt it with
+~~`go get github.com/maccavelli/go-mcp-lib@v0.2.3`~~ ~~`go get github.com/maccavelli/go-mcp-lib@v0.3.2`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.1` after ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; no configuration or code change is needed. Known
 consumers: `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fleet module (`v0.2.0`).
 
 ## Rollback
@@ -365,20 +369,20 @@ consumers: `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fl
   code) revert independently. Reverting Phase 3 means reverting the emitter and regenerating, never hand-editing
   `protocol/`.
 * After pushing `main`, before tagging: a revert commit on `main`; no tag.
-* After pushing ~~`v0.2.3`~~ `v0.3.2`: never move or delete the tag; ship ~~`v0.2.4`~~ `v0.3.3` with the fix or the revert (or retract ~~`v0.2.3`~~ `v0.3.2` in
-  the next release's `go.mod` if defective), and tell the two known consumers. ~~`v0.2.2`~~ `v0.3.1` stays a safe pin.
+* After pushing ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1`: never move or delete the tag; ship ~~`v0.2.4`~~ `v0.3.3` with the fix or the revert (or retract ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` in
+  the next release's `go.mod` if defective), and tell the two known consumers. ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` stays a safe pin.
 
 ## Completion Criteria
 
 * [x] The MADR `accepted` after its missing-case review (2026-12-26, record pass 3).
-* [ ] This PLAN approved (done 2026-12-27, see the Execution Record's "Owner approval" entry); ~~`v0.2.2`~~ `v0.3.1` published
+* [ ] This PLAN approved (done 2026-12-27, see the Execution Record's "Owner approval" entry); ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` published
   (not yet).
 * [ ] Every decided row R32–R40 and R43–R46 has its named test or check green; R41 and R42 recorded out of scope.
 * [ ] Every plant observed failing on a scratch copy without dirtying the working tree.
 * [ ] 10-sample before and after medians recorded under the noise rule; T1, T2 and T3 met.
 * [ ] H10 passed on this macOS machine and the native Linux host; both fuzz targets ran 10 minutes clean on Linux.
-* [ ] `go doc -all` diff against ~~`v0.2.2`~~ `v0.3.1` empty; `make generate-check` green.
-* [ ] `make preflight` certifies C on three OS roles; `verify` green on C; ~~`v0.2.3`~~ `v0.3.2` pushed, peeled to C, on the proxy.
+* [ ] `go doc -all` diff against ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` empty; `make generate-check` green.
+* [ ] `make preflight` certifies C on three OS roles; `verify` green on C; ~~`v0.2.3`~~ ~~`v0.3.2`~~ `v0.3.1` pushed, peeled to C, on the proxy.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record
