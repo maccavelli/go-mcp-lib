@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 )
@@ -76,8 +77,26 @@ func resolveLimits(options Limits) (limits, error) {
 
 const maxJSONValues = 2_097_152
 
-func (l limits) raw(body []byte) error {
-	if overValueCap(body) {
+// capScan tells limits.raw whether the JSON value cap is still to be scanned.
+// It is a named type with two constants, not a variadic or bare bool, so
+// every caller states its choice and a stray argument cannot be ignored.
+type capScan bool
+
+const (
+	// scanValueCap: raw scans the cap. Every inbound path, limits.message and
+	// every caller that has not scanned body itself.
+	scanValueCap capScan = false
+	// valueCapScanned: the caller has already run overValueCap on exactly
+	// this body and found it under the cap; only frameWriter.write, through
+	// checkScanned, passes it (0029 R8).
+	valueCapScanned capScan = true
+)
+
+// raw applies the JSON value cap, unless scan says the caller already scanned
+// it, and strict JSON to body. The codec calls stay in this function:
+// TestMessageBoundSites keys them by its name (0029 R19).
+func (l limits) raw(body []byte, scan capScan) error {
+	if scan == scanValueCap && overValueCap(body) {
 		return &Error{Kind: ErrLimit, Message: "frame exceeds the JSON value cap"}
 	}
 	bounds := codec.DefaultBounds()
@@ -88,10 +107,18 @@ func (l limits) raw(body []byte) error {
 	return nil
 }
 
+// overValueCapScanned, when set (tests only), is told each body overValueCap
+// scans, so a test can count the scans of one frame (0029 R8); nil in
+// production.
+var overValueCapScanned atomic.Pointer[func(body []byte)]
+
 // overValueCap reports whether body holds more than maxJSONValues JSON values.
 // A value is one token other than a closing bracket; member names count. It
 // stops at the first value over the cap. A syntax error is left to ValidateRaw.
 func overValueCap(body []byte) bool {
+	if observe := overValueCapScanned.Load(); observe != nil {
+		(*observe)(body)
+	}
 	decoder := jsontext.NewDecoder(bytes.NewReader(body))
 	count := 0
 	for {

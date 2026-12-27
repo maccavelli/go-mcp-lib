@@ -155,7 +155,7 @@ func HTTPHandler(server *sdk.Server, versions []string, options *HTTPServerOptio
 			}
 			if request.Method == http.MethodPost {
 				// 0002 D02's strict raw-JSON checks stay on the legacy era.
-				if err := bounds.raw(body); err != nil {
+				if err := bounds.raw(body, scanValueCap); err != nil {
 					writeRejection(writer, nil, &rpcRejection{status: http.StatusBadRequest, code: jsonrpc.CodeParseError, text: "Parse error"})
 					return
 				}
@@ -386,7 +386,7 @@ func (w *responseGuard) write(body []byte) (int, error) {
 			if _, after, ok := bytes.Cut(frame, []byte("data:")); ok && overValueCap(bytes.TrimSpace(after)) {
 				return w.oversize(frame, true)
 			}
-			reader := newFrameReader(context.Background(), io.NopCloser(bytes.NewReader(frame)), w.limits, w.failure, true, false)
+			reader := newSizedFrameReader(context.Background(), io.NopCloser(bytes.NewReader(frame)), w.limits, w.failure, true, false, len(frame))
 			reader.era, reader.outbound = w.era, true
 			checked, err := io.ReadAll(reader)
 			if err != nil {

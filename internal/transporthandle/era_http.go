@@ -96,7 +96,7 @@ func writeRejection(writer http.ResponseWriter, id json.RawMessage, rejection *r
 // modernRejection checks a modern-routed request's envelope and headers and
 // classifies a failure as -32700, -32600, -32020, -32022 or -32602.
 func modernRejection(request *http.Request, body []byte, bounds limits, served []string) (*envelope, *rpcRejection) {
-	if err := bounds.raw(body); err != nil {
+	if err := bounds.raw(body, scanValueCap); err != nil {
 		return nil, &rpcRejection{status: http.StatusBadRequest, code: jsonrpc.CodeParseError, text: "Parse error"}
 	}
 	var message envelope

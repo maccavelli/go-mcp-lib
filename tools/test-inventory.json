@@ -1104,6 +1104,30 @@
         "test": "TestInboundValueBound"
       },
       {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestFrameReaderBufferScaling"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStreamFramingBulkBoundaries"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestFrameReaderLimitBeforeNextRead"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStreamBulkMarkerAllowance"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStreamSSEBulkCRSplitAcrossBuffer"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestOutboundValueCapRunsOnce"
+      },
+      {
         "package": "github.com/maccavelli/go-mcp-lib/transport",
         "test": "TestStdioWithLimits"
       },

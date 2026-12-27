@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -57,8 +58,46 @@ type frameReader struct {
 	closeErr  error
 }
 
+// Reader buffer bounds (0029 R4): the buffer is a sixteenth of the active
+// limit, clamped to [frameReaderMinBuffer, frameReaderMaxBuffer].
+const (
+	frameReaderMinBuffer = 4 << 10
+	frameReaderMaxBuffer = 4 << 20
+)
+
+// frameReaderBufferSize is the bufio buffer for a reader bounded by bounds:
+// clamp(limit / 16, 4 KiB, 4 MiB) of the frame limit, or of the event limit
+// on SSE (0029 R4, R26). A positive hint is the size of an in-memory source,
+// such as one outbound SSE event, and caps the buffer at max(16, hint), so a
+// small event never allocates a buffer sized for the limit.
+func frameReaderBufferSize(bounds limits, sse bool, hint int) int {
+	limit := bounds.frame
+	if sse {
+		limit = bounds.event
+	}
+	size := min(max(limit/16, frameReaderMinBuffer), frameReaderMaxBuffer)
+	if hint > 0 {
+		size = min(size, max(16, hint))
+	}
+	return size
+}
+
+// frameReaderBuilt, when set (tests only), is told each reader's mode and
+// buffer size as it is built; nil in production.
+var frameReaderBuilt atomic.Pointer[func(sse bool, size int)]
+
 func newFrameReader(ctx context.Context, source io.ReadCloser, bounds limits, failure *Failure, sse, requireFinal bool) *frameReader {
-	return &frameReader{source: source, reader: bufio.NewReaderSize(source, 4096), limits: bounds, failure: failure, sse: sse, requireFinal: requireFinal, ctx: ctx}
+	return newSizedFrameReader(ctx, source, bounds, failure, sse, requireFinal, 0)
+}
+
+// newSizedFrameReader is newFrameReader with the in-memory size hint of
+// frameReaderBufferSize; only the outbound SSE check passes one.
+func newSizedFrameReader(ctx context.Context, source io.ReadCloser, bounds limits, failure *Failure, sse, requireFinal bool, hint int) *frameReader {
+	reader := bufio.NewReaderSize(source, frameReaderBufferSize(bounds, sse, hint))
+	if observe := frameReaderBuilt.Load(); observe != nil {
+		(*observe)(sse, reader.Size())
+	}
+	return &frameReader{source: source, reader: reader, limits: bounds, failure: failure, sse: sse, requireFinal: requireFinal, ctx: ctx}
 }
 
 func (r *frameReader) Close() error {
@@ -66,37 +105,104 @@ func (r *frameReader) Close() error {
 	return r.closeErr
 }
 
+// line reads one line of at most remaining bytes, its terminator included,
+// and returns it without the terminator and the bytes it consumed (0029 R6,
+// R10, R11). A stream line ends at '\n' and loses one trailing '\r'; an SSE
+// line ends at '\n', '\r\n' or a bare '\r'. A line that would pass remaining
+// is ErrLimit as soon as the byte past it is seen, before it is kept and
+// before the source is read again; a non-empty line cut by EOF is
+// io.ErrUnexpectedEOF.
 func (r *frameReader) line(remaining int) ([]byte, int, error) {
+	if r.sse {
+		return r.eventLine(remaining)
+	}
 	var line []byte
 	count := 0
 	for {
-		value, err := r.reader.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) && count != 0 {
-				err = io.ErrUnexpectedEOF
-			}
-			return nil, count, err
-		}
-		count++
-		if count > remaining {
-			return nil, count, &Error{Kind: ErrLimit, Message: "frame or event limit exceeded"}
-		}
-		if value == '\n' {
-			return bytes.TrimSuffix(line, []byte{'\r'}), count, nil
-		}
-		if value == '\r' && r.sse {
-			if next, _ := r.reader.Peek(1); len(next) == 1 && next[0] == '\n' {
-				if _, err := r.reader.ReadByte(); err != nil {
-					return nil, count, err
+		// Each pass scans only the bytes already buffered, refilling with one
+		// read when none are: bufio.Reader.ReadSlice would keep reading until
+		// a '\n' or a full buffer, so a peer that passed the limit and then
+		// stalled would block the read instead of ending it (0029 R6).
+		if r.reader.Buffered() == 0 {
+			if _, err := r.reader.Peek(1); err != nil {
+				if errors.Is(err, io.EOF) && count != 0 {
+					err = io.ErrUnexpectedEOF
 				}
+				return nil, count, err
+			}
+		}
+		window, _ := r.reader.Peek(r.reader.Buffered())
+		end := bytes.IndexByte(window, '\n')
+		if end < 0 {
+			if count+len(window) > remaining {
+				return nil, remaining + 1, &Error{Kind: ErrLimit, Message: "frame or event limit exceeded"}
+			}
+			line = append(line, window...)
+			count += len(window)
+			_, _ = r.reader.Discard(len(window))
+			continue
+		}
+		if count+end+1 > remaining {
+			return nil, remaining + 1, &Error{Kind: ErrLimit, Message: "frame or event limit exceeded"}
+		}
+		// window aliases the reader's buffer; the line returned is a copy the
+		// caller owns.
+		line = append(line, window[:end]...)
+		count += end + 1
+		_, _ = r.reader.Discard(end + 1)
+		return bytes.TrimSuffix(line, []byte{'\r'}), count, nil
+	}
+}
+
+// eventLine is line for SSE. A '\r' that ends the buffered bytes is followed
+// by a refill before deciding between '\r\n' and a bare '\r' (R10).
+func (r *frameReader) eventLine(remaining int) ([]byte, int, error) {
+	var line []byte
+	count := 0
+	for {
+		if r.reader.Buffered() == 0 {
+			if _, err := r.reader.Peek(1); err != nil {
+				if errors.Is(err, io.EOF) && count != 0 {
+					err = io.ErrUnexpectedEOF
+				}
+				return nil, count, err
+			}
+		}
+		window, _ := r.reader.Peek(r.reader.Buffered())
+		end := bytes.IndexByte(window, '\n')
+		if end < 0 {
+			end = len(window)
+		}
+		if cr := bytes.IndexByte(window[:end], '\r'); cr >= 0 {
+			end = cr
+		}
+		if end == len(window) {
+			if count+len(window) > remaining {
+				return nil, remaining + 1, &Error{Kind: ErrLimit, Message: "frame or event limit exceeded"}
+			}
+			line = append(line, window...)
+			count += len(window)
+			_, _ = r.reader.Discard(len(window))
+			continue
+		}
+		if count+end+1 > remaining {
+			return nil, remaining + 1, &Error{Kind: ErrLimit, Message: "frame or event limit exceeded"}
+		}
+		line = append(line, window[:end]...)
+		terminator := window[end]
+		count += end + 1
+		_, _ = r.reader.Discard(end + 1)
+		if terminator == '\r' {
+			// Peek refills when the '\r' was the last buffered byte.
+			if next, _ := r.reader.Peek(1); len(next) == 1 && next[0] == '\n' {
+				_, _ = r.reader.Discard(1)
 				count++
 				if count > remaining {
 					return nil, count, &Error{Kind: ErrLimit, Message: "event framing limit exceeded"}
 				}
 			}
-			return line, count, nil
 		}
-		line = append(line, value)
+		return line, count, nil
 	}
 }
 
@@ -336,15 +442,34 @@ func (w *frameWriter) write(body []byte) (int, error) {
 	// may run past the limit by the marker's allowance until then; the limit
 	// applies to the frame actually sent.
 	capacity := w.limits.frame + w.raw.allowance()
-	for offset, value := range body {
-		if value != '\n' {
-			if len(w.pending) >= capacity {
-				w.oversized = true
-				continue
-			}
-			w.pending = append(w.pending, value)
-			continue
+	// Bulk scan (0029 R6, R9): each pass takes the bytes up to the next '\n'
+	// (or the rest of body). A frame keeps at most capacity bytes, the prefix
+	// oversizeHead reads; past that the frame is marked oversized and the rest
+	// of it is skipped without copying. offset is the index in body of the
+	// '\n' ending the frame, the offset every error path reports.
+	rest := body
+	for start := 0; len(rest) != 0; {
+		end := bytes.IndexByte(rest, '\n')
+		chunk := rest
+		if end >= 0 {
+			chunk = rest[:end]
 		}
+		if !w.oversized {
+			room := max(capacity-len(w.pending), 0)
+			if len(chunk) > room {
+				w.pending = append(w.pending, chunk[:room]...)
+				w.oversized = true
+			} else {
+				// A frame that arrives whole in one write is copied once,
+				// into a pending slice sized for it by append.
+				w.pending = append(w.pending, chunk...)
+			}
+		}
+		if end < 0 {
+			break
+		}
+		offset := start + end
+		rest, start = rest[end+1:], offset+1
 		frame := bytes.TrimSuffix(w.pending, []byte{'\r'})
 		oversized := w.oversized
 		if !oversized {
@@ -354,8 +479,14 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			}
 			frame, oversized = stripped, len(stripped) > w.limits.frame
 		}
-		if !oversized && overValueCap(frame) {
-			oversized = true
+		// The value cap is scanned here once per outbound frame; check is told
+		// so and does not scan the same frame again (0029 R8). An oversize
+		// reply below is a new frame and is scanned by check.
+		scan := scanValueCap
+		if !oversized {
+			if oversized = overValueCap(frame); !oversized {
+				scan = valueCapScanned
+			}
 		}
 		if oversized {
 			// FA21: a response over the limit is replaced by an error for the
@@ -368,7 +499,7 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			}
 			frame = oversizeReply(id)
 		}
-		message, err := w.limits.check(frame, w.era, true)
+		message, err := w.limits.checkScanned(frame, w.era, true, scan)
 		if err != nil {
 			return offset, err
 		}

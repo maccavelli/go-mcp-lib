@@ -41,14 +41,35 @@ func streamLargePair(ctx context.Context, b *testing.B, image string) *mcp.Clien
 	limits := &transport.Limits{FrameBytes: &frame}
 	toServer, fromClient := io.Pipe()
 	toClient, fromServer := io.Pipe()
+	closePipes := func() {
+		_ = fromClient.Close()
+		_ = fromServer.Close()
+		_ = toServer.Close()
+		_ = toClient.Close()
+	}
 	serverEnd, err := transport.IO(toServer, fromServer, limits)
 	if err != nil {
+		closePipes()
 		b.Fatal(err)
 	}
 	clientEnd, err := transport.IO(toClient, fromClient, limits)
 	if err != nil {
+		closePipes()
 		b.Fatal(err)
 	}
+	// The ends and the pipes are released from here on, however the setup
+	// ends: a Fatal below still runs this cleanup.
+	var session *mcp.ClientSession
+	var served *mcp.ServerSession
+	b.Cleanup(func() {
+		if session != nil {
+			_ = session.Close()
+		}
+		if served != nil {
+			_ = served.Close()
+		}
+		closePipes()
+	})
 	ready := make(chan *mcp.ServerSession, 1)
 	go func() {
 		session, err := server.Connect(ctx, serverEnd)
@@ -57,21 +78,24 @@ func streamLargePair(ctx context.Context, b *testing.B, image string) *mcp.Clien
 		}
 		ready <- session
 	}()
+	// abandon ends a setup that failed after the server's Connect started:
+	// closing the pipes ends that Connect, and its session, if any, is kept
+	// for the cleanup to close.
+	abandon := func() {
+		closePipes()
+		served = <-ready
+	}
 	client, err := mcp.NewClient(&mcp.ClientOptions{Implementation: &p.Implementation{Name: "bench-client", Version: "1"}})
 	if err != nil {
+		abandon()
 		b.Fatal(err)
 	}
-	session, err := client.Connect(ctx, clientEnd)
+	session, err = client.Connect(ctx, clientEnd)
 	if err != nil {
+		abandon()
 		b.Fatal(err)
 	}
-	served := <-ready
-	b.Cleanup(func() {
-		_ = session.Close()
-		if served != nil {
-			_ = served.Close()
-		}
-	})
+	served = <-ready
 	return session
 }
 

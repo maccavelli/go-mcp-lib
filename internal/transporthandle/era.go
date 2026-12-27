@@ -205,7 +205,15 @@ func checkModernResult(result map[string]json.RawMessage) error {
 }
 
 func (l limits) check(body []byte, era *Era, outbound bool) (*envelope, error) {
-	if err := l.raw(body); err != nil {
+	return l.checkScanned(body, era, outbound, scanValueCap)
+}
+
+// checkScanned is check for a caller that may already have scanned body's
+// JSON value cap: scan is valueCapScanned only from frameWriter.write, after
+// its own overValueCap on exactly this body found it under the cap (0029 R8).
+// Every inbound path and limits.message pass through check, which scans.
+func (l limits) checkScanned(body []byte, era *Era, outbound bool, scan capScan) (*envelope, error) {
+	if err := l.raw(body, scan); err != nil {
 		return nil, err
 	}
 	var message envelope

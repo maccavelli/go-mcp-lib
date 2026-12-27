@@ -67,8 +67,13 @@ In, by phase:
   `internal/transporthandle/stream.go`, `internal/transporthandle/policy.go`, `internal/transporthandle/era.go`,
   `internal/transporthandle/http_server.go` (the `:389` reader-size cap only; the outbound SSE pair at `:386` stays,
   MADR R8), `internal/transporthandle/stream_bulk_test.go` (new), `tools/test-inventory.json`, and (added 2026-12-27,
-  Phase 1 pass 2) `internal/transporthandle/stream_bench_test.go`, which calls `newFrameReader` at `:43` and so changes
-  with it if Phase 2 changes that signature.
+  Phase 1 pass 2) `internal/transporthandle/stream_bench_test.go`, which calls `newFrameReader` at ~~`:43`~~ `:51`
+  (corrected 2026-12-27, Phase 2 pass 1: `:43` is `newStreamBenchPair`'s signature) and so changes with it if Phase 2
+  changes that signature. Added 2026-12-27 (Phase 2 pass 1, Phase 1 delta-review minor): `mcp/stream_large_bench_test.go`,
+  whose `streamLargePair` called `b.Fatal` before registering its cleanup, so a failed `transport.IO` or
+  `client.Connect` left the server session and the pipes open. Added 2026-12-27 (Phase 2 pass 2, code review Minor):
+  `internal/transporthandle/era_http.go` (`:99`) and `http_server.go:158`, the two outside callers of `limits.raw`,
+  which now pass the named `capScan` value `scanValueCap`.
 * Phase 3 (bounded `ClientSession.Close()`, cancelled pipeline, replies in the grace window, test-harness margin,
   concurrency cap, lifecycle regression tests): `mcp/client.go`; `mcp/tools.go`, `mcp/middleware.go`,
   `mcp/dispatch.go` (R23's three boundaries); `mcp/subscriptions.go` (R30's wait, R47's entries); the reply ledger of
@@ -313,7 +318,10 @@ Exit criterion: benchmarks compile and run cleanly; 10-run baseline medians reco
      `size = min(size, max(16, hint))`.
    * Update `newFrameReader` (and add `newBoundedFrameReader` or pass the hint from `http_server.go:389`) to allocate
      `bufio.NewReaderSize(source, frameReaderBufferSize(...))`; the other five call sites (R26) keep their signatures.
-   * Rewrite `frameReader.line(remaining int)` to scan in bulk using `r.reader.ReadSlice('\n')` (for NDJSON, `!r.sse`)
+   * Rewrite `frameReader.line(remaining int)` to scan in bulk using ~~`r.reader.ReadSlice('\n')`~~ a scan of the
+     buffered window (`Peek(Buffered())` and `bytes.IndexByte`, refilling with one read only when nothing is buffered;
+     amended 2026-12-27, Phase 2 pass 2: `ReadSlice` keeps reading past a stalled over-limit peer, see the deviation
+     entry) (for NDJSON, `!r.sse`)
      and bulk scanning for `\r`/`\n` (for SSE, `r.sse`), tracking exact `count` against `remaining`, returning
      `ErrLimit` as soon as `count > remaining` without buffering past `remaining`, handling `\r\n` split across
      `bufio.Reader` refills, handling `bufio.ErrBufferFull` by accumulating, trimming trailing `\r` on NDJSON, and
@@ -365,10 +373,14 @@ Exit criterion: benchmarks compile and run cleanly; 10-run baseline medians reco
      `TestStreamFramingBulkBoundaries` (partial-EOF leg) and `TestG08PredecodeGuards` fail.
    * PL13 (R19): call `codec.ValidateRaw` from the new helper instead of `limits.raw` -> `TestMessageBoundSites` fails
      on an unreviewed site.
+   * Added 2026-12-27 (Phase 2 pass 2, code review): PL39 (R6): restore `ReadSlice('\n')` in the stream line ->
+     `TestFrameReaderLimitBeforeNextRead` fails (the source is read again after the over-limit bytes). PL40 (R9):
+     append every chunk to `w.pending` while oversized, and PL41 (R9): append the whole chunk instead of `chunk[:room]`
+     -> `TestStreamFramingBulkBoundaries` fails on the `oversize-pending-*` legs (`pending` past the capacity).
 6. Run Gates G1–G9. Update Execution Record and stage by path for owner commit.
 
-Exit criterion: no blocker; R4, R6–R11, R19 and R26 tested; PL01–PL06, PL12, PL13 and PL37 caught on scratch copies;
-G1–G9 exit 0.
+Exit criterion: no blocker; R4, R6–R11, R19 and R26 tested; PL01–PL06, PL12, PL13 and PL37 (and, from pass 2, PL39–PL41)
+caught on scratch copies; G1–G9 exit 0.
 
 ### Phase 3: bounded closes, cancelled pipeline, grace-window replies, test-harness margin, and concurrency cap (MADR R2, R3, R12–R18, R22–R25, R29–R31, R47, R48)
 
@@ -611,7 +623,11 @@ and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification
    <scratch>/bench-0029-phase4.log` and, separately, the Phase 1 baseline log (the pass-2 log, whose medians
    supersede pass 1's), and record before/after medians. The record
    states the measured change, whatever it is: the 20 MiB framing benchmark shows Phase 2's change and the end-to-end
-   benchmark shows its share (R21 (b) claims no more than this).
+   benchmark shows its share (R21 (b) claims no more than this). Note (2026-12-27, Phase 2 pass 1): `go test` exits 0
+   even when a later `-count` iteration of a benchmark fails, because `testing/benchmark.go` (`processBench`,
+   go1.27.5 `:741-772`) rebuilds each later iteration as a `B` with no parent and only prints its `--- FAIL`; so this
+   step gates on `bench_medians.py`'s exit status for the Phase 4 log (its exactly-10-samples rule turns a dropped
+   sample into a `FAIL` and exit 1), never on `go test`'s `ok`.
 2. Verify patch-level API compatibility (`R2` option a, `R5` option a): in scratch clones of `v0.2.1` and HEAD, run
    `go doc -all` for every exported package outside `internal/` and `cmd/` and confirm `git diff --no-index` is empty.
    Plant PL11: one dummy exported method on `*ClientSession` in a scratch copy makes the diff report it.
@@ -682,10 +698,10 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R3 | `TestServerShutdownAfterAbortedCall` (grace leg, handler not cancelled); existing `TestServerRunLifecycle` (`TestServerShutdownLive` has no in-flight call) | PL14: cancel operations at the start of `serverConnection.shutdown` | 3 |
 | R4 | `TestFrameReaderBufferScaling` (with the `in-memory-hint` leg); `BenchmarkStreamFrameRoundTrip20MiB` | PL01: fixed `4096` buffer in `newFrameReader`; PL37: the in-memory hint ignored | 2, 4 |
 | R5 | `BenchmarkStreamFrameRoundTrip1MiB`, `BenchmarkStreamFrameRoundTrip20MiB`, `BenchmarkStreamLargeImageCall`; `v0.2.2` release checks | PL18: benchmark fails on a round-trip error; PL11 | 1, 4, 5 |
-| R6 | `TestStreamFramingBulkBoundaries`; existing `TestG08PredecodeGuards`, `TestTransportLimits` | PL02: off-by-one `count >= remaining` in `frameReader.line` | 2 |
+| R6 | `TestStreamFramingBulkBoundaries`; `TestFrameReaderLimitBeforeNextRead` (over the limit, then a stalled peer; added 2026-12-27, Phase 2 pass 2); existing `TestG08PredecodeGuards`, `TestTransportLimits` | PL02: off-by-one `count >= remaining` in `frameReader.line`; PL39: `ReadSlice` restored | 2 |
 | R7 | `TestStreamBulkMarkerAllowance`; existing `TestDefaultFrameErrorKinds`, `TestOutboundOversizePerRequest` | PL03: drop `w.raw.allowance()` in `frameWriter.write` | 2 |
 | R8 | `TestOutboundValueCapRunsOnce`; existing `TestInboundValueBound`, `TestOutboundValueBound` | PL04: restore the duplicate outbound `overValueCap` | 2 |
-| R9 | `TestStreamFramingBulkBoundaries` (oversize discard + recovery); existing `TestOverFrameResultFailsRequest`, `TestSubscriptionEndOverFrame` | PL05: omit the `w.oversized = false` reset | 2 |
+| R9 | `TestStreamFramingBulkBoundaries` (oversize discard + recovery; the `oversize-pending-*` legs bound `w.pending` by the capacity, added 2026-12-27, Phase 2 pass 2); existing `TestOverFrameResultFailsRequest`, `TestSubscriptionEndOverFrame` | PL05: omit the `w.oversized = false` reset; PL40: append every chunk while oversized; PL41: append the whole chunk, not `chunk[:room]` | 2 |
 | R10 | `TestStreamSSEBulkCRSplitAcrossBuffer`; existing `TestG08PredecodeGuards`, `TestHTTPAbort*`, `TestLegacyGet*` | PL06: omit cross-buffer `\r\n` peek handling | 2 |
 | R11 | `TestStreamFramingBulkBoundaries` (partial EOF); existing `TestG08PredecodeGuards`, `TestServerRunLifecycle/peer-close` | PL12: `io.EOF` for a non-empty partial line | 2 |
 | R12 | R22 qualification (as amended) | — (qualification run; measured against the Phase 0 baseline) | 0, 3, 5 |
@@ -1017,8 +1033,10 @@ fixes the code review's findings; no production file changed.
    the benchmark fails as `FAIL stream round trip <n> bytes: write: <err>`.
 2. Minor (`stream_bench_test.go`): the payload was all `"A"` and only the length plus 128 bytes were compared. The frame
    body is now a deterministic varied pattern of 64 JSON-safe characters (`streamBenchAlphabet`, index `(i*7+i/61)`),
-   and the delivered frame is compared in full with `bytes.Equal`. Medians re-recorded (below): they moved by about 2%
-   or less, inside the spreads.
+   and the delivered frame is compared in full with `bytes.Equal`. Medians re-recorded (below): ~~they moved by about 2%
+   or less, inside the spreads.~~ *Corrected 2026-12-27 (Phase 2 pass 1, delta review):* the 20 MiB framing ns/op
+   moved 1.8% (spread 2.6%) and the end-to-end ns/op 0.1% (spread 1.9%), inside their spreads, but the 1 MiB framing
+   ns/op moved 3.8% (13,484,622.5 to 13,994,385.5), beyond its 3.3% spread. B/op and allocs/op moved 0.3% or less.
 3. Minor (`mcp/stream_large_bench_test.go`): `context.Background()` at the two connects and the calls is replaced by
    `streamLargeDeadline(b)`, which mirrors `consumerDeadline` (the binary's timeout less 5 s, the whole timeout when
    that leaves nothing, else 10 minutes; `testing.B` has no `Deadline` method, so it reads the `test.timeout` flag),
@@ -1054,3 +1072,223 @@ fixes the code review's findings; no production file changed.
      this entry was written (the entry's own text is not touched by a later gate).
 
 Phase 1 exit criterion (unchanged): met after pass 2.
+
+### Phase 2, pass 1 (2026-12-27)
+
+Run at `0b3f473` plus this pass's edits, on this macOS machine only (`run-heavy`; gates, plants and the repeat-race on
+one host). Owner approval: "Yes, all v0.2.2 phases (Recommended)" (2026-12-27). Nothing was staged or committed.
+
+1. Phase 1 delta-review minors, folded in first:
+   * `mcp/stream_large_bench_test.go` (added to Phase 2's Scope row, dated): `streamLargePair` registers the cleanup
+     (client session, server session, all four pipe ends) right after the client transport is built, and a failed
+     `transport.IO`, `NewClient` or `client.Connect` closes the pipes and drains `ready` before `b.Fatal`. Seen on a
+     scratch clone with `client.Connect` given a cancelled context: exit 1 in 0.58 s with `--- FAIL:
+     BenchmarkStreamLargeImageCall` / `stream_large_bench_test.go:141: mcp: cancelled: operation cancelled`, no hang
+     (line 141 is the helper's call site; `b.Helper`).
+   * Phase 2's Scope row: `newFrameReader` is called at `stream_bench_test.go:51`, not `:43` (struck and corrected).
+   * Phase 1 pass 2 item 2: the 1 MiB ns/op moved 3.8%, beyond its 3.3% spread (struck and corrected).
+   * Phase 4 step 1: gate on `bench_medians.py`'s exit status, not `go test`'s `ok`; confirmed by reading
+     `testing/benchmark.go` (go1.27.5 `processBench`, `:741-772`: each later `-count` iteration is a new `B` with no
+     parent, and a failure only prints `--- FAIL`).
+2. Step 1, `internal/transporthandle/stream.go`: `frameReaderBufferSize(bounds, sse, hint)` (R4 option b:
+   `clamp(limit / 16, 4 KiB, 4 MiB)` of the frame limit, or the event limit on SSE; a positive hint caps it at
+   `max(16, hint)`); `newFrameReader` keeps its signature (the five other call sites and `stream_bench_test.go` are
+   unchanged, R26) and calls the new `newSizedFrameReader(..., hint)`, which only `http_server.go:389` calls, with
+   `len(frame)`. `frameReader.line` reads stream lines with `ReadSlice('\n')` (accumulating on `bufio.ErrBufferFull`)
+   and SSE lines in `eventLine`, scanning the buffered window with `bytes.IndexByte` for `\n` and `\r` and peeking
+   (with a refill) after a `\r` that ends the window. Both check `count + len(chunk) > remaining` before keeping a
+   chunk, trim one `\r` on stream lines and map a non-empty EOF to `io.ErrUnexpectedEOF`. `frameWriter.write` scans
+   with `bytes.IndexByte(rest, '\n')`, appends whole chunks, copies at most `capacity - len(pending)` bytes before
+   marking `oversized`, skips an oversized frame's rest without copying, and reports the same offsets as the byte loop
+   (the `\n`'s index, or one past it for a refused request).
+3. Step 2, R8 and R19: `frameWriter.write` scans `overValueCap(frame)` once and calls the new
+   `limits.checkScanned(frame, era, true, valueCapChecked)` (`era.go`); `check` is `checkScanned(..., false)`.
+   `limits.raw` gains a variadic `valueCapChecked ...bool` so its two other callers (`era_http.go:99`,
+   `http_server.go:158`, outside this phase's Files) are unchanged, and its `codec.DefaultBounds` / `codec.ValidateRaw`
+   calls stay in `limits.raw` (PLAN step 2 named `rawChecked` only as an example). An oversize reply is a new frame and
+   is scanned by `check`.
+4. Test hooks (zero cost when nil, `atomic.Pointer` so a leaked goroutine never races a test): `overValueCapScanned`
+   (`policy.go`, the R8 counter step 2 names) and `frameReaderBuilt` (`stream.go`), told each reader's mode and buffer
+   size, so `TestFrameReaderBufferScaling` sees the reader each constructor path builds inside `Connect` or
+   `RoundTrip`. The second hook is not named in the PLAN; it is the white-box instrumentation step 2 allows, applied to
+   R26's per-path legs, in a file already in scope. No decision or file list changes.
+5. Step 3, `internal/transporthandle/stream_bulk_test.go` (new; one `FAIL` line per case, continuing):
+   * `TestFrameReaderBufferScaling` (R4, R26): 11 size cases checked through `frameReaderBufferSize`,
+     `newSizedFrameReader` and `newFrameReader`; legs `io` (16 MiB frame, 1 MiB), `stdio` (this test binary
+     re-executed as a stdio server at a 2 MiB frame, 128 KiB, reported on its stderr), `command` (`cat` child, 8 MiB,
+     512 KiB), `http-client` (8 MiB event limit, 512 KiB, not the frame's 256 KiB), `legacy-get` (2 MiB event, 128 KiB)
+     and `in-memory-hint` (a 100-byte SSE event through `responseGuard.write` under a 16 MiB event limit: at most
+     100 bytes).
+   * `TestStreamFramingBulkBoundaries` (R6, R9, R11) at a 512-byte frame, each read case over a whole and a
+     one-byte-per-read source: exact `\n`, exact with `\r\n`, `frame + 1`, `frame` + `\r\n` (over), two frames,
+     empty stream, partial line at EOF alone and after a frame; a 20,000-byte, a 64 KiB and a 64 KiB + 1 line at a
+     64 KiB frame (4 KiB buffer); writer splits (whole, split, `\r\n` split across writes, one byte per write), exact,
+     exact with `\r\n`, `frame` + `\r\n` replaced (as the byte loop did), an oversized response replaced then the next
+     frame sent (one write, two writes, three chunks), an oversized request refused at `len + 1` then the next frame
+     sent, and a rejected frame reporting its own newline's offset.
+   * `TestStreamBulkMarkerAllowance` (R7): a marked notification of `frame + rawMarkerAllowance` stripping to the frame
+     is sent stripped; one byte more is `ErrLimit`; with an existing `_meta`, a stripped frame of exactly the limit is
+     sent and one whose stripped length is `frame + 1` (read inside the allowance) is `ErrLimit`.
+   * `TestStreamSSEBulkCRSplitAcrossBuffer` (R10): a 4 KiB buffer with its last byte `\r` and the refill starting
+     `\n`; a bare `\r` and a `\n` there; the same bytes in one chunk; each at an event limit of exactly its bytes
+     (passes) and one less (`ErrLimit`, through the main check and through the `\r\n` peek's check).
+   * `TestOutboundValueCapRunsOnce` (R8): one scan per outbound stream frame, one on an oversize reply, one on an
+     inbound frame, one in `limits.message`.
+   * First run: one `FAIL fixture: event is 101 bytes, want 100` (my fixture arithmetic); the event is now a 93-byte
+     padded response, exactly 100 bytes. Then exit 0.
+6. Step 4: the five tests registered in `tools/test-inventory.json` after `TestInboundValueBound`; `make
+   inventory-check` exit 0 (`gate inventory: all cases pass`).
+7. Step 5, plants, by a scratch harness on a clone of HEAD with this pass's files copied in; a control run of every
+   named test passed first, and a build failure does not count as a catch:
+   * PL01 (`bufio.NewReaderSize(source, 4096)`): exit 1, `FAIL buffer-size frame-4MiB: built reader buffer 4096, want
+     262144` and the same for every other size and constructor path. Caught.
+   * PL37 (`_ = hint` in place of the hint cap): exit 1, `FAIL buffer-size hint-100: frameReaderBufferSize = 1048576,
+     want 100`, and `TestFrameReaderBufferScaling/in-memory-hint` failed. Caught.
+   * PL02 (`count+len(chunk) >= remaining`): exit 1, `FAIL read exact-lf/whole: transport: frame or event limit
+     exceeded`. Caught.
+   * PL03 (`capacity := w.limits.frame`): exit 1, `FAIL marker-at-allowance: ... (0 bytes sent): part 0: transport:
+     outbound message exceeds the transport frame limit`. Caught.
+   * PL04: the first attempt (passing `false` from `frameWriter.write`) left a variable unused, a build failure, so not
+     a catch; re-planted in `limits.raw` (`scanned := ... && false`): exit 1, `FAIL value-cap outbound: overValueCap
+     ran 2 times on one outbound stream frame, want 1`. Caught.
+   * PL05 (`w.pending = nil` without `w.oversized = false`): exit 1, `FAIL oversize-response-then-frame: ... part 0:
+     transport: outbound message exceeds the transport frame limit`. Caught.
+   * PL06 (`Peek(min(1, r.reader.Buffered()))`, no refill): exit 1, `FAIL sse crlf-split: delivered 4198 bytes ...,
+     want 4197 bytes`, and `FAIL sse crlf-split limit+1 (event limit 4199): want ErrLimit, got <nil>`. Caught.
+   * PL12 (`io.EOF` for a non-empty partial stream line): `TestStreamFramingBulkBoundaries` exit 1, `FAIL read
+     partial-eof/whole: want ErrInterrupted wrapping io.ErrUnexpectedEOF, got <nil>`; `TestG08PredecodeGuards` exit 1,
+     `guards_test.go:64: FAIL incomplete stdio frame accepted: <nil>`. Caught.
+   * PL13 (`codec.ValidateRaw(body, codec.DefaultBounds())` called from `checkScanned`): `TestMessageBoundSites` exit
+     1, `FAIL sites: unreviewed internal/transporthandle/era.go limits.checkScanned codec.ValidateRaw #1 bounds
+     "codec.DefaultBounds()"`. Caught.
+8. Step 6, gates, one `run-heavy` job on this macOS machine (queued 232 s behind another job; 1,802 s), each exit 0:
+   * G1 `make pre-add-check` (401 s): `unit.runtime: 3212 tests passed; 13 packages accounted`, `lint.runtime: 0
+     issues`, `unit.generator: 636 tests passed`, `lint.generator: 0 issues`. No record was edited while it ran.
+   * G2 `make coverage-check` (406 s): `internal/transporthandle 1729/1938 89.2%`; `pass coverage.runtime`, `pass
+     coverage.generator`.
+   * G3 `make race` (819 s): `race.runtime: 3212 tests passed under -race`, `race.generator: 636 tests passed under
+     -race`.
+   * G4 `make conformance`, G5 `make generate-check`, G6 `make inventory-check`, G7 `make gate-selftest` and `make
+     cicd-inspect`: exit 0 each.
+   * G9 `env GOWORK=off GOPROXY=off go mod tidy -diff` in `.` and `cmd/mcpgen`: exit 0 and exit 0; `git diff
+     --exit-code e069dea4 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`: exit 0.
+   * Repeat-race for the new tests (the `command`, `stdio` and `legacy-get` legs start goroutines and child processes):
+     `env GOWORK=off GOMAXPROCS=2 go test -race -count=50 -run '^(TestFrameReaderBufferScaling|...|TestOutboundValueCapRunsOnce)$'
+     ./internal/transporthandle`: exit 0, `ok ... 109.120s`, no `DATA RACE`.
+   * G8 `make check-records` and `make markdownlint`: run after this entry was written (results in the hand-back; the
+     entry's text is not touched by a later gate).
+   * Smoke: `go test -run '^$' -bench BenchmarkStream -benchtime 1x -benchmem` exit 0 in both packages (single samples,
+     not a measurement; Phase 4 measures).
+9. R29: no new test asserts elapsed time; every wait is a bounded child run (`commandGuard`) or a synchronous call.
+10. Re-grounded for Phase 3 (line drift, meaning kept): `frameReader.Close` is now `stream.go:103-106` (was `:64-67`);
+    `frameWriter.write` is `stream.go:423-507`, its `checkScanned` call `:487` and its carrier write `:497`; the
+    envelope decode Phase 3's stream mark follows is `era.go:220` (was `:212`), inside `limits.checkScanned`
+    (`era.go:215`). `http_server.go` line numbers are unchanged (one line edited at `:389`).
+
+Phase 2 exit criterion: met, subject to G8 (run next). No blocker; R4, R6–R11, R19 and R26 tested; PL01–PL06, PL12,
+PL13 and PL37 caught on a scratch clone; G1–G7 and G9 exit 0.
+
+### Phase 2, pass 2 (2026-12-27)
+
+Run at `0b3f473` plus pass 1's files and this pass's edits, on this macOS machine only (`run-heavy`; gates, plants and
+the repeat-race on one host). Owner approval: "Yes, all v0.2.2 phases (Recommended)" (2026-12-27). Pass 2 fixes the
+Phase 2 code review (FIX REQUIRED: two Importants, one Minor). Nothing was staged or committed.
+
+1. Important, R6 (`stream.go`, `frameReader.line`): `bufio.Reader.ReadSlice('\n')` keeps reading until it sees a `\n`,
+   a full buffer or EOF, so a peer that went over the limit and then stalled left the read blocked before the
+   `count + len(chunk) > remaining` check ran. The reviewer's probe (600 bytes over an `io.Pipe` against a 512-byte frame,
+   pipe held open) was still blocked after 2 s, while HEAD's byte loop and the SSE `eventLine` returned `ErrLimit` at
+   once. That contradicted step 1 ("`ErrLimit` as soon as `count > remaining`") and the doc comment. Fixed: the stream
+   line now scans the buffered window as `eventLine` does (one `Peek(1)` refill only when nothing is buffered, then
+   `Peek(Buffered())` and `bytes.IndexByte` for `\n`), checks `count + len(window) > remaining` (or `count + end + 1`)
+   before keeping any byte, and never reads the source again once the byte past the limit is buffered. Exact
+   accounting, one-`\r` trimming and `io.ErrUnexpectedEOF` on a non-empty EOF are unchanged.
+2. Pin for item 1: `TestFrameReaderLimitBeforeNextRead` (new, registered in `tools/test-inventory.json` after
+   `TestStreamFramingBulkBoundaries`). Its `stallSource` returns its chunks one per `Read`; a `Read` after the last chunk
+   is the read a stalled peer would block, so it logs `FAIL ... the reader read again after the over-limit bytes` and
+   returns an error instead of blocking. No goroutine, no clock. Legs, each whole and one byte per read: a stream line
+   of exactly `frame + 2` bytes (the first over-limit byte), a stream line of 600 bytes (the reviewer's case), an SSE
+   line of exactly `event + 1` bytes and an SSE line of 605 bytes; each must return `ErrLimit` with no further read.
+3. Important, R9 (`stream.go`, `frameWriter.write`): "skip without growing `w.pending`" had no test. Fixed in
+   `TestStreamFramingBulkBoundaries`: a 2,048-byte response at a 512-byte frame with a `RawResults` (capacity 601 =
+   `frame + rawMarkerAllowance`) is written in parts, crossing the capacity inside one write
+   (`oversize-pending-one-write`: 1,500 + 300 + 248 bytes) and across writes (`oversize-pending-across-write`: 200 +
+   700 + 500 + 648 bytes); after every part `len(w.pending)` must be at most the capacity and, once oversized, equal the
+   frame's first 601 bytes (the prefix `oversizeHead` reads); then the newline and the next frame send the oversize
+   reply and that frame, leaving `pending` empty and `oversized` false.
+4. Minor (`policy.go`, `era.go`): the variadic `valueCapChecked ...bool` on `limits.raw` is replaced by a **named type**,
+   `type capScan bool`, with the constants `scanValueCap` and `valueCapScanned`. `limits.raw(body, scan capScan)` and
+   `limits.checkScanned(body, era, outbound bool, scan capScan)` take exactly one; `check` passes `scanValueCap`,
+   `frameWriter.write` passes `valueCapScanned` only after its own scan found the frame under the cap, and the two
+   outside callers, `era_http.go:99` and `http_server.go:158`, now pass `scanValueCap`. A stray argument, a missing one
+   and a typed `bool` are build errors (checked below). `era_http.go` and `http_server.go:158` are added to Phase 2's
+   Scope row (dated). `limits.raw` keeps its name and its `codec.DefaultBounds` / `codec.ValidateRaw` calls (R19).
+5. Follow-ups, recorded and not fixed (outside R8's wording, which covers the outbound stream frame's duplicate
+   `overValueCap` only): (a) `frameWriter.emit` checks a notification with `w.limits.message(body)` and then `w.write`
+   checks the same frame again (`overValueCap` plus strict JSON twice per emitted notification); (b) `http_client.go:222`
+   and `:225` scan the same body twice. Both belong to a later record.
+6. Records: a dated deviation entry below (step 1's `ReadSlice` wording, annotated in place); step 5 and the exit
+   criterion list PL39–PL41; the Row-to-test map's R6 and R9 rows name the new test, legs and plants; the Scope row adds
+   the two `limits.raw` callers; the MADR's Decision Outcome part 1 and rows R6 and R9 carry dated amendments (mechanism
+   and tests only; no decision changes); both `docs/README.md` rows note the pass.
+7. Plants, by a scratch harness on a clone of HEAD with this pass's files copied in; a control run of every named test
+   passed first (exit 0 each), and a build failure does not count as a catch. Phase 2's plants re-run against the
+   rewritten code (PL02, PL04, PL12 and PL13 re-targeted to the new text), plus the new ones:
+   * PL01: exit 1, `FAIL buffer-size frame-4MiB: built reader buffer 4096, want 262144`. Caught.
+   * PL37: exit 1, `FAIL buffer-size hint-100: frameReaderBufferSize = 1048576, want 100`. Caught.
+   * PL02 (`count+end+1 >= remaining` in the stream line): exit 1, `FAIL read exact-lf/whole: transport: frame or event
+     limit exceeded`. Caught.
+   * PL03: exit 1, `FAIL marker-at-allowance: ... (0 bytes sent): part 0: transport: outbound message exceeds the
+     transport frame limit`. Caught.
+   * PL04 (`scan = scanValueCap` where the writer sets `valueCapScanned`): exit 1, `FAIL value-cap outbound:
+     overValueCap ran 2 times on one outbound stream frame, want 1`. Caught.
+   * PL05: exit 1, `FAIL oversize-response-then-frame-writes: ... part 1: transport: outbound message exceeds the
+     transport frame limit`. Caught.
+   * PL06: exit 1, `FAIL sse crlf-split: delivered 4198 bytes ..., want 4197 bytes`. Caught.
+   * PL12 (`io.EOF` for a non-empty partial stream line): `TestStreamFramingBulkBoundaries` exit 1, `FAIL read
+     partial-eof/whole: want ErrInterrupted wrapping io.ErrUnexpectedEOF, got <nil>`; `TestG08PredecodeGuards` exit 1,
+     `FAIL incomplete stdio frame accepted: <nil>`. Caught.
+   * PL13: `TestMessageBoundSites` exit 1, `FAIL sites: unreviewed internal/transporthandle/era.go limits.checkScanned
+     codec.ValidateRaw #1 bounds "codec.DefaultBounds()"`. Caught.
+   * PL39 (R6, pass 1's `ReadSlice` line restored): exit 1, `FAIL limit-before-read stream-first-byte-over/whole: the
+     reader read again after the over-limit bytes, a read a stalled peer would block`, and the same for every stream
+     leg; the SSE legs passed (`eventLine` is unchanged). Caught.
+   * PL40 (R9, append every chunk while oversized): exit 1, `FAIL oversize-pending-one-write: part 1: pending grew to
+     901 bytes, past the capacity 601`. Caught.
+   * PL41 (R9, append the whole chunk instead of `chunk[:room]`): exit 1, `FAIL oversize-pending-one-write: part 0:
+     pending grew to 1500 bytes, past the capacity 601`. Caught.
+   * Minor, build checks (`go build ./internal/transporthandle` must fail): a stray argument, `era_http.go:99:43: too
+     many arguments in call to bounds.raw`; a missing one, `not enough arguments in call to bounds.raw`; a typed bool,
+     `cannot use bool(len(body) > 0) (value of type bool) as capScan value`. Each caught. The harness's first version
+     passed an untyped comparison (`len(body) > 0`), which Go assigns to any bool-kinded type, so it compiled: a wrong
+     expectation in the harness, corrected to a typed `bool`, not a product gap.
+8. Gates, one `run-heavy` job on this macOS machine (queued 273 s behind other jobs; 535 s), each exit 0; no record
+   was edited while it ran:
+   * G1 `make pre-add-check` (400 s): `unit.runtime: 3213 tests passed; 13 packages accounted`, `lint.runtime: 0
+     issues`, `unit.generator: 636 tests passed`, `lint.generator: 0 issues`.
+   * G6 `make inventory-check`: `gate inventory: all cases pass`.
+   * The changed package's tests: `env GOWORK=off go test -count=1 ./internal/transporthandle` (3 s) and the same under
+     `-race` (21 s).
+   * Repeat-race for Phase 2's tests, the new one included: `env GOWORK=off GOMAXPROCS=2 go test -race -count=50 -run
+     '^(TestFrameReaderBufferScaling|TestStreamFramingBulkBoundaries|TestFrameReaderLimitBeforeNextRead|...|TestOutboundValueCapRunsOnce)$'
+     ./internal/transporthandle`: `ok ... 110.136s`, no `DATA RACE`.
+   * G9 `env GOWORK=off GOPROXY=off go mod tidy -diff` in `.` and `cmd/mcpgen`: exit 0 and exit 0; `git diff
+     --exit-code e069dea4 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`: exit 0.
+   * G8 `make check-records` and `make markdownlint`: run after this entry was written (results in the hand-back; the
+     entry's text is not touched by a later gate).
+   * G2–G5 and G7 were not re-run for this pass (the brief's pass gates are G1, the inventory check, the changed
+     package's tests, the repeat-race, the plants, G8 and G9); pass 1 ran them, and the coordinator's pre-push run
+     covers the whole tree.
+9. R29: no new test asserts elapsed time; the stall pin is a source that reports the read instead of blocking.
+
+Phase 2 exit criterion: met after pass 2, subject to G8 (run next). No blocker; R4, R6–R11, R19 and R26 tested, with
+R6's stall case and R9's pending bound now pinned; PL01–PL06, PL12, PL13, PL37 and the new PL39–PL41 caught on a scratch
+clone; G1, G6 and G9 exit 0 this pass, G2–G5 and G7 from pass 1.
+
+### Deviation, 2026-12-27: Phase 2, stream line scan replaces `ReadSlice`
+
+Found (Phase 2 code review, R6): step 1 named `r.reader.ReadSlice('\n')` for the stream line, but `ReadSlice` reads
+until a `\n` or a full buffer, so it cannot return `ErrLimit` "as soon as `count > remaining`" when the peer stalls
+after the limit; the step's own requirement and its named mechanism conflict. Decision (the brief for pass 2, under the
+owner's approval of every v0.2.2 phase): keep the requirement and scan the buffered window, as the SSE path already
+did. Step 1's wording is annotated; no file is added to the phase beyond those in pass 2 item 4.
