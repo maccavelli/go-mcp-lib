@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: accepted
+date: 2026-12-27
 associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md"
 ---
 
@@ -364,7 +364,8 @@ consumers: `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fl
 ## Completion Criteria
 
 * [x] The MADR `accepted` after its missing-case review (2026-12-26, record pass 3).
-* [ ] This PLAN approved; `v0.2.2` published.
+* [ ] This PLAN approved (done 2026-12-27, see the Execution Record's "Owner approval" entry); `v0.2.2` published
+  (not yet).
 * [ ] Every decided row R32–R40 and R43–R46 has its named test or check green; R41 and R42 recorded out of scope.
 * [ ] Every plant observed failing on a scratch copy without dirtying the working tree.
 * [ ] 10-sample before and after medians recorded under the noise rule; T1, T2 and T3 met.
@@ -374,6 +375,15 @@ consumers: `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fl
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record
+
+### Owner approval (2026-12-27)
+
+On 2026-12-27 the owner chose, in answer to which work to start, "go-mcp-lib 0029 build (closes #2) (Recommended)",
+the option described as "You approve its two PLANs; Phase 0 and the v0.2.2 fix build start". This records the owner's
+approval of this PLAN. Its status is `accepted` (approved, not started): no phase of this PLAN has started or may
+start until the first PLAN,
+[0029-PLAN-fix-stream-large-frame-throughput-and-bounded-session-close.md](0029-PLAN-fix-stream-large-frame-throughput-and-bounded-session-close.md),
+has published `v0.2.2` (PLAN ordering). The owner's word to start Phase 0 covers the first PLAN only.
 
 No phase has run. Pre-execution evidence, recorded in record pass 2 (2026-12-26) from the first PLAN's evidence E2
 profile; nothing was written to the working tree.

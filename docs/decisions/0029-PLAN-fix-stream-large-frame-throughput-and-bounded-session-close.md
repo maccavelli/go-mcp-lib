@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-26
+status: in-progress
+date: 2026-12-27
 associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md"
 ---
 
@@ -494,10 +494,14 @@ G1–G9 exit 0.
        child with `cmd.Process.Kill()`; `Close()` returns `nil`. The ordering comes from the hook, not from a clock, so a
        bound that still covers the carrier's close fails deterministically (PL29).
      * `stalled-delete`: a legacy streamable-HTTP session against an `httptest` server whose handler wraps the library's
-       HTTP handler and holds every DELETE until the request's context ends. `Close()` returns the error recorded in
+       HTTP handler and holds every DELETE until the request's context ends. ~~`Close()` returns the error recorded in
        Phase 0 for today's `Close()` (kind `ErrTransport`, "close failed", go-sdk's DELETE error with
        `context.DeadlineExceeded` in its chain), never `ErrCancelled`; if `clientCloseBoundFired` reported, it reported
-       `stoodDown == true`.
+       `stoodDown == true`.~~ *Restated 2026-12-27 (deviation entry "Phase 0, stalled-DELETE leg restated"):* `Close()`
+       returns today's observed result: kind `ErrCancelled` with the message "connection terminated", wrapping
+       `context.DeadlineExceeded` (go-sdk's 5 s DELETE bound), as `client.go:355` maps it; `errors.Is(err, ErrTransport)`
+       is false. The leg also asserts the message is not the bound's "close incomplete", and that if
+       `clientCloseBoundFired` reported, it reported `stoodDown == true`. The error kind alone does not pin the leg.
      The worst case these legs wait (MADR R2: just under 5 s of drain plus up to two `WaitDelay` grace periods and
      kill, about 15 s, or plus a 5 s DELETE) is far inside `hangGuard(t)` at the gate's bounds (`-timeout=540s`
      non-race, `-timeout=1140s` race); a hang guard that ends first reports a `FAIL` line, never a silent hang.
@@ -565,8 +569,11 @@ G1–G9 exit 0.
    * PL29 (R2, R13): let the drain bound abort the carrier and return `ErrCancelled` even when the close-started mark
      is set (the record-pass-2 bound over the whole close) -> the `child-outlives-bound` leg of
      `TestClientCloseIdleWaitsForCarrier` fails (`stoodDown == false`, `ErrCancelled` instead of `nil`).
-   * PL30 (R2, R13): do not set the close-started mark on the legacy DELETE path -> the `stalled-delete` leg fails with
-     `ErrCancelled` (the drain bound, armed before the DELETE starts, fires before go-sdk's DELETE bound).
+   * PL30 (R2, R13): do not set the close-started mark on the legacy DELETE path -> ~~the `stalled-delete` leg fails with
+     `ErrCancelled` (the drain bound, armed before the DELETE starts, fires before go-sdk's DELETE bound).~~ *Restated
+     2026-12-27:* the error kind and cause match today's correct result, so the `stalled-delete` leg detects PL30 through
+     `clientCloseBoundFired` (reported with `stoodDown == false`, where the correct build reports nothing or
+     `stoodDown == true`) and through the message ("close incomplete" from the bound, against "connection terminated").
    * PL31 (R47): let one mark end every pending entry of its key -> the `reused-id` leg fails.
    * PL32 (R47): keep ended entries in the set -> the `empty-after-many` leg fails.
    * PL33 (R47): keep a mark that found no entry and let it end the next entry begun for that key -> the
@@ -744,7 +751,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
 
 * [x] R21–R25 and R30 ruled (2026-12-26) and this PLAN amended to them and to R31.
 * [x] The MADR's missing-case record review done, its cases ruled and the MADR `accepted` (2026-12-26, record pass 3).
-* [ ] This PLAN approved by the owner.
+* [x] This PLAN approved by the owner (2026-12-27; see the Execution Record's "Owner approval" entry).
 * [ ] Every decided row has its named test or check green; R20 recorded out of scope.
 * [ ] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree.
 * [ ] 10-run before-fix and after-fix benchmark medians recorded in the Execution Record under the noise rule.
@@ -759,8 +766,19 @@ server shut down with calls in flight now delivers replies finished inside the 5
 
 ## Execution Record
 
-No phase has run. The entries below are pre-execution evidence from the 2026-12-26 assessment, at `e069dea4`, run
-from scratch locations with nothing written to the working tree.
+### Owner approval (2026-12-27)
+
+On 2026-12-27 the owner chose, in answer to which work to start, "go-mcp-lib 0029 build (closes #2) (Recommended)",
+the option described as "You approve its two PLANs; Phase 0 and the v0.2.2 fix build start". This records the owner's
+approval of this PLAN and of
+[0029-PLAN-optimise-owned-validation-passes.md](0029-PLAN-optimise-owned-validation-passes.md), and the owner's word to
+start Phase 0 of this PLAN. This PLAN moves from `proposed` to `in-progress`. The second PLAN is approved (`accepted`)
+and not started: it begins only after this PLAN's Phase 5 has published `v0.2.2`. The approval covers Phase 0 only
+for now; the later phases run on the owner's `do phase N` word as the Prerequisites state. Commit, tag and push stay
+the owner's.
+
+Phase 0 has run (pass 1, below). The entries after it are pre-execution evidence from the 2026-12-26 assessment, at
+`e069dea4`, run from scratch locations with nothing written to the working tree.
 
 Record pass 2 (2026-12-26, records only): the owner's rulings on R21–R25 and R30 were applied; R31 was found by
 reading (`dispatch.go:139` against go-sdk `conn.go:709-761`) and decided; part 4 moved to
@@ -825,3 +843,96 @@ plants PL29–PL36 and PL38; G10, the `CHANGELOG.md` note, the Row-to-test map a
   TestLargeResultsFollowFrame/stream-wide-64 (82.75s)`, one after the other (`-parallel 1`).
 * Reading: the HTTP JSON path, which has no byte-by-byte framing loop, takes as long as the stream path; the stream
   cases are not stragglers because of framing. Both pass at HEAD when the budget allows.
+
+### Phase 0, pass 1 (2026-12-27)
+
+Run at `14b5fb9` (the 0029 records commit) on this macOS machine, the native Linux host and the native Windows
+laptop, one heavy run per host. Scratch work was in a clone of HEAD outside the tree; nothing in the working tree
+changed except these records.
+
+1. Step 1: `git rev-parse HEAD` is `14b5fb9`; `git diff --name-only 54881b52 HEAD` names only `docs/` files; and
+   `git diff --name-only e069dea4 HEAD` names only `docs/README.md` and the three 0029 records. No Go file changed
+   since `e069dea4`, so no cite can have drifted in go-mcp-lib code.
+2. Step 2 (re-ground): a Python check of 74 cites (go-mcp-lib at HEAD and go-sdk `v1.8.0` in the module cache; the
+   module pins `v1.8.0`, `go.mod:7`) matched on 72. The two misses were my needles, not drift:
+   `internal/transporthandle/http_server.go:367` is inside `responseGuard.write` (the signature is at `:360`, and the
+   cited range `:367-405` is its body), and `mcp/live_pair_test.go:75` spells the margin `10*time.Second`. Line
+   drift: none. The remaining cites (R2, R13, R24, R30, R31, R47, R48 reads, `consumerDeadline`, `hangGuard`,
+   `TestLargeResultsFollowFrame`) were not each re-read; they stand on the empty Go diff since `e069dea4`.
+3. Step 3: `TestMessageBoundSites` and `TestMessageBoundsKeepDefaults` pass at HEAD (exit 0); `limits.raw` keeps its
+   `codec.DefaultBounds #1` and `codec.ValidateRaw #1` keys.
+4. Step 4, E1-E3: carried forward (no Go change). Linux CPU profile of the isolated subtest on the native Linux host,
+   `GOMAXPROCS=2 go test -race -count=1 -timeout 1140s -run '^TestLargeResultsFollowFrame$/^stream-wide-64$' -o
+   <scratch> -cpuprofile <scratch>`: exit 0, 90.71 s; 92.27 s of samples; `__tsan_read` 41.34 s flat;
+   `encoding/json/v2.Unmarshal` 15.10 s cum; `codec.Unmarshal` 12.70 s; `protocol.validateBinding` 12.41 s;
+   `internal/transporthandle` focus: 1.88 s of 92.27 s (2.04%), `frameReader.Read` 1.73 s. Framing is about 2% on
+   Linux, as about 4% on the macOS profile (E2).
+   * R31 premise holds: `defer operation.finish()` (`mcp/dispatch.go:139`) runs when the handler chain returns, before
+     go-sdk's `processResult` builds the reply (`conn.go:709`) and writes it (`:718`); `write` refuses once
+     shutting down (`:750-761`).
+   * Native Windows laptop: `go version` go1.27.5 windows/amd64; `go env CGO_ENABLED CC` is `1` and `gcc`;
+     `gcc --version` runs (MinGW-W64). All through `run-on-host --need windows --race`, exit 0. R22 and R24 can run
+     there.
+   * R2 premise holds: `ioConn.Close` -> `rwc.Close` -> the carrier's reader close (go-sdk `transport.go:439-445`,
+     `:811-816`), which is `frameReader.Close` for the stream carriers; for HTTP the go-sdk DELETE is made inside
+     `streamableClientConn.Close` (`streamable.go:2774-2802`) and reaches `checkedRoundTripper` (`http_client.go:183-206`:
+     a modern DELETE is answered locally, a legacy one forwarded).
+   * R48 premise holds by reading: `streamableServerConn.Write` routes a reply by `requestStreams` to the POST that
+     carried the ID (`streamable.go:1862`); a stateless exchange makes its own temporary session from `req.Context()`
+     (`:405-440`), so its operation sees that exchange's `Failure`; a stateful session connects with the first POST's
+     context (`:703`); legacy POSTs carry `Mcp-Session-Id` (`:2466`) and `ServerSession.ID()` returns the transport's
+     session ID (`server.go:1606`).
+5. Step 4, stalled DELETE (a scratch test at HEAD, a legacy-only go-sdk peer behind an `httptest` server that holds
+   every DELETE until its context ends; the PLAN names the library's HTTP handler, the peer here is the go-sdk handler
+   `TestLegacyHTTPSessionIdentity` uses, and only the DELETE hold matters): `go test -count=1 -run
+   '^TestPhase0StalledDelete$' -v ./mcp/` exit 0. `Close()` took 5.001 s and returned `mcp: cancelled: connection
+   terminated`, a `*TypedError` of kind `ErrCancelled`, `errors.Is(err, ErrTransport)` false, `ErrCancelled` true,
+   `context.DeadlineExceeded` true; its cause is `Delete "<url>": context deadline exceeded` (go-sdk's 5 s DELETE bound).
+   **This differs from the PLAN's expectation** (Phase 3 step 6, `stalled-delete`: kind `ErrTransport`, "close failed",
+   "never `ErrCancelled`"). Cause: `ClientSession.Close()` returns `typed(ErrTransport, "close failed", err)`
+   (`client.go:364-365`), but its deferred `s.transportFailure(...)` (`client.go:355`, `transport_lifecycle.go:26-43`)
+   replaces that with the `Failure`'s recorded cause, and a `context.DeadlineExceeded` cause is classed `ErrCancelled`
+   ("connection terminated").
+6. Step 5, red for R14: scratch `TestPhase0ClientCloseBlockedPipe` (a byte relay between the client and a real server over
+   `io.Pipe`: after the `tools/call` frame it reads exactly one byte of the next frame, the cancellation, and stops;
+   the caller cancels; `Close()` runs in a goroutine): exit 0 with the line `Close() still blocked after 30s
+   observation window (red)`, then `Close returned after pipes closed: mcp: transport error: connection terminated`.
+   The 30 s window is a scratch observation, not a product bound; the committed test uses `hangGuard(t)`.
+7. Step 6, pre-fix `-race` baseline on the native Linux host, `GOMAXPROCS=2 go test -race -count=1 -timeout 1140s -run
+   '^TestLargeResultsFollowFrame$' -v ./mcp/`: exit 0, `ok ... 431.837s`, no `DATA RACE`. All 26 subtests
+   passed. Slowest: `stream-wide-64` 101.92 s, `http-json-wide-64` 84.48 s, `stream-blob-64` 33.35 s,
+   `http-sse-blob-16` 32.99 s; `stream-audio-64` 27.02 s; the rest 22.4-30.8 s (`http-sse-*` and `http-json-*`
+   included). The full per-subtest timings are in the scratch log.
+
+**Phase 0 exit criterion: ~~not met as written; stopped for the owner.~~ Met 2026-12-27:** the only miss, the
+stalled-DELETE premise, was resolved by the owner's ruling (deviation entry "Phase 0, stalled-DELETE leg restated"
+below); no blocker remains. *Original pass-1 wording follows.* Met: no blocker among the cites; line numbers
+re-grounded (no drift); the pre-fix `ClientSession.Close()` hang reproduced; Linux `-race` timings recorded; the
+tree holds no source edits. Not met: the stalled-DELETE premise.
+
+What moved and which rows it touches. Today's stalled-DELETE `Close()` returns `ErrCancelled` wrapping
+`context.DeadlineExceeded`, not the `ErrTransport` "close failed" the PLAN and MADR R13 (amended) assume. R13's
+outcome ("returns what `v0.2.1` returns") still holds, but the PLAN's stated shape of that result is wrong in two
+places: the `stalled-delete` leg's "never `ErrCancelled`" check, and PL30's detection ("fails with `ErrCancelled`"):
+a bound that wrongly fires before go-sdk's DELETE bound returns the same kind and cause as today's correct result,
+so the error alone cannot tell PL30's broken build from the fixed one. The leg would have to tell them apart by
+`clientCloseBoundFired` (`stoodDown == true` on the correct build, never reported or `false` on the broken one) and
+by the error's message ("connection terminated" from `transportFailure`, against the bound's "close incomplete"). The owner decides
+how R13's `stalled-delete` outcome and PL30 are restated before Phase 1 runs. No code was changed.
+
+### Deviation, 2026-12-27: Phase 0, stalled-DELETE leg restated
+
+Found: Phase 0 pass 1, step 5 (the stalled-DELETE scratch run, log `delete.log`): `Close()` after 5.001 s returns
+`ErrCancelled` ("connection terminated") wrapping `context.DeadlineExceeded`. Cause: `client.go:355` defers
+`transportFailure`, which maps a deadline cause to `ErrCancelled`, replacing the `ErrTransport` "close failed" built at
+`client.go:364-365`. Pre-existing at `v0.2.1`; no code changed.
+
+Owner ruling (2026-12-27), verbatim: "Restate the leg to today's error (Recommended)".
+
+Applied: R13's `stalled-delete` outcome (MADR amendment of the same date) and Phase 3 step 6's `stalled-delete` leg now
+expect `ErrCancelled` ("connection terminated") wrapping `context.DeadlineExceeded`; the earlier `ErrTransport` "close
+failed" / "never `ErrCancelled`" expectation is struck through, not erased. PL30 is restated to be detected through
+`clientCloseBoundFired` (`stoodDown == false`) and the message ("close incomplete" against "connection terminated"),
+because the error kind and cause are the same on the broken and the fixed build. R13's rule (an idle close returns the
+carrier's own result, as `v0.2.1` does) is unchanged. Files added to scope: none. Phase 0 exit criterion: met
+(2026-12-27, see Phase 0 pass 1).
