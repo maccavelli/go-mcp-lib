@@ -8,6 +8,16 @@ associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-sessio
 
 Associated MADR: [0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md](0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md)
 
+**Amended 2026-12-27 (record pass 5, owner rulings on the delta review against go-sdk `v1.9.1`; MADR R45, R50, R52,
+R53, R55, R56).** (1) The go-sdk `v1.9.1` bump (`0032-MADR-move-the-go-sdk-pin-to-1-9-1.md`) ships first, alone, as
+`v0.3.0`, so this PLAN's release is ~~`v0.2.2`~~ `v0.3.1` and the second PLAN's is ~~`v0.2.3`~~ `v0.3.2`; every
+release mention in the steps, tables, Rollout, Rollback and Completion Criteria below is struck and followed by the
+new number, and the Execution Record keeps its original words. (2) Phase 3 pass 2 rebases onto the 0032 commit and
+re-grounds on `v1.9.1` (go-sdk issue #1370 is on the list). After the bump `Request.GetID` exists, but R53 stands:
+the transport is the only source of ledger entries. (3) Phase 3 step 5 gains R55's cancel handling, step 8 its legs
+and `TestServerShutdownAfterCancelledCall`, and the plants gain PL49–PL52; `TestReplyKeyMatchesWireID` computes each
+expected key with the pinned decoder and PL45 keeps the forms `1.0`, `1e0`, `1.5`, `-0`.
+
 ## Goal
 
 Implement parts 1–3 of Option F as ruled in
@@ -28,12 +38,13 @@ PLAN (see PLAN ordering).
    writes cannot deadlock `jsonrpc2.Connection.Close()` (R14, R24), and waiting for the carrier's own close once it
    has started (R2, R13); stop the owned server passes at the first pass boundary after cancellation (R23); and make
    `ServerSession.Shutdown`'s 5 s grace window (`R3` option a) deliver replies by waiting on the reply ledger's
-   pending entries before `c.sdk.Close()` (R30, R31, R47, R48).
+   pending entries before `c.sdk.Close()` (R30, R31, R47, R48); *amended 2026-12-27 (record pass 4):* the guarded
+   transport begins those entries from the calls it reads, keyed by go-sdk's own reading of the ID (R49–R53).
 3. Widen `consumerDeadline(t)`'s margin from 5 s to 15 s and fail at once with a `FAIL` line when 15 s or less
    remain (`R17`, `R25`), cap `TestLargeResultsFollowFrame`'s concurrency by `min(largeResultsParallel, max(1,
    runtime.GOMAXPROCS(0)))` (`R18`), commit a stream large-frame benchmark with before/after medians (`R5` option a),
    qualify `TestLargeResultsFollowFrame` under `-race` with `GOMAXPROCS=2` at the gate's `-timeout=1140s` on native
-   Linux, macOS and native Windows (R22), release `v0.2.2` as a patch with no exported API change, and close issue
+   Linux, macOS and native Windows (R22), release ~~`v0.2.2`~~ `v0.3.1` as a patch with no exported API change, and close issue
    #2.
 
 Every decided row maps to a named test or gate and a plant in the Row-to-test map. R20's bridge restructuring, R41 and
@@ -42,7 +53,7 @@ until the owner approves this PLAN.
 
 ## PLAN ordering
 
-This PLAN lands first and ships `v0.2.2`; the second PLAN ships `v0.2.3` after it. Reasons:
+This PLAN lands first and ships ~~`v0.2.2`~~ `v0.3.1`; the second PLAN ships ~~`v0.2.3`~~ `v0.3.2` after it. Reasons:
 
 * This PLAN changes issue #2's outcome (the harness collision, the bounded closes, the cancelled pipeline, replies in
   the grace window, the qualification); the second PLAN changes only how long the 20 MiB call takes, by about a tenth.
@@ -54,7 +65,7 @@ This PLAN lands first and ships `v0.2.2`; the second PLAN ships `v0.2.3` after i
 * The second PLAN's end-to-end measurement reuses this PLAN's `BenchmarkStreamLargeImageCall` (Phase 1).
 
 The two PLANs never run heavy work at the same time on one host; the second starts its Phase 1 only after this PLAN's
-Phase 5 has published `v0.2.2`.
+Phase 5 has published ~~`v0.2.2`~~ `v0.3.1`.
 
 ## Scope
 
@@ -85,9 +96,15 @@ In, by phase:
   `mcp/message_bound_live_test.go`, `mcp/close_bound_test.go` (new, package `mcp` as `connect_close_test.go` is, so
   it sets the nil-outside-tests hooks directly; with the R24 and R13 helper children), `mcp/close_bound_windows_test.go`
   (new, `//go:build windows`), `mcp/pipeline_cancel_test.go` (new), `internal/transporthandle/replies_test.go` (new),
-  `tools/test-inventory.json`.
-* Phase 4 (after-fix benchmarks, API stability check, `CHANGELOG.md`, release prep): `CHANGELOG.md` (`[0.2.2]`).
-* Phase 5 (three-OS preflight, Linux repeat-race, owner's annotated `v0.2.2` tag, push, proxy check, issue #2 close):
+  `tools/test-inventory.json`. *Amended 2026-12-27 (record pass 4, R49–R53):* added `mcp/server.go` (`Server.Connect`
+  marks the handle's `Failure` as a server carrier before `s.sdk.Connect`); `stream.go` also begins entries in
+  `frameReader.frame()`; `http_server.go` also begins entries in `guardedServer.serve` and indexes live exchanges by
+  session ID only; `replies.go` also holds the go-sdk key function (R50) and the shutdown wait; `mcp/subscriptions.go`
+  loses pass 1's entry set and begin (`replies`, `beginReplyLocked`) and calls the transport's wait. The
+  `GetID` branch in `beginOperation` stays for `op.expected` only (R53). `mcp/close_bound_windows_test.go`'s test is
+  not added to `tools/test-inventory.json` (R24 as amended).
+* Phase 4 (after-fix benchmarks, API stability check, `CHANGELOG.md`, release prep): `CHANGELOG.md` (~~`[0.2.2]`~~ `[0.3.1]`).
+* Phase 5 (three-OS preflight, Linux repeat-race, owner's annotated ~~`v0.2.2`~~ `v0.3.1` tag, push, proxy check, issue #2 close):
   records only.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
 
@@ -166,6 +183,26 @@ line numbers; drift that contradicts a cited fact is a deviation and stops. All 
   * R34 (case 5): `cmd/mcpgen/internal/emit/compiler.go:149` (union from a type list, `anyOf` or `oneOf`), `:311-313`
     (branches from `anyOf`, else `oneOf`); `protocol/schema.json` (24 `anyOf` keywords, no `oneOf` keyword).
   * R25 (small gap): `mcp/consumer_server_test.go:25` (10-minute limit with no deadline).
+* Record pass 4 (2026-12-27, R49–R54), at `e521376` for go-mcp-lib and in the module cache for go-sdk `v1.8.0`:
+  * The missing accessor: `mcp/subscriptions.go:159-161` (`GetID` assertion); `go.mod:7` (go-sdk `v1.8.0`); go-sdk
+    `mcp/server.go:2010` (`idContextKey`, read at `:1212`, `:1257`); no `GetID()` declared in the module's `mcp`
+    package.
+  * Server carrier: `mcp/server.go:267-292` (`Server.Connect`: `transporthandle.State` `:283`, `ConfigureServer`
+    `:284-286`, `s.sdk.Connect` `:287`).
+  * Stream begin site: `internal/transporthandle/stream.go:215-219` (`frameReader.frame()`, NDJSON: `limits.check`,
+    `raw.record`); `:103` (`frameReader.Close`). HTTP begin site: `http_server.go:227` (per-POST `NewFailure`),
+    `:229-234` (POSTed ID), `:270` (`next.ServeHTTP`), `:519` (`finish` defers `Failure.Finish`).
+  * Envelope and batch guard: `internal/transporthandle/era.go:220` (`json.Unmarshal` into `envelope`), `:82-88`
+    (every SDK revision a legacy candidate), `:110-112` (`ValidateVersions` requires the modern revision);
+    `era_http.go:27-49` (`legacyRoute` decodes a batch body); `policy.go:143-150` (`envelope`).
+  * go-sdk ID reading: `jsonrpc/jsonrpc.go:28-41` (public `MakeID`, `DecodeMessage`); `internal/jsonrpc2/messages.go:30-40`
+    (`MakeID`: `float64` -> `Int64ID(int64(v))`), `:177-209` (`DecodeMessage`); `mcp/transport.go:739-757` (`readBatch`);
+    `mcp/streamable.go:1439-1451` (POST `readBatch`, batches refused from `2025-06-18`), `:417-423` (ephemeral session
+    IDs).
+  * go-sdk duplicate ID: `internal/jsonrpc2/conn.go:583-586` (ID cleared), `:601-603`, `:704`, `:725-731` (no reply).
+  * Client era cache for the legacy fixtures: `mcp/client.go:213-220`, `:256` (`cachedEra`).
+  * Deviation cites: `mcp/errors.go:127-132` (`operationError`); `mcp/middleware_bridge.go:419`
+    (`restoreMiddlewareResult`); `scripts/gate_common.py:268-270` (required tests must pass on every OS).
 * `mcp/errors.go:42` (`ErrCancelled`), `:127-132` (`operationError`); `mcp/fulfillment.go:110-112`, `:147-170`
   (`requestFailure`).
 * `mcp/consumer_server_test.go:23-35` (`consumerDeadline(t)` subtracting `5 * time.Second`, fallback `:28-30`),
@@ -194,7 +231,7 @@ line numbers; drift that contradicts a cited fact is a deviation and stops. All 
   2026-12-26; the review's five cases and two small gaps were ruled the same day; this PLAN is amended to all of
   them). Met.
 * This PLAN is approved by the owner and the owner says `proceed`, `execute the plan`, or `do phase N`.
-* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (`v0.2.2`), and
+* `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags (~~`v0.2.2`~~ `v0.3.1`), and
   pushes only on an explicit per-turn ask (or quoted session grant for commit/push, never for tags or releases).
 * Heavy runs (`go test -race`, `make race`, `make preflight`, benchmark sets) run one per host via
   `~/.agents/skills/available-dev-hosts/scripts/run-on-host` or `run-heavy`. Never brief two heavy runs onto one host
@@ -227,7 +264,8 @@ Run one heavy job at a time per host, each exiting 0:
   `TestClientCloseConcurrentIdempotent`, `TestClientCloseBoundedOnCommandPipe`, `TestClientCloseIdleWaitsForCarrier`,
   `TestServerShutdownAfterAbortedCall`, `TestServerPipelineStopsAfterCancel`, `TestReplyLedgerMarksWrittenOrClosed`):
   `GOMAXPROCS=2 go test -race -count=50 -run '^(TestClientClose|TestServerShutdownAfterAbortedCall|TestServerPipelineStopsAfterCancel)' ./mcp`
-  and `GOMAXPROCS=2 go test -race -count=50 -run '^TestReplyLedger' ./internal/transporthandle`. Each test carries
+  and `GOMAXPROCS=2 go test -race -count=50 -run '^TestReplyLedger' ./internal/transporthandle` (*amended
+  2026-12-27, record pass 4:* `-run '^TestReply(Ledger|Key)'`, so R50's end-to-end key legs repeat too). Each test carries
   at most about 1 MiB (R24's stalled `tools/call`) except the R31 reply-window legs, which carry enough for go-sdk's
   marshal to outlast the owned chain and stay under 4 MiB, so 0024 V36's large-payload count of six does not apply.
   The close legs wait out the product's 5 s bound, a child's stop sequence at the default `WaitDelay` or go-sdk's 5 s
@@ -267,6 +305,13 @@ Where gates run:
        own exchange's `Failure`; every non-initialize POST of a legacy session carries `Mcp-Session-Id`, and
        `ServerSession.ID()` on the operation's side returns the same value, so the exchange index can be keyed by
        session ID and request-ID key.
+   * *Added 2026-12-27 (record pass 4, MADR R54; Phase 0 pass 1 did not do this, and Phase 3 pass 1 stopped on it):*
+     dependency API premises. List every method, interface assertion, exported function, field and documented
+     behaviour of go-sdk or the Go standard library that a decided row or a PLAN step relies on, and find each one in
+     the module source at the pinned version (`go env GOMODCACHE`), recording file and line. An interface assertion
+     (for example `request.(interface{ GetID() jsonrpc.ID })`) counts only when the pinned module declares a type
+     with that method that reaches the asserting code. A premise not found stops the PLAN as a deviation before any
+     code. The same check runs as the first step of any phase that starts after the module's go-sdk pin moves.
    * In a scratch clone at HEAD, run the `stalled-delete` leg of `TestClientCloseIdleWaitsForCarrier` (Phase 3 step 6)
      against today's unbounded `Close()` and record the returned error, its kind and its chain; R13's amended
      `stalled-delete` outcome is that error.
@@ -384,6 +429,35 @@ caught on scratch copies; G1–G9 exit 0.
 
 ### Phase 3: bounded closes, cancelled pipeline, grace-window replies, test-harness margin, and concurrency cap (MADR R2, R3, R12–R18, R22–R25, R29–R31, R47, R48)
 
+*Added 2026-12-27 (record pass 4; MADR R49–R54 join this phase).* Before step 1 of the next pass, re-ground at HEAD
+and at the go-sdk version the module then pins (if the go-sdk bump of the owner's option 2 has landed, at that
+version), and record file and line for each; a premise that does not hold stops the pass before code (R54):
+
+* go-sdk's public `jsonrpc.DecodeMessage` calls the same decoder its read paths use, and a request's ID reads as R50
+  states (`jsonrpc/jsonrpc.go:39-41`, `internal/jsonrpc2/messages.go:30-40`, `:177-209`, `mcp/transport.go:739-757`,
+  `mcp/streamable.go:1439`); go-sdk writes a reply with that normalised ID.
+* go-sdk answers a duplicate in-flight ID with no reply, and frees an ID before writing its reply
+  (`internal/jsonrpc2/conn.go:583-586`, `:704`, `:714-716`).
+* go-sdk's read goroutine starts inside `s.sdk.Connect` (`mcp/server.go:287`), so a mark set before it is in place
+  for the first read.
+* Every call the server-side stream reader admits is answered, if at all, through `frameWriter.write` (go-sdk's reply,
+  or a transport-local answer such as an oversize replacement); a call answered by any other path would leave its
+  entry pending until close, and is a deviation if found.
+* On HTTP, each POST's call is answered through that exchange's `responseGuard` (Phase 0's R48 premise), and the
+  session ID go-sdk gives an operation (`ServerSession.ID()`) equals the request's `Mcp-Session-Id` on a legacy
+  exchange and is empty on a modern one (`mcp/streamable.go:417-423`).
+* The pinned go-sdk still has no `Request.GetID` (on `v1.8.0`), or has it (after the bump); either way the ledger's
+  source is the transport (R53), and PL48 is applicable only in the second case.
+* *Added 2026-12-27 (record pass 5).* Pass 2 starts by rebasing onto the 0032 commit (go-sdk `v1.9.1`, release
+  `v0.3.0`) and re-grounds on that tree, with file and line: (a) a stream session at `2026-07-28` or later sends no
+  reply to a call cancelled by `notifications/cancelled` (`mcp/transport.go:281`, `:724-734`, `:902-904`; R55); (b)
+  `jsonrpc.DecodeMessage` decodes an ID with `UseNumber`, so 9007199254740993 is exact (R50); (c) go-sdk issue #1370:
+  `v1.9.1` returns a reply that arrived even after the caller's context ended, which touches Context item 4 and the
+  Facts row "Origin of `mcp: cancelled: operation cancelled`" (MADR Facts, "`v1.9.1` replies to a call whose caller's
+  context has ended"): record whether `requestFailure`'s premise (`ctx.Err() != nil`) still holds for
+  `TestClientCloseBoundedOnBlockedPipe` and the R14/R24 legs, and whether any leg expects `CallTool` to fail on an
+  ended context. A premise that does not hold stops the pass before code (R54).
+
 1. `mcp/client.go`:
    * Add a small private close state to `ClientSession` (`closeOnce sync.Once`, `closed chan struct{}`, `closeErr
      error`), allocated in `ConnectWithOptions` (`client.go:253`) and tolerated as absent on a zero-value session.
@@ -407,6 +481,12 @@ caught on scratch copies; G1–G9 exit 0.
        mark set after "aborted" changes nothing. A nil-outside-tests hook `clientCloseBoundFired func(stoodDown bool)`,
        called from the `AfterFunc` after that choice, lets tests order events without a clock. No timer other than the
        existing 5 s bound is added.
+     * *Amended 2026-12-27 (record pass 4, Phase 3 pass 1 deviation; MADR R14, R13):* the bound's result is
+       `operationError(ctx, ErrTransport, "close incomplete", errors.Join(ctx.Err(), abortErr))`, which with the ended
+       context is `typed(ErrCancelled, "operation cancelled", …)` (`mcp/errors.go:127-132`): the message is "operation
+       cancelled", not "close incomplete". Tests assert the kind, `context.DeadlineExceeded` and the abort cause (a
+       `*transporthandle.Error` with the message "client close incomplete") in the chain, never the text "close
+       incomplete" as the message.
 2. `mcp/consumer_server_test.go`:
    * Split `consumerDeadline(t)` (`:23-35`) into a pure helper `consumerBudget(now, deadline time.Time, ok bool)
      (time.Duration, error)` and the wrapper. The helper reserves `15 * time.Second` before the deadline (`> 2 *
@@ -425,7 +505,9 @@ caught on scratch copies; G1–G9 exit 0.
    * `mcp/middleware.go`: in `outputValidation`, after `next` returns without error and before the structured-content
      check (`:69-73`).
    * `mcp/dispatch.go`: in `guarded`, after `snapshot.wrap(...)` returns without error and before `finalResultCheck`
-     (`:163-168`).
+     (`:163-168`). *Amended 2026-12-27 (record pass 4, Phase 3 pass 1 deviation; MADR R23):* skipped for
+     `subscriptions/listen` (`!operation.listen`): `EndSubscription` ends a listen through the same operation
+     context, and that end is its ordinary completion.
    A call that is not cancelled runs every pass exactly as today.
 5. R30 (a), R31 (owner ruling 2026-12-26: "Add the reply ledger (Recommended)"), R47 ("Begin-to-mark entries
    (Recommended)") and R48 ("Ledger per exchange (Recommended)"). *Rewritten in record pass 3:* the record-pass-2 text
@@ -444,19 +526,57 @@ caught on scratch copies; G1–G9 exit 0.
      JSON body has been written (`http_server.go:548-555`), and `responseGuard.write` marks the ID of the response an
      SSE event carries after the event has been written (`:396-401`); a JSON body buffered by `write` (`:378`) is not
      marked there (R48). The `Failure`'s `Finish`, or an abort that closes its carrier, closes its ledger.
-   * The exchange index (R48): `guardedServer.serve` publishes its exchange's `Failure` in an index shared by the
+   * ~~The exchange index (R48): `guardedServer.serve` publishes its exchange's `Failure` in an index shared by the
      handler's exchanges, under the request's `Mcp-Session-Id` and the POSTed request-ID key (`:229-234`), from the
      start of the exchange until its `finish`; every `Failure` that `serve` creates carries a pointer to that index.
      `Failure.ledgerFor(sessionID, key)` returns the ledger of the indexed exchange on a legacy session, and the
-     `Failure`'s own ledger on a stream carrier or a modern exchange (Phase 0 confirms the premises).
-   * `mcp/subscriptions.go`: `beginOperation` begins an entry for each non-listen operation with a request ID
+     `Failure`'s own ledger on a stream carrier or a modern exchange (Phase 0 confirms the premises).~~
+   * ~~`mcp/subscriptions.go`: `beginOperation` begins an entry for each non-listen operation with a request ID
      (`op.expected`, `:169`), after the `c.closing` check passes (`:175-181`), in the ledger its context `Failure`
      returns for (`ServerSession.ID()`, `op.expected`). `serverConnection` keeps its begun entries in a set apart from
      `c.operations`; an entry leaves the set when its `Done()` closes, signalling `c.changed`, so `finish()` (which
-     still deletes the operation, `:186-197`) does not end the wait. In `serverConnection.shutdown`, after the listen
-     loop (`:461`) and before the `AfterFunc` (`:464`), wait on the same `ctx` until that set is empty, re-scanning on
-     `c.changed`; on `ctx.Done()` fall through to today's path (R16). Two nil-outside-tests hooks,
-     `shutdownAwaitingReplies` and `shutdownBeforeSDKClose`, make the R31 legs deterministic.
+     still deletes the operation, `:186-197`) does not end the wait.~~ In `serverConnection.shutdown`, after the listen
+     loop (`:461`) and before the `AfterFunc` (`:464`), wait on the same `ctx` until ~~that set is empty, re-scanning on
+     `c.changed`~~ no entry is pending (as amended below); on `ctx.Done()` fall through to today's path (R16). Two
+     nil-outside-tests hooks, `shutdownAwaitingReplies` and `shutdownBeforeSDKClose`, make the R31 legs deterministic.
+   * *Amended 2026-12-27 (record pass 4; owner ruling "options 1 and 2 both"; MADR R49–R53). The two struck bullets
+     above assumed `beginOperation` could read a request ID, which go-sdk `v1.8.0` does not offer (Phase 3 pass 1
+     item 2). They are replaced by:*
+     * **Key (R50)** in `replies.go`: `replyKey(raw json.RawMessage) (string, bool)` wraps the raw ID in
+       `{"jsonrpc":"2.0","id":<raw>,"method":"k"}`, decodes it with go-sdk's `jsonrpc.DecodeMessage`, and returns
+       `ReplyKey(id.Raw())` only for a `*jsonrpc.Request` with a valid ID. Begin and mark both use it, replacing pass 1's
+       `replyKeyOf`. The ledger's `begin` stays unexported; pass 1's exported `Failure.BeginReply` is removed.
+     * **Server carrier (R49)**: `Failure.TrackReplies()` (internal package), called by `Server.Connect` after
+       `transporthandle.State` (`mcp/server.go:283`) and before `s.sdk.Connect` (`:287`). Client carriers never call it.
+     * **Stream begin (R49, R51)**: in `frameReader.frame()`'s NDJSON path, after `limits.check` and `raw.record`
+       (`stream.go:215-219` at `e521376`) and before the frame is returned, when the reader's `Failure` tracks replies
+       and the envelope has a non-empty method other than `subscriptions/listen` and `replyKey(message.ID)` is ok,
+       begin one entry in that `Failure`'s ledger. Nothing else in the reader changes; the SSE path begins nothing.
+     * **HTTP begin (R49, R51)**: in `guardedServer.serve`, after `NewFailure` (`:227`) and before `next.ServeHTTP`
+       (`:270`), unless `listen` is set: decode the body as one envelope or, when it is a JSON array, as a list of
+       envelopes, and begin one entry in the exchange's own ledger for each member with a non-empty method other than
+       `subscriptions/listen` and an ok `replyKey`. A notification, a `null` ID and a client response begin nothing.
+     * **Index (R48 as amended)**: `serve` publishes the exchange's `Failure` under the request's `Mcp-Session-Id`
+       only (no request-ID part), when the header is present, and retires it when `serve` returns; publishing and
+       retiring raise the index's change signal.
+     * **Wait (R30, R49)**: `(*Failure).AwaitReplies(ctx context.Context, sessionID string, onPending func()) bool`
+       in `replies.go`. It scans the `Failure`'s own ledger and, when the `Failure` carries the index and `sessionID`
+       is not empty, the ledgers of every exchange indexed under `sessionID`; returns `true` when none has a pending
+       entry, `false` when `ctx` ends first; calls `onPending` once, the first time it finds an entry pending. Every
+       ledger begin, end and close, and every index change, closes and replaces a change channel the wait selects on
+       beside `ctx.Done()`; no timer, no clock. `serverConnection.shutdown` calls
+       `c.failure.AwaitReplies(ctx, c.sdk.ID(), hook)` where pass 1 called `awaitReplies`.
+     * **Cancel (R55, added 2026-12-27, record pass 5)** in `frameReader.frame()`'s NDJSON path, beside the begin and in
+       the same place (after `limits.check` and `raw.record`, before the frame is returned): when the reader's
+       `Failure` tracks replies and the envelope's method is `notifications/cancelled` (no ID), decode only
+       `params.requestId`'s raw bytes and, when `replyKey` reads them as an ID, end the oldest pending entry for that key
+       in the ledger (`cancel`, unexported, counted per key as a mark is; an absent entry is dropped, not remembered).
+       A client-carrier reader, a `requestId` that is absent, `null` or not an ID, and the SSE and HTTP paths do
+       nothing (R56). The same code serves both pins: on `v1.9.1` the call gets no reply, on `v1.8.0` its later reply's
+       mark finds no entry and is dropped.
+     * **Removed from pass 1's tree**: `serverConnection.replies`, `beginReplyLocked`, the `wireID` capture and the
+       ledger call in `beginOperation`, `Failure.ledgerFor`'s request-ID lookup and `exchangeKey.request`.
+       `beginOperation`'s `GetID` branch stays for `op.expected` only (R53).
 6. `mcp/close_bound_test.go` (new):
    * `TestClientCloseBoundedOnBlockedPipe` (R14): the Phase 0 step 5 design. Asserts, under `hangGuard(t)` and with no
      elapsed-time check, that `Close()` returns `ErrCancelled` wrapping `context.DeadlineExceeded`, that the stalled
@@ -483,6 +603,13 @@ caught on scratch copies; G1–G9 exit 0.
      client's session ends (`ClientSession.Wait` returns under `hangGuard(t)`); the test then releases the handler and
      the server session's `Wait` returns under `hangGuard(t)`. (A client that closes first ends the server's read loop,
      which cancels the request itself, so that order cannot pin the `AfterFunc`; E1 already shows it.)
+     *Amended 2026-12-27 (record pass 4, Phase 3 pass 1 deviations; MADR R48, R49):* the `legacy-across-exchanges`
+     leg reaches a legacy session through the client's per-origin era cache (`Client.cachedEra`,
+     `mcp/client.go:213-220`, `:256` at `e521376`), which the test, in package `mcp`, seeds with a legacy revision as
+     a client holds it after one legacy negotiation; the client's `ProtocolVersions` keep the modern revision, which
+     `ValidateVersions` requires (`internal/transporthandle/era.go:110-112`). The grace leg and each reply-window leg
+     also assert that `shutdownAwaitingReplies` fired before `shutdownBeforeSDKClose` (pass 1 saw the reverse,
+     because no entry was begun).
    * `TestConsumerDeadlineMargin` (R17, R25; in `mcp/consumer_server_test.go`, package `mcp_test`, beside the helper):
      `consumerBudget` over absolute times returns a limit 15 s before the deadline when more than 15 s remain (legs:
      16 s, 60 s, 1140 s), an error naming the remaining time at 15 s, 10 s and 0 s, and, with `ok == false` (leg
@@ -516,6 +643,10 @@ caught on scratch copies; G1–G9 exit 0.
        `context.DeadlineExceeded` (go-sdk's 5 s DELETE bound), as `client.go:355` maps it; `errors.Is(err, ErrTransport)`
        is false. The leg also asserts the message is not the bound's "close incomplete", and that if
        `clientCloseBoundFired` reported, it reported `stoodDown == true`. The error kind alone does not pin the leg.
+       *Amended 2026-12-27 (record pass 4, Phase 3 pass 1 deviations):* the bound's message is "operation cancelled"
+       (step 1 as amended), so the leg asserts the message is "connection terminated" and that no `*transporthandle.Error`
+       "client close incomplete" is in the chain; its fixture reaches the legacy session through the client's era
+       cache, as the `legacy-across-exchanges` leg does.
      The worst case these legs wait (MADR R2: just under 5 s of drain plus up to two `WaitDelay` grace periods and
      kill, about 15 s, or plus a 5 s DELETE) is far inside `hangGuard(t)` at the gate's bounds (`-timeout=540s`
      non-race, `-timeout=1140s` race); a hang guard that ends first reports a `FAIL` line, never a silent hang.
@@ -524,14 +655,26 @@ caught on scratch copies; G1–G9 exit 0.
    (`ProcessState.Success()` false; there is no SIGTERM step on Windows, `command_windows.go:12`) and that the
    parent's open file-object handle count returns to its pre-connect value, counted as
    `internal/transporthandle/command_windows_test.go:55-85` counts it (a copy local to the test, since that helper is
-   unexported in another package).
+   unexported in another package). *Amended 2026-12-27 (record pass 4, Phase 3 pass 1 deviation; MADR R24):* this
+   test is not registered in `tools/test-inventory.json` (step 8's "Register all new top-level tests" excludes it):
+   the inventory is shared by every OS, and a required test that does not pass on one OS fails the accounting
+   (`scripts/gate_common.py:268-270`). It runs in the native Windows `make race` leg of `make preflight` (Phase 5
+   step 1) and the Execution Record quotes its `--- PASS` line from that leg's log; PL21 runs on the native Windows
+   host as before.
 8. `mcp/pipeline_cancel_test.go` (new), `TestServerPipelineStopsAfterCancel` (R23): an `Observation` middleware records
    the error of each `tools/call`. Legs: (before `ownedToolResult`) the handler waits until its context is cancelled
    by the client's cancellation and then returns a result that `ownedToolResult` would reject; the recorded error is
    `ErrCancelled`, not "tool result rejected"; (before the structured-content check) a tool with an output schema whose
    handler returns, after cancellation, structured content that violates it; `ErrCancelled`, not the schema
-   violation; (before `finalResultCheck`) a user middleware that waits for cancellation and then returns a result
-   `finalResultCheck` would reject; `ErrCancelled`, not "final result rejected". Each wait is bounded by `hangGuard(t)`.
+   violation; (before `finalResultCheck`) ~~a user middleware that waits for cancellation and then returns a result
+   `finalResultCheck` would reject; `ErrCancelled`, not "final result rejected"~~ *(amended 2026-12-27, record pass 4,
+   Phase 3 pass 1 deviation; MADR R23: a user middleware's result is converted and checked inside its own link,
+   `mcp/middleware_bridge.go:419`, so it never reaches `guarded` in a shape `finalResultCheck` would reject)* a
+   `prompts/get` handler, which neither of the other two boundaries checks, waits for its context to be cancelled
+   and then returns a valid result; the recorded error is `ErrCancelled` instead of that result; and, added in record
+   pass 4, (`listen-ended-normally`) a `subscriptions/listen` ended by `EndSubscription` returns its ordinary result,
+   not `ErrCancelled` — unless pass 2 names an existing listen test that PL42 makes fail, in which case that test pins
+   it and the leg is not added. Each wait is bounded by `hangGuard(t)`.
    `internal/transporthandle/replies_test.go` (new), `TestReplyLedgerMarksWrittenOrClosed` (R31, R47, R48), legs:
    (stream) a begun entry's `Done()` closes when a response frame with that ID passes `frameWriter.write` over an
    `io.Pipe`, and stays open for a response with another ID, a request with the same ID, a notification, and an
@@ -544,7 +687,47 @@ caught on scratch copies; G1–G9 exit 0.
    (`empty-after-many`, R47) 1,000 entries begun and marked through the stream writer leave the ledger with no pending
    entry; (concurrent) 16 goroutines begin and mark distinct keys. "Stays open" is asserted with a non-blocking
    `select` after the write call has returned, never by waiting; every wait for "closed" is bounded by `hangGuard(t)`.
-   Register all new top-level tests of this phase in `tools/test-inventory.json`.
+   *Added 2026-12-27 (record pass 4; MADR R49–R52).* Legs that begin entries now go through the transport's begin
+   (the unit legs above call the unexported ledger directly, as pass 1 did), plus:
+   (`server-begin`, R49) a server-carrier stream reader (its `Failure` tracking replies) reads a call and its entry is
+   pending when `Read` returns; the same frame read by a client-carrier reader begins none;
+   (`listen-excluded`, R49) a `subscriptions/listen` call begins nothing, through a server-carrier reader and through
+   `serve`;
+   (`http-begin`, R49) a handler passed to `serve` observes, when it starts, one pending entry for the POSTed call in
+   its exchange's ledger;
+   (`notification-and-response`, R51) a notification, a `null`-ID request and a client response begin nothing, on a
+   server-carrier reader and through `serve`;
+   (`legacy-batch`, R51) a legacy POST carrying a batch of two calls and one notification begins two entries; two SSE
+   reply events end both;
+   (`reader-reused-id`, R52) a server-carrier reader that reads two calls with one ID begins two entries;
+   (`duplicate-in-flight`, R52) through a go-sdk server over `transport.IO`, a second call with the ID of a call still
+   in flight begins a second entry; the first call's reply ends one entry, and the carrier's close ends the other;
+   (`await`, R30, R49) `AwaitReplies` returns `true` at once with nothing pending, calls `onPending` once and returns
+   `true` after the last pending entry ends (on the own ledger, and on two exchanges indexed under one session ID),
+   and returns `false` when its context is cancelled first; ordering by channels, never by a clock.
+   `TestReplyKeyMatchesWireID` (pass 1's test, R50) is extended to a key table over `"1"`, `1`, `1.0`, `1e0`, `1.5`,
+   `-0`, `9007199254740993`, `9223372036854775808`, `null`, `true`, `{}` and `[]` (the last four have no key), and to
+   an end-to-end leg per number form and one string: a call through a go-sdk server over `transport.IO` whose reply
+   ends its entry. *Amended 2026-12-27 (record pass 5, R50):* ~~the table's expected keys are written out~~ each
+   expected key is computed in the test by the pinned `jsonrpc.DecodeMessage` on a call carrying that ID (so the
+   table is right on `v1.8.0` and on `v1.9.1`), and the table also asserts, for `1.0`, `1e0`, `1.5` and `-0`, that the
+   key differs from the compacted raw bytes; no 2^53 key is written out.
+   *Added 2026-12-27 (record pass 5; MADR R55):* legs of `TestReplyLedgerMarksWrittenOrClosed` that read frames
+   through a server-carrier reader: (`cancel-ends-entry`, the `v1.9.1` wire behaviour) a call, then its
+   `notifications/cancelled`, and no reply: the entry is not pending and `AwaitReplies` returns `true` at once;
+   (`cancel-then-late-reply`, the `v1.8.0` wire behaviour) a call, its cancel, then the writer marks the reply: nothing
+   is pending, and a later call with the same ID is begun and stays pending (the mark left nothing behind);
+   (`cancel-reused-id`) two pending calls with one key: one cancel leaves exactly one pending, a second ends it;
+   (`cancel-id-forms`) a cancel by `1.0`, `1e0` and `-0` ends the entries of `1` and `0` (keys computed by the pinned
+   decoder), and a cancel by `"1"` does not end the entry of `1`; (`cancel-nothing`) a cancel with no `requestId`, a
+   `null` one, an object, an unknown key, a cancel that arrives before its call, and a cancel read by a client-carrier
+   reader end nothing, and the later call stays pending. `TestServerShutdownAfterCancelledCall` (new, in
+   `mcp/close_bound_test.go`): a client over `transport.IO` calls a tool whose handler waits for its context, the
+   client cancels the call, and `Shutdown` returns `nil` under `hangGuard(t)`, with no elapsed-time check; it runs on
+   the tree's pin (`v1.9.1`) and once on a scratch clone at `e521376` (`v1.8.0`), where it passes because the reply
+   is written and its mark is dropped; both runs are recorded in the Execution Record.
+   Register all new top-level tests of this phase in `tools/test-inventory.json` (*amended 2026-12-27:* except
+   `TestClientCloseBoundedOnCommandPipeWindows`, step 7).
 9. Plants on scratch copies (each must FAIL):
    * PL07 (R14): remove the `shutdownLimit` timer and `failure.Finish` abort from `ClientSession.Close()` ->
      `TestClientCloseBoundedOnBlockedPipe` fails when its hang guard ends.
@@ -571,7 +754,10 @@ caught on scratch copies; G1–G9 exit 0.
      `TestConsumerDeadlineMargin` fail.
    * PL23 (R30): delete the tracked-operation wait -> the grace leg of `TestServerShutdownAfterAbortedCall` fails (the
      client sees `ErrTransport`).
-   * PL24 (R31): wait for `finish()` instead of the ledger mark -> the reply-window leg fails.
+   * PL24 (R31): wait for `finish()` instead of the ledger mark -> the reply-window leg fails. *Restated 2026-12-27
+     (record pass 4, R49):* make `serverConnection.shutdown` wait on `c.operations` (tracked operations, which
+     `finish()` ends) instead of `AwaitReplies` -> the reply-window legs fail (`shutdownBeforeSDKClose` fires first
+     and go-sdk refuses the held reply).
    * PL25 (R31): never mark on carrier close -> `TestReplyLedgerMarksWrittenOrClosed` fails on its closed leg.
    * PL26 (R31, stream writer): remove the mark from `frameWriter.write` -> the stream leg of
      `TestReplyLedgerMarksWrittenOrClosed` and the `transport.IO` reply-window leg fail.
@@ -588,21 +774,47 @@ caught on scratch copies; G1–G9 exit 0.
      2026-12-27:* the error kind and cause match today's correct result, so the `stalled-delete` leg detects PL30 through
      `clientCloseBoundFired` (reported with `stoodDown == false`, where the correct build reports nothing or
      `stoodDown == true`) and through the message ("close incomplete" from the bound, against "connection terminated").
+     *Restated again 2026-12-27 (record pass 4):* the bound's message is "operation cancelled", not "close
+     incomplete" (step 1 as amended); the leg detects PL30 by `stoodDown == false`, by "operation cancelled" against
+     "connection terminated", and by the abort cause "client close incomplete" in the chain.
    * PL31 (R47): let one mark end every pending entry of its key -> the `reused-id` leg fails.
    * PL32 (R47): keep ended entries in the set -> the `empty-after-many` leg fails.
    * PL33 (R47): keep a mark that found no entry and let it end the next entry begun for that key -> the
      `unregistered-mark` leg fails.
    * PL34 (R48): mark a JSON reply in `responseGuard.write` when it is buffered instead of in `finish` -> the
      `http-json` leg fails (the entry closes before the body is written).
-   * PL35 (R48): begin a legacy session's entries in the context's `Failure` instead of through the exchange index ->
-     the `legacy-across-exchanges` leg fails (the first exchange's ledger is closed, so the wait ends at once and go-sdk
-     refuses the held reply).
+   * PL35 (R48): ~~begin a legacy session's entries in the context's `Failure` instead of through the exchange index~~
+     *restated 2026-12-27 (record pass 4, R49): make `AwaitReplies` scan only the `Failure` it is called on, ignoring
+     the session's indexed exchanges* -> the `legacy-across-exchanges` leg fails (the first exchange's ledger is closed,
+     so the wait ends at once and go-sdk refuses the held reply).
    * PL36 (R24): make the stalled `tools/call` about 100 bytes -> `TestClientCloseBoundedOnCommandPipe` fails (the
      write completes, the close is idle, and `Close()` returns `nil` after the stop sequence instead of
      `ErrCancelled`).
    * PL38 (R25): make `consumerBudget` return an error when `ok == false` -> the `no-deadline` leg of
      `TestConsumerDeadlineMargin` fails.
    * PL37 (R4) belongs to Phase 2.
+   * Added in record pass 4 (2026-12-27; MADR R23 as amended, R49–R53):
+   * PL42 (R23): apply the `guarded` boundary to `subscriptions/listen` too -> the `listen-ended-normally` leg (or
+     the existing listen test pass 2 names) fails with `ErrCancelled` instead of the listen's result.
+   * PL43 (R49): let every carrier track replies (begin on client carriers too) -> the `server-begin` leg fails.
+   * PL44 (R49): begin an entry for `subscriptions/listen` -> the `listen-excluded` leg fails.
+   * PL45 (R50): key the begin by the compacted raw ID bytes instead of go-sdk's reading -> `TestReplyKeyMatchesWireID`
+     fails for `1.0`, `1e0`, `1.5`, ~~`-0` and `9007199254740993`~~ and `-0` (an entry stays pending after its reply).
+     *Amended 2026-12-27 (record pass 5, R50):* the 2^53 + 1 case is removed from the plant: on `v1.9.1` its raw
+     bytes and its key agree, so the plant cannot fire there; the forms kept differ from their raw bytes on both pins.
+   * PL46 (R51): begin only the first member of a batch -> the `legacy-batch` leg fails.
+   * PL47 (R52): skip the begin when the key already has a pending entry -> the `reader-reused-id` leg fails.
+   * PL48 (R53, only on a tree that pins go-sdk `v1.9.0` or later): export the ledger's begin and also call it from
+     `beginOperation` through `GetID` -> the grace leg of `TestServerShutdownAfterAbortedCall` fails (`Shutdown`
+     returns `ErrCancelled` at its bound, not `nil`). On `v1.8.0` it cannot fire; the Execution Record says so.
+   * Added 2026-12-27 (record pass 5; MADR R55), each on a scratch copy:
+   * PL49 (R55): the reader ignores a `notifications/cancelled` -> the `cancel-ends-entry` leg fails (the entry stays
+     pending), and on `v1.9.1` `TestServerShutdownAfterCancelledCall` returns `ErrCancelled` at its bound, not `nil`.
+   * PL50 (R55): a cancel ends every pending entry of its key -> the `cancel-reused-id` leg fails.
+   * PL51 (R55): key the cancel by the compacted raw `requestId` bytes -> the `cancel-id-forms` leg fails for `1.0`,
+     `1e0` and `-0`.
+   * PL52 (R55): remember a cancel that finds no entry, so it ends a later call's entry -> the `cancel-nothing` leg
+     fails (the later call is not pending).
 10. Run G10 and Gates G1–G9.
 11. Run the R22 qualification (option a): `GOMAXPROCS=2 go test -race -count=1 -timeout 1140s -run
     '^TestLargeResultsFollowFrame$' -v ./mcp/` and the isolated `'^TestLargeResultsFollowFrame$/^stream-wide-64$'`
@@ -611,7 +823,12 @@ caught on scratch copies; G1–G9 exit 0.
     RACE`; per-subtest timings recorded against Phase 0. A run that reaches the cap on any host is a deviation.
 
 Exit criterion: no blocker; R2, R3, R12–R18, R22–R25, R30, R31, R47 and R48 tested; PL07–PL10, PL14–PL16, PL19–PL36
-and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification passes on all three hosts.
+and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification passes on all three hosts. *Amended
+2026-12-27 (record pass 4):* also R49–R54 tested or recorded (R54 by the re-ground before step 1), PL42–PL47 caught,
+and PL48 caught when the tree pins go-sdk `v1.9.0` or later, otherwise recorded not applicable; *amended 2026-12-27
+(record pass 5):* also R55 tested on both pins' wire behaviours and PL49–PL52 caught, R50's table computed by the pinned
+decoder, and the #1370 re-ground recorded;
+`TestClientCloseBoundedOnCommandPipeWindows`'s `--- PASS` quoted from the native Windows `make race` log.
 
 ### Phase 4: after-fix benchmarks, API stability check, and `CHANGELOG.md` (MADR R2, R5)
 
@@ -631,7 +848,7 @@ and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification
 2. Verify patch-level API compatibility (`R2` option a, `R5` option a): in scratch clones of `v0.2.1` and HEAD, run
    `go doc -all` for every exported package outside `internal/` and `cmd/` and confirm `git diff --no-index` is empty.
    Plant PL11: one dummy exported method on `*ClientSession` in a scratch copy makes the diff report it.
-3. Update `CHANGELOG.md` with `## [0.2.2] - <date>` (matching the expected commit date, subject to 0024 V41 if the
+3. Update `CHANGELOG.md` with ~~`## [0.2.2] - <date>`~~ `## [0.3.1] - <date>` (matching the expected commit date, subject to 0024 V41 if the
    certified commit lands on a different day), linking
    `docs/decisions/0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md`, stating that no exported
    declaration of `v0.2.1` is added, removed, or changed, and listing:
@@ -648,15 +865,15 @@ and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification
      budget, `GOMAXPROCS` cap; R17, R18, R25), closing issue #2.
    * `### Performance`: stream framing reads and writes in bulk and scans the outbound value cap once (R4, R8), with the
      Phase 4 medians quoted as measured.
-   The `[0.2.3]` section belongs to the second PLAN.
-4. Draft release notes to `<scratch>/v0.2.2-notes.txt` (uncommitted) for the owner's review.
+   The ~~`[0.2.3]`~~ `[0.3.2]` section belongs to the second PLAN.
+4. Draft release notes to ~~`<scratch>/v0.2.2-notes.txt`~~ `<scratch>/v0.3.1-notes.txt` (uncommitted) for the owner's review.
 5. Run Gates G1–G9 and verify `git diff --name-only e069dea4` names only Scope files and records. Stage by path for
    owner commit (candidate C).
 
 Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff empty; `CHANGELOG.md` read back in full,
 its `### Changed` entry stating the drain-only bound and the idle-close worst case; G1–G9 exit 0.
 
-### Phase 5: three-OS preflight, Linux repeat-race, owner's `v0.2.2` tag, push, and proxy check (MADR R5, R12, R22, R27)
+### Phase 5: three-OS preflight, Linux repeat-race, owner's ~~`v0.2.2`~~ `v0.3.1` tag, push, and proxy check (MADR R5, R12, R22, R27)
 
 1. At candidate C, run `make preflight` unwrapped from this macOS machine (three legs: macOS, native Linux, native
    Windows, including the `single-cpu` leaf), exit 0.
@@ -664,30 +881,30 @@ its `### Changed` entry stating the drain-only bound and the idle-close worst ca
    Linux host) and confirm the R22 qualification at C on the three hosts (re-run only on a host whose Phase 3 run was
    at a different commit than C's Go sources).
 3. Run `make vuln-evidence`, exit 0.
-4. Confirm `git rev-parse HEAD` equals C and `CHANGELOG.md`'s `[0.2.2]` date equals `git show -s --format=%cs C`.
-   On the owner's explicit per-turn word, create annotated tag `git tag -a v0.2.2 C`, feed both `main` and `v0.2.2`
+4. Confirm `git rev-parse HEAD` equals C and `CHANGELOG.md`'s ~~`[0.2.2]`~~ `[0.3.1]` date equals `git show -s --format=%cs C`.
+   On the owner's explicit per-turn word, create annotated tag ~~`git tag -a v0.2.2 C`~~ `git tag -a v0.3.1 C`, feed both `main` and ~~`v0.2.2`~~ `v0.3.1`
    ref lines in one file to `make verify-receipt` (exit 0, two `accept` lines), and run the global pre-push disclosure
    guard over outgoing commits.
 5. On the owner's explicit per-turn word, push `main` within the receipt/evidence hour; wait for a green GitHub
    Actions `verify` run on C with its macOS jobs run and passed; then on the owner's explicit per-turn word, push
-   `v0.2.2`.
-6. Verify `git ls-remote --tags origin refs/tags/v0.2.2 'refs/tags/v0.2.2^{}'` peels to C, and verify in a scratch
-   module against `proxy.golang.org` that `go list -m github.com/maccavelli/go-mcp-lib@v0.2.2` resolves, has no
-   `Retracted` field, and `@latest` names `v0.2.2`.
+   ~~`v0.2.2`~~ `v0.3.1`.
+6. Verify ~~`git ls-remote --tags origin refs/tags/v0.2.2 'refs/tags/v0.2.2^{}'`~~ `git ls-remote --tags origin refs/tags/v0.3.1 'refs/tags/v0.3.1^{}'` peels to C, and verify in a scratch
+   module against `proxy.golang.org` that ~~`go list -m github.com/maccavelli/go-mcp-lib@v0.2.2`~~ `go list -m github.com/maccavelli/go-mcp-lib@v0.3.1` resolves, has no
+   `Retracted` field, and `@latest` names ~~`v0.2.2`~~ `v0.3.1`.
 7. This PLAN owns issue #2's closing. On the owner's word, comment on GitHub issue #2 with: the diagnosis (the failing
    runs were under budget; the 5 s-vs-5 s collision; the server pipeline that ignored cancellation; the profile's 4%
-   framing share), what `v0.2.2` changes (R2, R17, R18, R23–R25, R30, R31, part 1), the R22 qualification results on
-   the three hosts, C and `v0.2.2`, and that the owned validation passes are optimised separately in
-   `0029-PLAN-optimise-owned-validation-passes.md` for `v0.2.3`; then close it.
+   framing share), what ~~`v0.2.2`~~ `v0.3.1` changes (R2, R17, R18, R23–R25, R30, R31, part 1), the R22 qualification results on
+   the three hosts, C and ~~`v0.2.2`~~ `v0.3.1`, and that the owned validation passes are optimised separately in
+   `0029-PLAN-optimise-owned-validation-passes.md` for ~~`v0.2.3`~~ `v0.3.2`; then close it.
 8. Record the downstream follow-ups in the Execution Record: `mcp-server-duckduckgo` (`v0.2.1`) and the
-   `mcp-server-magictools` fleet module (`v0.2.0`) adopt `v0.2.2` in their own changes, each noting R2's
+   `mcp-server-magictools` fleet module (`v0.2.0`) adopt ~~`v0.2.2`~~ `v0.3.1` in their own changes, each noting R2's
    `ClientSession.Close()` behaviour change (a close that meets a slow in-flight call, or a `transport.Command` child
    that stops reading, now returns `ErrCancelled` after 5 s and stops the child; an idle close still waits for the
-   child's stop sequence, as in `v0.2.1`) and that `v0.2.3` follows with no behaviour change.
+   child's stop sequence, as in `v0.2.1`) and that ~~`v0.2.3`~~ `v0.3.2` follows with no behaviour change.
 9. Mark this PLAN `implemented`, update `docs/README.md`, and stage for owner commit.
 
 Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualification green; `verify` CI green on C;
-`v0.2.2` annotated and resolved on the Go module proxy; GitHub issue #2 closed referencing C and `v0.2.2`.
+~~`v0.2.2`~~ `v0.3.1` annotated and resolved on the Go module proxy; GitHub issue #2 closed referencing C and ~~`v0.2.2`~~ `v0.3.1`.
 
 ### Row-to-test map
 
@@ -697,7 +914,7 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R2 | `TestClientCloseBoundedOnBlockedPipe`; `TestClientCloseIdleWaitsForCarrier` (`child-outlives-bound`, `stalled-delete`); `go doc -all` diff vs `v0.2.1`; `TestOwnedPublicAPI` | PL07, PL11; PL29: the bound aborts after the close-started mark; PL30: no close-started mark on the DELETE path | 3, 4 |
 | R3 | `TestServerShutdownAfterAbortedCall` (grace leg, handler not cancelled); existing `TestServerRunLifecycle` (`TestServerShutdownLive` has no in-flight call) | PL14: cancel operations at the start of `serverConnection.shutdown` | 3 |
 | R4 | `TestFrameReaderBufferScaling` (with the `in-memory-hint` leg); `BenchmarkStreamFrameRoundTrip20MiB` | PL01: fixed `4096` buffer in `newFrameReader`; PL37: the in-memory hint ignored | 2, 4 |
-| R5 | `BenchmarkStreamFrameRoundTrip1MiB`, `BenchmarkStreamFrameRoundTrip20MiB`, `BenchmarkStreamLargeImageCall`; `v0.2.2` release checks | PL18: benchmark fails on a round-trip error; PL11 | 1, 4, 5 |
+| R5 | `BenchmarkStreamFrameRoundTrip1MiB`, `BenchmarkStreamFrameRoundTrip20MiB`, `BenchmarkStreamLargeImageCall`; ~~`v0.2.2`~~ `v0.3.1` release checks | PL18: benchmark fails on a round-trip error; PL11 | 1, 4, 5 |
 | R6 | `TestStreamFramingBulkBoundaries`; `TestFrameReaderLimitBeforeNextRead` (over the limit, then a stalled peer; added 2026-12-27, Phase 2 pass 2); existing `TestG08PredecodeGuards`, `TestTransportLimits` | PL02: off-by-one `count >= remaining` in `frameReader.line`; PL39: `ReadSlice` restored | 2 |
 | R7 | `TestStreamBulkMarkerAllowance`; existing `TestDefaultFrameErrorKinds`, `TestOutboundOversizePerRequest` | PL03: drop `w.raw.allowance()` in `frameWriter.write` | 2 |
 | R8 | `TestOutboundValueCapRunsOnce`; existing `TestInboundValueBound`, `TestOutboundValueBound` | PL04: restore the duplicate outbound `overValueCap` | 2 |
@@ -705,8 +922,8 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R10 | `TestStreamSSEBulkCRSplitAcrossBuffer`; existing `TestG08PredecodeGuards`, `TestHTTPAbort*`, `TestLegacyGet*` | PL06: omit cross-buffer `\r\n` peek handling | 2 |
 | R11 | `TestStreamFramingBulkBoundaries` (partial EOF); existing `TestG08PredecodeGuards`, `TestServerRunLifecycle/peer-close` | PL12: `io.EOF` for a non-empty partial line | 2 |
 | R12 | R22 qualification (as amended) | — (qualification run; measured against the Phase 0 baseline) | 0, 3, 5 |
-| R13 | Existing `TestServerRunLifecycle/peer-close`, `peer-close` in `mcp/client_guards_test.go`, `TestConnectFailureClosesTransport`; `TestClientCloseIdleWaitsForCarrier` (`child-ignores-stdin-eof` on three OSes, `child-outlives-bound`, `stalled-delete`) + G10 | PL15: omit `BeginShutdown()` in the new `Close()`; PL29; PL30 | 0 (stalled-DELETE result recorded), 3 |
-| R14 | `TestClientCloseBoundedOnBlockedPipe` + G10 | PL07: remove the timer and carrier abort | 0 (red), 3 |
+| R13 | Existing `TestServerRunLifecycle/peer-close`, `peer-close` in `mcp/client_guards_test.go`, `TestConnectFailureClosesTransport`; `TestClientCloseIdleWaitsForCarrier` (`child-ignores-stdin-eof` on three OSes, `child-outlives-bound`, `stalled-delete`) + G10 | PL15: omit `BeginShutdown()` in the new `Close()`; PL29; PL30 (*restated 2026-12-27:* detected by `stoodDown == false`, "operation cancelled" and the abort cause; legacy fixture through the client's era cache) | 0 (stalled-DELETE result recorded), 3 |
+| R14 | `TestClientCloseBoundedOnBlockedPipe` + G10 (*amended 2026-12-27:* asserts "operation cancelled", `context.DeadlineExceeded` and the abort cause in the chain) | PL07: remove the timer and carrier abort | 0 (red), 3 |
 | R15 | `TestClientCloseConcurrentIdempotent` + G10 | PL08: remove `closeOnce` | 3 |
 | R16 | `TestServerShutdownAfterAbortedCall` (expiry leg) + G10 | PL16: remove `c.failure.Finish(...)` from the `AfterFunc` | 3 |
 | R17 | `TestConsumerDeadlineMargin` (long-budget legs); `TestServerShutdownAfterAbortedCall`; the margin recheck of Phase 3 step 2 (MADR R17) | PL09: restore the 5 s margin | 3 |
@@ -715,13 +932,21 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R20 | Out of scope (bridge restructuring); the implied validations are part 4, second PLAN | none | none |
 | R21 | (b) Phase 2's tests and Phase 4's medians; (c) the second PLAN | PL01–PL06, PL12, PL13 | 2, 4 |
 | R22 | Phase 3 step 11 and Phase 5 step 2 qualification on the three hosts | — (qualification run, not a behaviour test) | 3, 5 |
-| R23 | `TestServerPipelineStopsAfterCancel` (three legs); `TestServerShutdownAfterAbortedCall` expiry leg + G10 | PL19, PL19b, PL19c | 3 |
-| R24 | `TestClientCloseBoundedOnCommandPipe` (three OSes; ~1 MiB stalled `tools/call`, default `WaitDelay`) + G10; `TestClientCloseBoundedOnCommandPipeWindows` | PL20; PL21 (on the native Windows host); PL36: a ~100-byte `tools/call` | 3, 5 |
+| R23 | `TestServerPipelineStopsAfterCancel` (three legs; *amended 2026-12-27:* the third over `prompts/get`, plus `listen-ended-normally` unless an existing listen test is named); `TestServerShutdownAfterAbortedCall` expiry leg + G10 | PL19, PL19b, PL19c; PL42: the boundary applied to a listen | 3 |
+| R24 | `TestClientCloseBoundedOnCommandPipe` (three OSes; ~1 MiB stalled `tools/call`, default `WaitDelay`) + G10; `TestClientCloseBoundedOnCommandPipeWindows` (*amended 2026-12-27:* outside `tools/test-inventory.json`; its `--- PASS` quoted from the native Windows `make race` log) | PL20; PL21 (on the native Windows host); PL36: a ~100-byte `tools/call` | 3, 5 |
 | R25 | `TestConsumerDeadlineMargin` short-budget and `no-deadline` legs | PL22: restore the fallback; PL38: an error with no deadline | 3 |
-| R30 | `TestServerShutdownAfterAbortedCall` grace leg (client receives the result) + G10 | PL23: delete the tracked-operation wait | 3 |
-| R31 | `TestServerShutdownAfterAbortedCall` reply-window legs (`transport.IO`, modern streamable HTTP, `legacy-across-exchanges`); `TestReplyLedgerMarksWrittenOrClosed` (stream, http-json, http-sse, closed, concurrent) + G10; all in `make race` on the three preflight legs | PL24: end entries at `finish()` instead of the mark; PL25: no mark on carrier close; PL26: no stream-writer mark; PL27: no HTTP-writer marks; PL28: mark on a request | 3, 5 |
+| R30 | `TestServerShutdownAfterAbortedCall` grace leg (client receives the result; *amended 2026-12-27:* `shutdownAwaitingReplies` fires first) + G10; `TestReplyLedgerMarksWrittenOrClosed` leg `await` | PL23: delete the tracked-operation wait | 3 |
+| R31 | `TestServerShutdownAfterAbortedCall` reply-window legs (`transport.IO`, modern streamable HTTP, `legacy-across-exchanges`); `TestReplyLedgerMarksWrittenOrClosed` (stream, http-json, http-sse, closed, concurrent) + G10; all in `make race` on the three preflight legs | PL24: end entries at `finish()` instead of the mark (*restated 2026-12-27:* shutdown waits on `c.operations` instead of `AwaitReplies`); PL25: no mark on carrier close; PL26: no stream-writer mark; PL27: no HTTP-writer marks; PL28: mark on a request | 3, 5 |
 | R47 | `TestServerShutdownAfterAbortedCall` leg `finish-then-shutdown` (the reply-window legs); `TestReplyLedgerMarksWrittenOrClosed` legs `empty-after-many`, `reused-id`, `unregistered-mark` + G10 | PL24; PL31: one mark ends every entry of its key; PL32: ended entries kept; PL33: a mark with no entry kept | 3 |
-| R48 | `TestReplyLedgerMarksWrittenOrClosed` legs `http-json` (marked in `finish`, not in `write`) and `http-sse`; `TestServerShutdownAfterAbortedCall` legs modern streamable HTTP and `legacy-across-exchanges` + G10 | PL27; PL34: JSON marked in `write`; PL35: legacy entry begun in the context's `Failure` | 0 (premises), 3 |
+| R48 | `TestReplyLedgerMarksWrittenOrClosed` legs `http-json` (marked in `finish`, not in `write`) and `http-sse`; `TestServerShutdownAfterAbortedCall` legs modern streamable HTTP and `legacy-across-exchanges` + G10 | PL27; PL34: JSON marked in `write`; PL35: ~~legacy entry begun in the context's `Failure`~~ *restated 2026-12-27:* `AwaitReplies` ignores the session's indexed exchanges | 0 (premises), 3 |
+| R49 | `TestReplyLedgerMarksWrittenOrClosed` legs `server-begin`, `listen-excluded`, `http-begin`; `TestServerShutdownAfterAbortedCall` grace and reply-window legs (`shutdownAwaitingReplies` first) + G10 | PL24 (restated); PL43: client carriers begin; PL44: a listen begins | 3 (re-ground before step 1), 3 |
+| R50 | `TestReplyKeyMatchesWireID` (key table with each expected key computed by the pinned `jsonrpc.DecodeMessage`, and end-to-end legs per ID form) + G10 | PL45: key by the compacted raw bytes (forms `1.0`, `1e0`, `1.5`, `-0`) | 3 |
+| R51 | `TestReplyLedgerMarksWrittenOrClosed` legs `notification-and-response`, `legacy-batch` | PL46: only the first batch member begins | 3 |
+| R52 | `TestReplyLedgerMarksWrittenOrClosed` legs `duplicate-in-flight`, `reader-reused-id`; `TestServerShutdownAfterAbortedCall` expiry leg; *(amended 2026-12-27, R55)* `TestReplyLedgerMarksWrittenOrClosed` leg `cancel-ends-entry` | PL47: no begin when the key is pending; PL49 | 3 |
+| R53 | `TestServerShutdownAfterAbortedCall` grace leg on a tree pinning go-sdk `v1.9.0` or later | PL48 (applicable only after the bump; otherwise recorded not applicable) | 3 |
+| R55 | `TestReplyLedgerMarksWrittenOrClosed` legs `cancel-ends-entry` (v1.9.1 wire), `cancel-then-late-reply` (v1.8.0 wire), `cancel-reused-id`, `cancel-id-forms`, `cancel-nothing`; `TestServerShutdownAfterCancelledCall` (tree's pin, and once on `e521376`) | PL49: cancel ignored; PL50: cancel ends every entry of its key; PL51: cancel keyed by raw bytes; PL52: unmatched cancel remembered | 3 |
+| R56 | — (out of scope: HTTP keeps go-sdk's reply; reason in the MADR) | — | — |
+| R54 | Phase 0 step 4 dependency-premise check; Phase 3's re-ground before step 1 of the next pass; recorded in the Execution Record | — (record check, not behaviour) | 0, 3 |
 | R32–R46 | Part 4: [0029-PLAN-optimise-owned-validation-passes.md](0029-PLAN-optimise-owned-validation-passes.md) Row-to-test map | there | — |
 | R26 | `TestFrameReaderBufferScaling` (one leg per constructor path) | PL01 | 2 |
 | R27 | `make preflight` legs; G10 logs | — (platform coverage, not behaviour) | 3, 5 |
@@ -743,29 +968,32 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
   lifecycle, `consumerDeadline` margin, short-budget `FAIL` and no-deadline legs, `largeResultsParallel` cap green;
   PL07–PL10, PL14–PL16, PL19–PL36, PL38 caught; G10 green; R22 qualification passes on the three hosts; G1–G9 exit 0.
   No test is decided by elapsed time: orderings come from hooks, outcomes from typed errors and their causes.
+  *Amended 2026-12-27 (record pass 4):* the transport begins ledger entries (server carriers, HTTP exchanges, ID
+  forms, batches, duplicates; R49–R52) and shutdown reaches "awaiting replies" first; PL42–PL47 caught, PL48 caught
+  or recorded not applicable (R53); the dependency premises re-grounded before code (R54).
 * Phase 4: after-fix medians recorded; PL11 caught; `go doc -all` diff vs `v0.2.1` empty; `CHANGELOG.md` verified,
   including the drain-only bound and the idle-close worst case; G1–G9 exit 0.
-* Phase 5: three-leg `make preflight` certified; `make verify-receipt` accepts `main` and `v0.2.2`; disclosure guard
-  clean; GitHub Actions `verify` green on C; `v0.2.2` resolved on `proxy.golang.org`; issue #2 closed.
+* Phase 5: three-leg `make preflight` certified; `make verify-receipt` accepts `main` and ~~`v0.2.2`~~ `v0.3.1`; disclosure guard
+  clean; GitHub Actions `verify` green on C; ~~`v0.2.2`~~ `v0.3.1` resolved on `proxy.golang.org`; issue #2 closed.
 
 ## Rollout
 
-`v0.2.2` is a backwards-compatible patch release with no exported API change. Consumers adopt it with
-`go get github.com/maccavelli/go-mcp-lib@v0.2.2`. No configuration or migration is required, but
+~~`v0.2.2`~~ `v0.3.1` is a backwards-compatible patch release with no exported API change. Consumers adopt it with
+~~`go get github.com/maccavelli/go-mcp-lib@v0.2.2`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.1`. No configuration or migration is required, but
 `ClientSession.Close()` now gives up with `ErrCancelled` and closes the carrier when in-flight work has not drained
 within 5 s (R2); a consumer that relied on `Close()` waiting for a slow in-flight call must wait for that call before
 closing. An idle close still waits for the carrier's own close, as in `v0.2.1` (R13). Known consumers:
 `mcp-server-duckduckgo` (`v0.2.1`) and the `mcp-server-magictools` fleet module (`v0.2.0`, which closes
 `transport.Command` child sessions: a child that stops reading is now stopped and reaped after the bound, R24). A
-server shut down with calls in flight now delivers replies finished inside the 5 s window (R30, R31). `v0.2.3`
+server shut down with calls in flight now delivers replies finished inside the 5 s window (R30, R31). ~~`v0.2.3`~~ `v0.3.2`
 (second PLAN) follows with no behaviour change.
 
 ## Rollback
 
 * Before pushing `main`: revert individual phase commits in reverse order (Phase 3's bounded `ClientSession.Close()`
   is independent of Phase 2's stream framing, so either can be reverted cleanly without affecting the other).
-* After pushing `main`, before tagging `v0.2.2`: land a revert commit on `main`; do not cut the tag.
-* After pushing `v0.2.2`: never move or delete the published tag; ship a `v0.2.3` fix (or retract `v0.2.2` in the next
+* After pushing `main`, before tagging ~~`v0.2.2`~~ `v0.3.1`: land a revert commit on `main`; do not cut the tag.
+* After pushing ~~`v0.2.2`~~ `v0.3.1`: never move or delete the published tag; ship a ~~`v0.2.3`~~ `v0.3.2` fix (or retract ~~`v0.2.2`~~ `v0.3.1` in the next
   release's `go.mod` if defective), and tell the two known consumers.
 
 ## Completion Criteria
@@ -782,7 +1010,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
   native Windows host.
 * [ ] `go doc -all` diff against `v0.2.1` is empty across all exported packages.
 * [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
-* [ ] `v0.2.2` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
+* [ ] ~~`v0.2.2`~~ `v0.3.1` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record
@@ -1292,3 +1520,147 @@ until a `\n` or a full buffer, so it cannot return `ErrLimit` "as soon as `count
 after the limit; the step's own requirement and its named mechanism conflict. Decision (the brief for pass 2, under the
 owner's approval of every v0.2.2 phase): keep the requirement and scan the buffered window, as the SSE path already
 did. Step 1's wording is annotated; no file is added to the phase beyond those in pass 2 item 4.
+
+### Phase 3, pass 1 (2026-12-27)
+
+Run at `e521376` plus this pass's edits, on this macOS machine only. Owner approval: "approve all v0.2.2 phases"
+(2026-12-27). Nothing was staged or committed. **The pass stopped at a premise that does not hold** (stop rule:
+unexpected state); the gates, the plants, G10 and the R22 qualification were not run.
+
+1. Re-grounding (Phase 2 pass 1 item 10 carried forward; Go files unchanged since `e521376`): `ClientSession.Close`
+   `mcp/client.go:353-368`; `serverConnection.shutdown` `mcp/subscriptions.go:417-483`; `guarded`
+   `mcp/dispatch.go:125-173`; the tool bridge `mcp/tools.go:129-152`; `outputValidation` `mcp/middleware.go:66-107`;
+   `frameReader.Close` `internal/transporthandle/stream.go:103-106`; `responseGuard.write` and `finish`
+   `internal/transporthandle/http_server.go:360-406`, `:513-556`. Meaning unchanged.
+2. **Blocker: no operation can learn its request ID at the pinned go-sdk.** R31, R47 and R48 begin each non-listen
+   operation's reply-ledger entry in `beginOperation` under the operation's request-ID key (MADR R31 "registers its ID
+   key (`subscriptions.go:169`)", R47 "`beginOperation` begins one entry for each non-listen operation that has a
+   request ID"). The key comes only from `request.(interface{ GetID() jsonrpc.ID })` (`mcp/subscriptions.go:161` at
+   `e521376`), whose comment at `:159-160` already says the baseline has no such accessor. Evidence: the module pins
+   `github.com/modelcontextprotocol/go-sdk v1.8.0` (`go.mod:7`), and a search of that module (non-test files) for
+   `GetID()` finds nothing; go-sdk keeps the ID in its unexported `idContextKey` (`mcp/server.go:2010`), which no
+   caller outside go-sdk can read. So `op.expected` is always empty, no entry is ever begun, and R30's wait has nothing
+   to wait on. Observed: in a non-race run of this pass's tests, the R30 grace leg and the R31 reply-window legs over
+   `transport.IO` and modern streamable HTTP all reported `shutdown reached "before-sdk-close" first` (no pending
+   entry), and the client got `mcp: transport error: connection terminated` / `mcp: tool call error: request failed`
+   instead of the result (log `p3-mcp-1.log` in the pass's scratch directory). Not a regression: at `e521376` R3's
+   window delivers no reply either (R30's finding). Not checked by Phase 0, whose premise list covered R2, R31's
+   ordering and R48's routing, not the ID's availability.
+3. Built before the blocker was found (uncommitted, in the working tree; not gated, no plant run):
+   * R2, R13, R14, R15 (`mcp/client.go`): `Close()` runs once under `sync.Once`; the SDK close runs in a goroutine;
+     a `shutdownLimit` `context.AfterFunc` asks `Failure.AbortUnlessCloseStarted()` (under the failure's lock) and
+     either aborts (`Failure.Finish` with a `transporthandle.Error` "client close incomplete", returning
+     `operationError(ctx, ErrTransport, "close incomplete", …)` at once) or stands down and waits;
+     `clientCloseBoundFired` hook. Close-started marks: `frameReader.Close` on the three stream carriers only (a new
+     `carrier` field; HTTP SSE readers also close and must not set it), and both DELETE paths of
+     `checkedRoundTripper`.
+   * R23 (`mcp/tools.go`, `mcp/middleware.go`, `mcp/dispatch.go`): the three boundaries.
+   * R17, R18, R25: `consumerBudget` / `consumerDeadline` with `TestConsumerDeadlineMargin`; `largeResultsSlots` with
+     `TestLargeResultsSlots`.
+   * The ledger, marks and exchange index (`internal/transporthandle/replies.go`, `failure.go`, `stream.go`,
+     `http_server.go`) and `mcp/subscriptions.go`'s entry set, `awaitReplies` and two shutdown hooks, as step 5
+     describes; they compile and their unit tests pass, but no operation begins an entry (item 2).
+   * Tests: `mcp/close_bound_test.go`, `mcp/close_bound_windows_test.go`, `mcp/pipeline_cancel_test.go`,
+     `internal/transporthandle/replies_test.go`. `go vet` exit 0 for `./mcp ./internal/transporthandle` on darwin, and
+     with `GOOS=windows` and `GOOS=linux CGO_ENABLED=0`.
+4. One non-race run on this macOS machine (`go test -count=1 -timeout 600s -run
+   '^(TestClientClose|TestServerShutdownAfterAbortedCall|TestServerPipelineStopsAfterCancel|TestConsumerDeadlineMargin|TestLargeResultsSlots)'
+   -v ./mcp`, exit 1): PASS `TestClientCloseBoundedOnBlockedPipe` (5.00 s), `TestClientCloseConcurrentIdempotent`,
+   `TestClientCloseBoundedOnCommandPipe` (10.10 s), `TestClientCloseIdleWaitsForCarrier/child-ignores-stdin-eof`
+   (5.07 s) and `/child-outlives-bound` (5.08 s), `TestServerShutdownAfterAbortedCall/expiry` (5.05 s), all three
+   `TestServerPipelineStopsAfterCancel` legs, `TestConsumerDeadlineMargin`, `TestLargeResultsSlots`. FAIL: `grace`,
+   `reply-window-stream`, `reply-window-modern-http` (item 2); `legacy-across-exchanges` and `stalled-delete` failed in
+   their fixture (`client protocol versions rejected`: a client's `ProtocolVersions` must include the modern revision,
+   `internal/transporthandle/era.go:110-112`, so the next pass reaches a legacy session through the client's era cache,
+   as a client does after one legacy negotiation). `TestReplyLedgerMarksWrittenOrClosed` and
+   `TestReplyKeyMatchesWireID` passed (`go test -count=1 -run … ./internal/transporthandle`, exit 0).
+5. Found while building, to record as deviations when the pass resumes (no decision taken here):
+   * R23's `guarded` boundary skips `subscriptions/listen`: `EndSubscription` ends a listen through the same
+     operation context, and that end is its ordinary completion.
+   * Step 8's third R23 leg cannot be built as written: a user middleware's result is converted and checked inside its
+     own link (`restoreMiddlewareResult`, `mcp/middleware_bridge.go:419`), so a result `finalResultCheck` would reject
+     never reaches it. The leg built uses `prompts/get` (outside the structured-content boundary) and is pinned by the
+     outcome the boundary changes: `ErrCancelled` instead of the result.
+   * Step 1's bound result: `operationError` with an ended context returns the message "operation cancelled"
+     (`mcp/errors.go:127-132`), so "close incomplete" is not the message; the abort cause "client close incomplete"
+     sits in the chain, and PL30 is detected by the `stalled-delete` leg's message "connection terminated" and the
+     abort cause's absence.
+   * `TestClientCloseBoundedOnCommandPipeWindows` cannot enter `tools/test-inventory.json`: the inventory is shared by
+     every OS, and a test absent or skipped on one fails the accounting (`scripts/gate_common.py:243-270`).
+6. Decision needed (put to the owner by the coordinator): how R31, R47 and R48 get a request ID, or what replaces
+   them. Until then Phase 3's exit criterion is not met. *Ruled 2026-12-27; see "Phase 3, deviation (2026-12-27)".*
+
+### Phase 3, deviation (2026-12-27)
+
+Found: Phase 3 pass 1, item 2. R31, R47 and R48 began each reply-ledger entry in `beginOperation` under a request ID
+read through `request.(interface{ GetID() jsonrpc.ID })` (`mcp/subscriptions.go:161` at `e521376`). The pinned go-sdk
+`v1.8.0` (`go.mod:7`) declares no `GetID()`; the ID sits in its unexported `idContextKey` (`mcp/server.go:2010`). No
+entry was ever begun, so R30's grace leg and R31's reply-window legs failed (`p3-mcp-1.log` in pass 1's scratch
+directory). Not a regression: at `e521376` R3's window delivers no reply either. Phase 0 did not check the premise.
+
+Owner ruling (2026-12-27), verbatim: "options 1 and 2 both. … put all focus on getting us on go-sdk 1.9.1 now."
+Option 1 (this record): the guarded transport begins the entries from the calls its readers decode, and shutdown
+waits on the connection's ledger, with HTTP exchanges indexed under `ServerSession.ID()`. Option 2: a go-sdk `v1.9.1`
+bump, which brings `Request.GetID`, runs in parallel under its own record and may land before `v0.2.2`.
+
+Decided in the MADR (record pass 4): R49 (where and when entries are begun, the wait, concurrency), R50 (the key is
+go-sdk's own reading of the ID, through `jsonrpc.DecodeMessage`; every ID form), R51 (batches, notifications, client
+responses), R52 (a call go-sdk never answers, duplicate in-flight IDs, calls read during the wait), R53 (when the bump
+lands, the transport stays the only source; `GetID` is not used for the ledger), R54 (dependency API premises are
+checked in the pinned module source). R30, R31, R47 and R48 are amended; no row is open and the MADR stays accepted.
+
+Applied here: Phase 0 step 4 gains the dependency-premise check (R54); Phase 3 gains a re-ground before step 1 of the
+next pass; step 5's two bullets that began entries in `beginOperation` are struck and replaced (server-carrier mark in
+`Server.Connect`, stream begin in `frameReader.frame()`, HTTP begin in `serve`, go-sdk key function, session-only
+index, `AwaitReplies`, pass 1's `mcp`-side entry set removed); step 6's reply-window legs assert "awaiting replies"
+first; step 8 gains legs `server-begin`, `listen-excluded`, `http-begin`, `notification-and-response`, `legacy-batch`,
+`reader-reused-id`, `duplicate-in-flight` and `await`, and `TestReplyKeyMatchesWireID` is extended; PL24 and PL35 are
+restated and PL43–PL48 added (PL42 is R23's, below); G10's `./internal/transporthandle` pattern adds `TestReplyKey`; the Row-to-test map,
+Verification and the exit criterion follow. Files added to the phase: `mcp/server.go`.
+
+Pass 1's other findings (item 5), each recorded with its resolution:
+
+* R23's `guarded` boundary skips `subscriptions/listen` (MADR R23 amended; step 4 annotated; leg
+  `listen-ended-normally` or a named existing listen test; PL42).
+* Step 8's third R23 leg cannot use a user middleware (`restoreMiddlewareResult`, `mcp/middleware_bridge.go:419`); it
+  runs over `prompts/get`, observed as `ErrCancelled` instead of the prompt's result (MADR R23 amended; step 8
+  annotated).
+* The client close bound's result reads "operation cancelled", not "close incomplete" (`operationError`,
+  `mcp/errors.go:127-132`); tests assert the kind, `context.DeadlineExceeded` and the abort cause "client close
+  incomplete" in the chain, and PL30 is detected by `stoodDown == false`, the message and the abort cause (MADR R13
+  and R14 amended; step 1, step 6's `stalled-delete` leg and PL30 annotated).
+* `TestClientCloseBoundedOnCommandPipeWindows` stays out of `tools/test-inventory.json`, which every OS shares
+  (`scripts/gate_common.py:268-270`); its `--- PASS` is quoted from the native Windows `make race` log (MADR R24
+  amended; step 7 and step 8 annotated).
+* The legacy fixtures (`legacy-across-exchanges`, `stalled-delete`) failed with `client protocol versions rejected`:
+  a client's `ProtocolVersions` must include the modern revision (`era.go:110-112`). They reach a legacy session
+  through the client's per-origin era cache (`Client.cachedEra`, `mcp/client.go:213-220`, `:256`), seeded in package
+  `mcp` as a client holds it after one legacy negotiation (MADR R13 and R48 amended; step 6 annotated).
+
+Pass 1's uncommitted code stays in the tree for pass 2, which changes it to step 5 as amended; nothing was staged or
+committed by this record pass. The next pass is Phase 3 pass 2.
+
+### Phase 3, deviation (2026-12-27, record pass 5: delta review against go-sdk `v1.9.1`)
+
+Found: the go-sdk `v1.9.1` bump (record 0032) was ruled to ship first, alone, as `v0.3.0`, and a delta review of the
+MADR against `v1.9.1` raised two cases (MADR, "Owner rulings, 2026-12-27 (delta review ...)"). Evidence: on `v1.9.1` a
+2026-07-28 or later stream session sends no reply to a call cancelled by `notifications/cancelled`
+(`go-sdk@v1.9.1 mcp/transport.go:281`, `:724-734`, `:902-904`), so the ledger entry is never marked; `v1.9.1` decodes
+request IDs with `UseNumber`, so 9007199254740993 is exact and R50's hard-coded table and PL45's 2^53 + 1 case fail
+after the bump. Both are cites from the owner-ruling record, to be re-read in the module source in pass 2's re-ground
+(R54); nothing was run for this record pass.
+
+Owner rulings (2026-12-27), verbatim: "Cancel ends the entry (Recommended)" (R55: the server-carrier stream reader
+ends the oldest pending entry for the cancel's `requestId`, keyed by R50, on both pins; a test leg per pin; plants
+PL49–PL52; amends R52 and R53; R56 records HTTP as out of scope) and "Compute keys with the pinned decoder
+(Recommended)" (R50 reworded; the table's keys are computed by the pinned decoder; PL45 keeps `1.0`, `1e0`, `1.5`,
+`-0`). Release renumbering (owner ruling, the bump first as `v0.3.0`): this PLAN ~~`v0.2.2`~~ `v0.3.1`, the second PLAN
+~~`v0.2.3`~~ `v0.3.2`, R45 and R5 amended; 0030 and 0031 move to `v0.4.0`.
+
+Applied here: the amendment block before "Goal"; Phase 3's re-ground list (rebase onto the 0032 commit, the `v1.9.1`
+cites, go-sdk issue #1370); step 5's cancel bullet; step 8's legs, `TestServerShutdownAfterCancelledCall` and the
+computed key table; step 9's PL45 amendment and PL49–PL52; the Row-to-test map (R50, R52, R55, R56) and the exit
+criterion; every release mention outside the Execution Record struck and renumbered. The Execution Record's earlier
+entries keep the old version numbers as written. Phase 3 pass 2 rebases onto the 0032 commit; its uncommitted pass 1
+code is rebased with it, not discarded. Files added to the phase: none beyond pass 1's list (the cancel handling is in
+`internal/transporthandle/stream.go` and `replies.go`; the new test is in `mcp/close_bound_test.go`). No row is open.

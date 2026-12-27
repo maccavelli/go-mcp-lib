@@ -2346,6 +2346,24 @@ sets. Recorded by
 [0020-MADR-move-go-toolchain-pin-to-1-27-5.md](0020-MADR-move-go-toolchain-pin-to-1-27-5.md)
 S24.
 
+### Amendment 2026-12-27 — go-sdk pin moves to v1.9.1 (pointer)
+
+The owner ruled on 2026-12-27, verbatim: "options 1 and 2 both. for the go-sdk bump, amend the appropriate madr/plan
+related to version updates, determine the immediate blast radius, and let's get that in place absolutely as fast as
+possible. put all focus on getting us on go-sdk 1.9.1 now." The sentence "The root pin stays go-sdk v1.8.0 stable for
+v0.x" (amendment of 2026-11-29 above) and the `v1.8.0` baseline under "Dependency and release policy" are superseded
+for the move to `v1.9.1`, which
+[0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](0032-MADR-move-the-go-sdk-pin-to-1-9-1.md) decides (its rows U1 to U34,
+`status: proposed` while its open rows stand). The rest of the dependency policy stands: an exact module version,
+"latest" checked at a release decision, no floating resolution, and a reviewed route for every generator-input change.
+A later go-sdk move is its own pair, as 0020, 0027 and 0032 are.
+
+Note 2026-12-27 (0032 record pass 2): the owner ruled 0032's open rows the same day; 0032 is `accepted` with rows U1 to
+U36 and ships as `v0.3.0`. Its row U5 adds an SDK-pin mode to `scripts/refresh_generation_pins.py`, so the standing
+route above (0020 S24) also refreshes the identity chain for a go-sdk pin move: the go-sdk require line, its `go.sum`
+lines, the SDK version in `tools/versions.json` and every declared SDK version site, with an `api.json` change accepted
+only in the SDK identity fields and the aliased types' surfaces.
+
 ### Source map for review
 
 Local code references are reproducible using repository, revision, path, and
