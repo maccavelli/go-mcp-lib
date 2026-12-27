@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 date: 2026-12-27
 associated-madr: "0032-MADR-move-the-go-sdk-pin-to-1-9-1.md"
 ---
@@ -53,6 +53,9 @@ source facts for U21, U35 and U36 (MADR Facts, the rows marked "record pass 2").
 ## Prerequisites
 
 1. The MADR is accepted (2026-12-27, every row decided), this PLAN is approved, and the owner has said `do phase 1`.
+   Met 2026-12-27: the owner's word, quoted, is "Approve, build Phases 0-2 (Recommended)" (the answer to the
+   coordinator's prompt "go-mcp-lib 0032 (go-sdk v1.9.1 bump, your top priority) is ready … Approve and build it?").
+   It approves this PLAN and orders Phases 0 to 2; each phase runs as its own agent.
 2. Before Phase 2's tag, not before Phase 1: 0029's release labels moved to `v0.3.1` and `v0.3.2` (0029's own record
    pass), and 0030 and 0031 moved to `v0.4.0` by a records-only amendment the coordinator schedules; both committed.
 3. `main` is protected: the agent stages by path; the owner commits (`git commit --no-edit`), tags and pushes.
@@ -105,7 +108,10 @@ Built in a fresh scratch clone at `main` (U28), never in the live tree.
 8. U8 to U12: `TestPromptMissingRequiredArgument`; `TestClientRejectsParamlessResourceUpdated` with its barrier (U9);
    the two `ping_params_test.go` legs, stream (era guard) and legacy HTTP (`-32600`) (U10); the `http_failure_test.go`
    leg (U12).
-9. U35: `TestCancelledCallGetsNoReply`, both legs, as the MADR row states.
+9. U35: `TestCancelledCallGetsNoReply`, both legs, as the MADR row states. ~~The barrier is a `ping` (id 8).~~
+   Amended 2026-12-27 (Phase 0 pass 1 deviation): on the `2026-07-28` leg the barrier is `server/discover` (id 8) with
+   the `2026-07-28` `_meta` (`protocolVersion` and `clientCapabilities`), because go-sdk v1.9.1 answers a modern
+   `ping` with `-32601`; the legacy leg keeps `ping`.
 10. U36: `TestReplyBeatsEndedContext` with the context that ends on its first `Err` after arming, as the MADR row
     states. No timer or deadline may decide it.
 11. U13: nothing; confirm `internal/transporthandle/http_client.go` is unchanged.
@@ -237,8 +243,8 @@ Under `## v0.3.0`, one line each (wording settled in Phase 1, content fixed here
 ## Completion Criteria
 
 * [x] MADR accepted with U5, U13, U21, U31, U35, U36 and the U9/U10 restatement ruled (2026-12-27).
-* [ ] This PLAN approved; `do phase 1` given.
-* [ ] Phase 0 premises recorded.
+* [x] This PLAN approved; the build ordered (2026-12-27, "Approve, build Phases 0-2 (Recommended)"; Prerequisite 1).
+* [x] Phase 0 premises recorded (Phase 0, pass 1, 2026-12-27; one deviation, the U35 barrier).
 * [ ] Phase 1: every decided row tested, every plant caught, gates green, staged; the owner's commit recorded.
 * [ ] Phase 2: preflight certified on three hosts; `verify` green; the tag on the proxy; adopters and 0029 told.
 
@@ -260,3 +266,84 @@ construction was found (a context that ends on its first `Err` after arming, ins
 that a standard context cannot do it; no open row. The MADR is `accepted`; this PLAN stays `proposed` until approved.
 Read-only source checks only (the v1.8.0 and v1.9.1 module sources and the repository at `e521376`); no code changed.
 The 0002 pointer amendment gained a dated note.
+
+### Phase 0, pass 1 (2026-12-27)
+
+Owner's word, quoted: "Approve, build Phases 0-2 (Recommended)". Read-only against `main` `62ca038` (a fresh scratch
+clone) and the go-sdk module sources, `v1.8.0` and `v1.9.1`; the only writes are this PLAN, one dated note in the MADR
+and the two `docs/README.md` rows. Result: every premise holds except one, the U35 barrier (deviation below).
+
+**go-mcp-lib at `62ca038`: every cited line re-read, no drift.** Checked, each at its cited lines: `go.mod:7`;
+`middleware_bridge.go` `:171-174`, `:204-226`, `:236-269`; `dispatch.go` `:107`, `:168-169`, `:197`, `:288-292`;
+`client.go` `:31-45`, `:60`, `:143-162` (the registrations; sending middleware at `:162`), `:235-237`, `:482-507`,
+`:526-541`; `capabilities.go:153`, `:165`; `transporthandle/rawresult.go:227`, `:248`; `connect_close_test.go:44`,
+`:65-114`; the four generator literals (`sdkmap.go:83`, `audit.go:130`, `generate.go:67`, `profile.go:306`) and the
+eight test literals (`sdkmap_test.go:41,67,74,95`, `sdkmap/repair_test.go:110`, `emit_test.go:38`, `artifacts_test.go:40`,
+`testenv/sdk_test.go:105`); `tools/versions.json:14`; `schema/sdk-map.json:476-479`; `mcp/doc.go:13`; `doc_test.go:8-12`;
+`capture_r2_mapping.py:37,43`; `qualify_r2_inputs.py:28`; `refresh_generation_pins.py:100-104`;
+`review_r5_generation.py:80-87`; the error-code tests (`consumer_api_test.go:334`, `diagnostics_sink_test.go:57`,
+`conformance_fix_test.go:474-476`); `resources.go:81-84`, `:237-244`; `protocol/owned.go:178`; `tools.go:183`,
+`:344-345`; `notifications.go:18-20`; `era.go:292-294`; `http_client.go:54-66`, `:73`; `io.go:18-28`, `:55`;
+`stdio.go:38`; `command.go:76`; `sdkbridge/input.go:12-20`; `operations.go:134-138`, `:184`; `repair_test.go:138`;
+`fulfillment_test.go:13`; both legacy-peer `go.mod.txt:5` (`v1.6.1`); `subscriptions.go:159-161`, `:295`;
+`api_external_test.go:20`; `errors_test.go:37-38`; `fulfillment.go:107-119`, `:172-191`. The `v1.8.0` fact rows that cite
+counts (21 URLs and the like) are Phase 1's U5 completeness scan's to count; not re-counted here.
+
+**go-sdk `v1.9.1` (premises, each file and line read in the module source):**
+
+| Premise | Where | Result |
+| :--- | :--- | :--- |
+| `annotateResultType`; called after receiving middleware | `mcp/protocol.go:43-58`; `mcp/server.go:2329-2338` | holds; `v1.8.0` labelled below middleware (`mcp/mrtr.go:53-61`) |
+| background listen, error ignored | `mcp/client.go:351-358` (Connect), `:1417-1430` (Subscribe), `:1434-1450` (`awaitSubscriptionsListen`: `_ = cs.subscriptionsListen`) | holds |
+| `Request.GetID` | `mcp/shared.go:709`, `:766-767` | holds |
+| redirect default only when `CheckRedirect` is unset | `mcp/streamable.go:2163-2167` | holds |
+| exact ID decoding | `internal/jsonrpc2/messages.go:22-46` (`json.Number`, `Int64()` first) | holds |
+| response drop | `mcp/transport.go:265-283` (`canceller.Preempt` calls `CancelFromPeer`, `:281`); `:724-734` (`DropResponse`: only `protocolVersion >= 2026-07-28`); `:902-904` (`Write` discards); `internal/jsonrpc2/conn.go:478-493` (drop recorded before `req.cancel`) | holds |
+| `call` order | `mcp/transport.go:305-315` (`case err == nil` first); `v1.8.0` `:294-301` (`ctx.Err()` case before any success return) | holds |
+| `Await` | `internal/jsonrpc2/conn.go:434-447` (uniform `select` on `ctx.Done()` and `ready`) | holds |
+| `handleSend`, sending middleware, `Close` cancel order | `mcp/shared.go:186-195`; `mcp/client.go:1520-1524`, `:591-595` (`listenCancel()` before `conn.Close()`) | holds |
+| client notifications handled in order | `mcp/client.go:1107-1111` (only a call is made `Async`) | holds |
+| calls handled asynchronously | `mcp/server.go:2294-2296` | holds |
+| pre-initialize answer | `mcp/server.go:2277-2289` (`-32600`; `nopreinitinvalidrequest=1` reverts) | holds |
+| legacy HTTP `tools/call` with no session reaches it (U10) | `mcp/streamable.go:668-719` (no session ID: a new session, `transport.ServeHTTP`); the transport's pre-check (`:1627-1655`) tests only that the method exists; `ss.handle` (`:2281`) then refuses | holds by reading; Phase 1's leg pins the code |
+| U36: only `context.WithValue` wraps the caller's context | `mcp/client.go:1250-1255` (`WithValue` for the tool); go-mcp-lib `mcp/operations.go:184` (`WithValue`), `mcp/notifications.go:36-58` and `operations.go:139-153` (sending middleware pass `ctx` on, no `Err`), `mcp/fulfillment.go:107` (`rounds` checks `ctx.Err()` before each attempt, none after a successful one), `:172-191`; `beginOperation`'s `WithCancel` (`subscriptions.go:157`) is server-side only | holds |
+| U36: nothing blocks between the write and `Await` | `Connection.Call` (`conn.go:308-347`): marshal, register, `write`; `write` (`:782-796`) calls `ioConn.Write`, whose only `ctx` uses are `Done` and `Err` before arming (`transport.go:884-894`); `call` runs `Await` at once (`:308`) | holds: the caller parks in `Await`, whose `select` calls `ctx.Done()` and never `Err` |
+| U36: `Err` is not called between `Await` returning and the `switch` | `call` (`:305-315`): `err == nil` is the first case; the decode is `json.Unmarshal` into go-sdk's own type (`conn.go:446`) | holds |
+
+**U36's custom context (path `client.go:1253` → `operations.go:184` → `conn.go:434-447`).** The construction is
+sound against `v1.9.1`: the first `Err` call after arming is the one in `call`'s `v1.8.0` `switch`, and on `v1.9.1`
+no `Err` is reached before the success return. One detail for Phase 1: the context's `Done` channel must be created
+inside the synctest bubble, or the parked caller is not durably blocked and `synctest.Wait()` cannot return.
+
+**Cancel and ordering for U35.** `notifications/cancelled` is handled by `canceller.Preempt`, in the reader before any
+later message; the modern revision reaches the connection when the call's own `_meta` selects it
+(`shared.go:638-694` needs `protocolVersion` and `clientCapabilities`; `server.go:2266-2273` sets the state before
+`Async`, `:2294`, and `updateState` pushes it to the connection, `:1820-1828` and `transport.go:687-698`), so the
+`2026-07-28` leg needs no `server/discover` before the call, and the drop is armed before the cancel arrives.
+
+**Deviation 1 (2026-12-27), U35's barrier.** Found: a `2026-07-28` `ping` is not answered with a result.
+`ServerSession.handle` answers `initialize`, `ping`, `notifications/initialized`, `notifications/roots/list_changed`,
+`logging/setLevel`, `resources/subscribe` and `resources/unsubscribe` carrying the modern `_meta` with `-32601` "not
+supported in the new protocol" (`mcp/server.go:2246-2254`); and a modern-era `ping` without that `_meta` is refused by
+go-mcp-lib's own era guard (`era.go:292-294`) once the connection is modern. A `-32601` is a reply, so ordering would
+hold, but it is not the plan's premise ("is a 2026-07-28 ping answered"). `server/discover` with the modern `_meta`
+is admitted by the guard (`era.go:292-300`) and answered (`server.go:2255-2264`). Decision, by the PLAN's own
+instruction (Phase 0 brief, 0032 U35: "if it is not, `server/discover` is the barrier, recorded as a dated
+deviation"): the `2026-07-28` leg's barrier is `server/discover` (id 8); the legacy leg keeps `ping` (a legacy
+`ping` is exempt from the pre-initialize check, `server.go:2281-2282`). Phase 1 step 9 is annotated; the MADR gets a
+dated note. No row, scope or file list changes.
+
+**0029 Phase 3's holdings (`git status --porcelain` of the live tree).** Modified: `internal/transporthandle/{command,
+failure,http_client,http_server,io,stdio,stream}.go`, `mcp/{client,consumer_server_test,dispatch,
+message_bound_live_test,middleware,subscriptions,tools}.go`. Untracked: `internal/transporthandle/{replies,
+replies_test}.go`, `mcp/{close_bound_test,close_bound_windows_test,pipeline_cancel_test}.go`, and the 0030 and 0031
+MADR and PLAN drafts. These match U28's Out list plus `mcp/client.go`. Phase 1 writes none of them except `mcp/client.go`. Overlap check
+(`git diff -U0 -- mcp/client.go`, live tree): Phase 3's hunks start at old lines 8 (imports), 291, 353, 364 and 367
+(`ClientSession` fields, `Probe`, `Close`); the bump's sites are `ClientOptions` near `:60`, the registration at `:162`
+and the comment at `:235-237`. No overlap (U28 holds). Phase 1's step 17 re-checks it at landing.
+
+**Checks.** `check_records` run in the scratch clone after copying the three edited records in, and markdownlint in
+the live checkout: exit codes recorded in the hand-back. No code changed; nothing staged by this pass beyond the
+staging list in the scratch directory.
+
+Exit criterion met: every premise holds, recorded; one deviation, recorded.
