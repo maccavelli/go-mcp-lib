@@ -66,7 +66,9 @@ In, by phase:
 * Phase 2 (stream framing bulk I/O, scaled buffer, single outbound value-cap check; kept by R21 (b)):
   `internal/transporthandle/stream.go`, `internal/transporthandle/policy.go`, `internal/transporthandle/era.go`,
   `internal/transporthandle/http_server.go` (the `:389` reader-size cap only; the outbound SSE pair at `:386` stays,
-  MADR R8), `internal/transporthandle/stream_bulk_test.go` (new), `tools/test-inventory.json`.
+  MADR R8), `internal/transporthandle/stream_bulk_test.go` (new), `tools/test-inventory.json`, and (added 2026-12-27,
+  Phase 1 pass 2) `internal/transporthandle/stream_bench_test.go`, which calls `newFrameReader` at `:43` and so changes
+  with it if Phase 2 changes that signature.
 * Phase 3 (bounded `ClientSession.Close()`, cancelled pipeline, replies in the grace window, test-harness margin,
   concurrency cap, lifecycle regression tests): `mcp/client.go`; `mcp/tools.go`, `mcp/middleware.go`,
   `mcp/dispatch.go` (R23's three boundaries); `mcp/subscriptions.go` (R30's wait, R47's entries); the reply ledger of
@@ -601,10 +603,13 @@ and PL38 caught on scratch copies; G10 and G1–G9 exit 0; the R22 qualification
 
 ### Phase 4: after-fix benchmarks, API stability check, and `CHANGELOG.md` (MADR R2, R5)
 
-1. Run the same 10-sample benchmark set as Phase 1 on this macOS machine via `run-heavy`:
+1. Run the same 10-sample benchmark set as Phase 1 on this macOS machine via `run-heavy`. Note (Phase 1 pass 2):
+   `scripts/bench_medians.py` merges samples across the logs it is given, so summarise each log separately (one
+   invocation per log) and compare the two medians tables; never pass both logs to one call:
    `env GOWORK=off go test -run '^$' -bench 'BenchmarkStream' -benchmem -count 10 ./internal/transporthandle ./mcp`
    to `<scratch>/bench-0029-phase4.log`, summarize with `python3 -B scripts/bench_medians.py
-   <scratch>/bench-0029-phase1.log <scratch>/bench-0029-phase4.log`, and record before/after medians. The record
+   <scratch>/bench-0029-phase4.log` and, separately, the Phase 1 baseline log (the pass-2 log, whose medians
+   supersede pass 1's), and record before/after medians. The record
    states the measured change, whatever it is: the 20 MiB framing benchmark shows Phase 2's change and the end-to-end
    benchmark shows its share (R21 (b) claims no more than this).
 2. Verify patch-level API compatibility (`R2` option a, `R5` option a): in scratch clones of `v0.2.1` and HEAD, run
@@ -936,3 +941,116 @@ failed" / "never `ErrCancelled`" expectation is struck through, not erased. PL30
 because the error kind and cause are the same on the broken and the fixed build. R13's rule (an idle close returns the
 carrier's own result, as `v0.2.1` does) is unchanged. Files added to scope: none. Phase 0 exit criterion: met
 (2026-12-27, see Phase 0 pass 1).
+
+### Phase 1, pass 1 (2026-12-27)
+
+Run at `3afe946` plus this pass's two new benchmark files, on this macOS machine only (`run-heavy`; the gates and the
+benchmarks on one host). The owner's 2026-12-27 approval chose the option described as "Phase 0 and the v0.2.2 fix
+build start"; the coordinator briefed this pass on that word. No production file changed.
+
+1. Step 1: `internal/transporthandle/stream_bench_test.go` (new) adds `BenchmarkStreamFrameRoundTrip1MiB` and
+   `BenchmarkStreamFrameRoundTrip20MiB`. Each builds one guarded direction wired as `transport.IO` wires it (a
+   `frameWriter` and a `frameReader`, each with its own `Failure`, `Era` and `RawResults`) over one `io.Pipe` at a
+   64 MiB frame (`AllowLargeFrames: true`), and times one `frameWriter.Write` -> `frameReader.Read` round trip of a
+   modern `tools/call` response of exactly 1 MiB or 20 MiB carrying one image block (`b.ReportAllocs()`,
+   `b.SetBytes`). A round trip is an error when either side fails or when the frame delivered is not the frame sent
+   (length, first and last 64 bytes), so an FA21 oversize reply that replaces the response fails the benchmark.
+2. Step 2: `mcp/stream_large_bench_test.go` (new) adds `BenchmarkStreamLargeImageCall`: one `CallTool` round trip
+   returning a 5 MiB `mcp.ImageResult` at a 16 MiB frame on both ends, `b.ReportAllocs()`. The warm-up call checks the
+   image arrives byte for byte (`AsImageContent`); each timed call checks the error, `isError` and one content block.
+   Note: `streamEnds` (`mcp/oversize_test.go:51-64`) takes `*testing.T`, so the benchmark repeats its wiring
+   (`transport.IO` over two `io.Pipe` pairs) in a local helper rather than editing a file outside this phase's scope;
+   the transport path is the same.
+3. Step 3, baseline: `run-heavy --label mcplib-0029-p1-bench -- env GOWORK=off go test -run '^$' -bench
+   BenchmarkStream -benchmem -count 10 ./internal/transporthandle ./mcp` to `<scratch>/bench-0029-phase1.log`: exit 0
+   (both packages `ok`, 42 s). `python3 -B scripts/bench_medians.py <scratch>/bench-0029-phase1.log`: exit 0, every
+   benchmark 10 samples, no `NOISY` line:
+
+   | Benchmark | ns/op (spread) | B/op (spread) | allocs/op (spread) |
+   | :--- | ---: | ---: | ---: |
+   | `BenchmarkStreamFrameRoundTrip1MiB` | 13,484,622.5 (2.4%) | 21,262,728.5 (0.0%) | 303 (1.0%) |
+   | `BenchmarkStreamFrameRoundTrip20MiB` | 271,144,203 (3.4%) | 547,402,860 (0.0%) | 348 (1.7%) |
+   | `BenchmarkStreamLargeImageCall` | 423,802,812.5 (2.8%) | 725,845,573 (2.7%) | 4,024.5 (1.7%) |
+
+   Non-race, darwin/arm64, default `GOMAXPROCS`. The 20 MiB framing round trip runs at about 77 MB/s and allocates
+   about 26 times its frame per round trip.
+4. Step 4, PL18 (R5), on a scratch clone of HEAD with the benchmark file copied in and `streamBenchFrameLimit` set to
+   16 MiB: `env GOWORK=off go test -run '^$' -bench BenchmarkStreamFrameRoundTrip -benchtime 1x -benchmem
+   ./internal/transporthandle` exit 1. The 1 MiB case passed; the 20 MiB case failed with
+   `stream_bench_test.go:103: FAIL stream round trip 20971520 bytes: delivered 102 bytes, sent 20971521:
+   "{\"error\":{\"code\":-32603,\"message\":\"result exceeds the transport frame limit\"},\"i"`, then `FAIL` and `exit
+   status 1`. Caught.
+5. Step 5, gates (this macOS machine):
+   * G1 `make pre-add-check` (queued itself through `run-heavy`, 416 s): exit 0. `unit.runtime: 3197 tests passed;
+     13 packages accounted`, `lint.runtime: 0 issues`, `unit.generator: 636 tests passed; 12 packages accounted`,
+     `lint.generator: 0 issues`, every gofmt and vet leaf `pass`.
+   * G6 `make inventory-check`: exit 0 (`gate inventory: all cases pass`). `tools/test-inventory.json` unchanged, as
+     the Scope states (it lists no benchmark).
+   * G8 `make check-records`: exit 0 (`pass records`); `make markdownlint`: exit 0 (`Linting: 70 files`, `Summary:
+     0 issues`), both run after this entry was written.
+   * G9 `env GOWORK=off GOPROXY=off go mod tidy -diff` in `.` and in `cmd/mcpgen`: exit 0 and exit 0; `git diff
+     --exit-code e069dea4 -- go.mod go.sum cmd/mcpgen/go.mod cmd/mcpgen/go.sum`: exit 0.
+
+Phase 1 exit criterion: met. The benchmarks compile and run cleanly; the 10-run baseline medians are recorded with
+every spread at or under 3.4% (the 0028 K3 rule allows 10%); PL18 caught; G1, G6, G8 and G9 exit 0.
+
+### Deviation, 2026-12-27: Phase 1, benchmark wiring copied instead of built over `streamEnds`
+
+Found in the Phase 1 pass 1 code review: PLAN Phase 1 step 2 says `BenchmarkStreamLargeImageCall` runs "over
+`streamEnds`". `streamEnds` (`mcp/oversize_test.go:51-64`) takes `*testing.T`, which a benchmark cannot supply, and
+changing it would edit a file outside Phase 1's scope. Decision: the benchmark keeps its own local helper
+(`streamLargePair`) that repeats the same wiring (`transport.IO` over two `io.Pipe` pairs with one shared `*Limits`).
+The reviewer confirmed the wiring matches `streamEnds` exactly (`transport.IO` copies the `*Limits`). Files added to
+scope: none. The MADR is unchanged: no decision or asserted fact moves.
+
+### Phase 1, pass 2 (2026-12-27)
+
+Run at `3afe946` plus pass 1's files and this pass's edits, on this macOS machine only (`run-heavy`). Owner approval:
+the owner's 2026-12-27 answer "Yes, all v0.2.2 phases (Recommended)" covers every v0.2.2 phase of this PLAN, not Phase 0
+only; the Owner approval entry's narrower wording (Phase 0, later phases on "do phase N") is superseded by it. Pass 2
+fixes the code review's findings; no production file changed.
+
+1. Important (`stream_bench_test.go`, round trip): only a read error released the pipe, so a writer that refused before
+   writing (a recorded failure, or a `limits.check` rejection) left `Read` blocked forever (the reviewer saw `fatal
+   error: all goroutines are asleep - deadlock!` with no FAIL line). Fixed: `streamBenchPair` keeps the `*io.PipeWriter`
+   and the writer goroutine calls `CloseWithError(err)` on it when `Write` fails, so the reader returns that error and
+   the benchmark fails as `FAIL stream round trip <n> bytes: write: <err>`.
+2. Minor (`stream_bench_test.go`): the payload was all `"A"` and only the length plus 128 bytes were compared. The frame
+   body is now a deterministic varied pattern of 64 JSON-safe characters (`streamBenchAlphabet`, index `(i*7+i/61)`),
+   and the delivered frame is compared in full with `bytes.Equal`. Medians re-recorded (below): they moved by about 2%
+   or less, inside the spreads.
+3. Minor (`mcp/stream_large_bench_test.go`): `context.Background()` at the two connects and the calls is replaced by
+   `streamLargeDeadline(b)`, which mirrors `consumerDeadline` (the binary's timeout less 5 s, the whole timeout when
+   that leaves nothing, else 10 minutes; `testing.B` has no `Deadline` method, so it reads the `test.timeout` flag),
+   so a later-phase stall fails with a named FAIL instead of hanging. It is a hang guard, never a speed assertion.
+4. Records: the wiring deviation above; `internal/transporthandle/stream_bench_test.go` added to Phase 2's Scope row
+   (it calls `newFrameReader` at `:43`); a Phase 4 step 1 note that `scripts/bench_medians.py` merges samples across
+   logs, so each log is summarised separately.
+5. Baseline re-record: `run-heavy -- env GOWORK=off go test -run '^$' -bench BenchmarkStream -benchmem -count 10
+   ./internal/transporthandle ./mcp` to `<scratch>/bench-0029-phase1-pass2.log`: exit 0. `python3 -B
+   scripts/bench_medians.py <that log>`: exit 0, no `NOISY` line. These supersede pass 1's table:
+
+   | Benchmark | ns/op (spread) | B/op (spread) | allocs/op (spread) |
+   | :--- | ---: | ---: | ---: |
+   | `BenchmarkStreamFrameRoundTrip1MiB` | 13,994,385.5 (3.3%) | 21,262,632.5 (0.0%) | 303 (1.0%) |
+   | `BenchmarkStreamFrameRoundTrip20MiB` | 276,095,078.5 (2.6%) | 547,402,880 (0.0%) | 348 (1.4%) |
+   | `BenchmarkStreamLargeImageCall` | 424,266,034.5 (1.9%) | 725,848,454.5 (2.7%) | 4,037 (2.4%) |
+
+6. Plants, on a scratch clone of HEAD with the pass-2 benchmark file copied in (`-benchtime 1x -timeout 60s`):
+   * PL18 (frame limit 16 MiB): exit 1; the 1 MiB case passed; the 20 MiB case failed with `FAIL stream round trip
+     20971520 bytes: delivered 102 bytes, sent 20971521: "{\"error\":{\"code\":-32603,\"message\":\"result exceeds the
+     transport frame limit\"},\"i"`. Caught.
+   * Writer-failure plant (`writer.failure.Fail(errors.New("planted writer failure"))` before the first write): exit 1;
+     both cases failed with `FAIL stream round trip <n> bytes: write: planted writer failure`, no deadlock. Caught.
+7. Gates (this macOS machine):
+   * G1 `make pre-add-check`: the first run (exit 1) failed in `unit.generator` `TestRepairA11ActualProduct` with
+     `qualify: source changed during qualification` because this pass edited this PLAN while the gate ran; no code
+     failure. Re-run with the tree untouched: exit 0 (398 s; `unit.runtime: 3197 tests passed`, `lint.runtime: 0
+     issues`, `lint.generator: 0 issues`). Recorded as a pass-2 process finding: do not edit records during G1.
+   * G6 `make inventory-check`: exit 0 (`gate inventory: all cases pass`).
+   * G9 `go mod tidy -diff` in `.` and `cmd/mcpgen`: exit 0 and exit 0; `git diff --exit-code e069dea4 -- go.mod go.sum
+     cmd/mcpgen/go.mod cmd/mcpgen/go.sum`: exit 0.
+   * G8 `make check-records`: exit 0 (`pass records`); `make markdownlint`: exit 0 (`pass markdown`), both run after
+     this entry was written (the entry's own text is not touched by a later gate).
+
+Phase 1 exit criterion (unchanged): met after pass 2.
