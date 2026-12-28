@@ -68,8 +68,9 @@ Exit criterion: every cited line matches or its drift is recorded; D1's baseline
 Build in a fresh scratch clone of `main`, branch `winfix-p1`, one commit; the live tree is not edited.
 
 1. W1, W2: add `write_lf(path, text)` (`path.write_text(text, newline="\n")`) in a small shared module that both test
-   files import; replace `commit_files`'s write and the ten direct Makefile sites; read-modify-write sites read with
-   `newline=""`. Add `FixtureMakefilesAreLF`.
+   files import; replace `commit_files`'s write and the ten direct Makefile sites; ~~read-modify-write sites read with
+   `newline=""`~~ (corrected pass 4: they keep `read_text()`, which already normalises CRLF to LF; the write is
+   `write_lf`). Add `FixtureMakefilesAreLF`.
 2. W3, W4: in `runner_test.go` add a test-only context type whose `Done` closes when the pid file and the first
    heartbeat both exist (a bounded poll of those files, ended by the hang guard) and whose `Err()` returns
    `context.DeadlineExceeded`; call `runCommandContext` with it; keep the 124 and "qualification command timed out"
@@ -208,6 +209,55 @@ on scratch copies, both caught: PW11 fails "read-only directory left the snapsho
 reported); PW12 fails because stdin is no longer bytes. PW1 to PW5, PW3c, PW7 and PW8 re-run: all caught. One test
 assertion was corrected before its first green run (the unremovable-file report also lists the directory that stays
 non-empty, so two entries, not one); no assertion was loosened.
+
+### Phase 1, pass 4 (2026-12-28)
+
+Owner ruling on the code review of `ce27e09`: "Pass 4: fix all (Recommended)". New and amended MADR rows: W11a, W13 to
+W16 (see its pass 4 amendment). Fixes, each test seen red before green or red under its plant:
+
+1. `runCommandContext` timeout (review finding 1, W14): `TestRepairA11RunnerAppliesItsTimeout` runs a helper that never
+   exits with a 1 ns timeout and a parent cancelled only by the hang guard; no clock decides it.
+2. `remove_tree` (finding 2, W11a): open, scandir and lstat failures restore access and re-run the removal of that path
+   once; the handler catches everything and records `<path>: <reason>`; a missing path is not a failure.
+3. Symlink (finding 3, W11a): access is restored only inside the snapshot, never through a symlink or junction (`lstat`
+   first, `follow_symlinks=False` where supported). On Windows `os.chmod` only toggles the read-only flag; the `lstat`
+   check skips symlinks there too.
+4. Lock (finding 2, W13): `try / except / finally: lock.unlink()` around the snapshot removal.
+5. CRLF (finding 4, W16): `_refuse_crlf` names the W7 reason in `inspect` and `rollback`.
+6. Cancel wiring (finding 5, W15): `TestRepairA11RunnerCancelsOnTheOutputLimit` with a helper that ignores its failed
+   write and never exits.
+7. Record text (finding 6): the W2 row and step 1 corrected (`read_text()`, not `newline=""`).
+
+Plants on scratch copies of the clone (`plants34.py` in the session scratch), every one caught; the new ones:
+
+| Plant | Failure seen |
+| --- | --- |
+| PW13 | `TestRepairA11RunnerAppliesItsTimeout`: "the timeout argument was not applied: the helper ran until the hang guard" |
+| PW14a, PW14b | `test_directory_without_the_read_bit_is_removed`: removal reported instead of done |
+| PW15 | `test_lock_is_released_when_snapshot_removal_raises` errors; the lock is left |
+| PW16 | `test_a_symlink_is_never_chmodded_through`: "448 != 320 ... chmodded through the symlink" |
+| PW17 | `test_rollback_names_crlf`: "Makefile changed during application; nothing published" |
+| PW18 | `test_inspect_names_crlf_when_there_is_no_managed_section`: reported `missing` |
+| PW19 | `TestRepairA11RunnerCancelsOnTheOutputLimit`: "the output limit did not cancel the command" (PW3c is now also caught here) |
+
+PW1 to PW5, PW3c, PW7, PW8, PW11 and PW12 re-run: all caught (PW3a "did not start child"; PW3b "left a child running"; PW4 "did not
+start its child within the hang guard"; PW5 names `GO_MCP_REVIVE`; PW7 "found" text instead of the reason; PW8 "apply
+wrote a carriage return"; PW11 four `TestW11ScratchRemoval` failures; PW12 "stdin went through text mode").
+
+Deviation found by the Windows gate, fixed in the same pass (a test fault, not production): two of the new tests
+asserted POSIX behaviour. The "cannot be restored" test assumed mode `0o300` makes a directory unreadable (Windows has
+no read bit), and the symlink test compared the mode to a literal `0o500` (Windows reports `0o555`). The first now skips
+where `os.listdir` of the sealed directory succeeds; the second compares to the mode the host reports. No assertion was
+loosened on a host where it applies.
+
+Gates, pass 4:
+
+* This macOS machine, `make pre-add-check` through `run-heavy`: exit 0; `make check-records` and `make markdownlint`: exit 0.
+* Linux machine (`run-on-host --host <linux-host> --race --with-git`): the three script suites, 87 tests OK;
+  `GOMAXPROCS=2 go test -race -count=50` of the four runner tests: ok.
+* Native Windows laptop: the three script suites, 87 tests OK (1 skipped: the unreadable-directory report test, where the
+  host has no directory read bit); the four runner tests at `-count=5`: ok. The first Windows run failed those two tests
+  (the deviation above); the second passed.
 
 ### Deviations (open)
 

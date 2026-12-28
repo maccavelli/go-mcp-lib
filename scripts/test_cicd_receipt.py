@@ -368,6 +368,16 @@ class TestCI07FleetLifecycle(unittest.TestCase):
                 self.assertFalse((state / "preflight.lock").exists(), "FAIL lock not released")
                 control(f"ci07-{outcome}", "readiness refused; evidence retained")
 
+    def test_lock_is_released_when_snapshot_removal_raises(self):
+        """0034 W13: a stale preflight.lock blocks every later run, so the lock goes even if the removal raises."""
+        with tempfile.TemporaryDirectory(prefix="mcp-w14-") as temporary:
+            runner = PreflightFake(fixture_profile())
+            with patch.object(preflight, "remove_tree", side_effect=TypeError("handler bug")):
+                code, output, repo, commit, state = self.run_preflight(temporary, runner)
+            self.assertFalse((state / "preflight.lock").exists(), "FAIL a raising removal left the lock behind")
+            self.assertIn("WARN preflight: could not remove", output)
+            self.assertIn("handler bug", output)
+
     def test_cancellation_cleans_owned_resources(self):
         with tempfile.TemporaryDirectory(prefix="mcp-ci07-") as temporary:
             runner = PreflightFake(fixture_profile(), raise_for="linux-standalone")
@@ -439,6 +449,81 @@ class TestW11ScratchRemoval(unittest.TestCase):
             finally:
                 if scratch.exists():
                     os.chmod(scratch / "role/locked", stat.S_IRWXU)
+
+    def test_directory_without_the_read_bit_is_removed(self):
+        # POSIX: rmtree cannot open or list such a directory; the handler must restore access and re-run the removal,
+        # not call the failed `os.open(name)` again (a TypeError that escaped and left the preflight lock behind).
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            scratch = Path(temporary) / "mcp-preflight-x"
+            (scratch / "role/sealed/inner").mkdir(parents=True)
+            (scratch / "role/sealed/inner/f").write_text("x")
+            (scratch / "role/sealed/g").write_text("x")
+            os.chmod(scratch / "role/sealed", stat.S_IWRITE | stat.S_IEXEC)
+            try:
+                failed = preflight.remove_tree(scratch)
+                self.assertEqual(failed, [], "FAIL an unreadable directory was reported instead of removed")
+                self.assertFalse(scratch.exists(), "FAIL unreadable directory left the snapshot behind")
+            finally:
+                if (scratch / "role/sealed").exists():
+                    os.chmod(scratch / "role/sealed", stat.S_IRWXU)
+
+    def test_an_unreadable_directory_that_cannot_be_restored_is_reported_not_raised(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            scratch = Path(temporary) / "mcp-preflight-x"
+            (scratch / "sealed").mkdir(parents=True)
+            (scratch / "sealed/f").write_text("x")
+            os.chmod(scratch / "sealed", stat.S_IWRITE | stat.S_IEXEC)
+            try:
+                try:
+                    os.listdir(scratch / "sealed")
+                except PermissionError:
+                    pass
+                else:  # Windows, or running as root: the mode does not make the directory unreadable
+                    self.skipTest("host does not enforce a directory read bit")
+                with patch("os.chmod", side_effect=PermissionError("not the owner")):
+                    failed = preflight.remove_tree(scratch)
+                self.assertTrue(failed, "FAIL an unremovable tree was not reported")
+                self.assertTrue(all(isinstance(line, str) for line in failed), failed)
+            finally:
+                if (scratch / "sealed").exists():
+                    os.chmod(scratch / "sealed", stat.S_IRWXU)
+
+    def test_a_symlink_is_never_chmodded_through(self):
+        # If unlinking the `.cache/prepared` link fails, the handler must not change the mode of the directory the link
+        # points at (the real repository). Windows: os.chmod there only toggles the read-only flag; the lstat check
+        # still skips a symlink, and a host that cannot create one skips this test.
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            outside = Path(temporary) / "outside"
+            outside.mkdir()
+            (outside / "keep").write_text("precious")
+            os.chmod(outside, stat.S_IREAD | stat.S_IEXEC)
+            scratch = Path(temporary) / "mcp-preflight-x"
+            (scratch / "role/.cache").mkdir(parents=True)
+            try:
+                os.symlink(outside, scratch / "role/.cache/prepared", target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                os.chmod(outside, stat.S_IRWXU)
+                self.skipTest(f"host cannot create a symlink: {exc}")
+            mode = stat.S_IMODE(outside.stat().st_mode)  # as the host reports it (Windows maps it to 0o555)
+            real, calls = os.unlink, []
+
+            def refuse_the_link_once(path, *args, **kwargs):
+                if str(path).endswith("prepared") and not calls:
+                    calls.append(path)
+                    raise PermissionError("link held")
+                return real(path, *args, **kwargs)
+
+            try:
+                with patch("os.unlink", side_effect=refuse_the_link_once):
+                    failed = preflight.remove_tree(scratch)
+                self.assertTrue(calls, "FAIL the fixture never refused the link: the test proves nothing")
+                self.assertEqual(stat.S_IMODE(outside.stat().st_mode), mode, "FAIL the handler chmodded through the symlink")
+                self.assertNotEqual(mode & stat.S_IWRITE, stat.S_IWRITE, "FAIL the fixture's directory was never restricted")
+                self.assertEqual((outside / "keep").read_text(), "precious")
+                self.assertEqual(failed, [])
+                self.assertFalse(scratch.exists())
+            finally:
+                os.chmod(outside, stat.S_IRWXU)
 
     def test_what_cannot_be_removed_is_reported(self):
         with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:

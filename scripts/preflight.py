@@ -200,10 +200,14 @@ def preflight(root: Path, *, state: Path | None = None, runner=None, clock=time.
         summary["errors"] = summary.get("errors", []) + [f"preflight aborted: {exc}"]
         return _finish(summary, run_dir, 1)
     finally:
-        if scratch is not None:
-            for leftover in remove_tree(scratch):
-                print(f"WARN preflight: could not remove {leftover}")
-        lock.unlink()
+        try:
+            if scratch is not None:
+                for leftover in remove_tree(scratch):
+                    print(f"WARN preflight: could not remove {leftover}")
+        except Exception as exc:  # reported, never raised past the lock release below (0034 W13)
+            print(f"WARN preflight: could not remove {scratch}: {exc}")
+        finally:
+            lock.unlink()
 
 
 def remove_tree(root: Path) -> list[str]:
@@ -213,22 +217,50 @@ def remove_tree(root: Path) -> list[str]:
     `ignore_errors=True` left both behind silently. Returns what still could not be removed, with the reason.
     """
     failed: list[str] = []
+    tried: set[tuple[str, str]] = set()
+    # Functions that read a directory: re-running the call is not the retry, the removal of that path is.
+    reading = (os.open, os.scandir, os.lstat, os.listdir)
+
+    def restore(target: Path) -> None:
+        """Make `target` owner-accessible, never through a symlink or junction, and only inside `root`."""
+        if target != root and root not in target.parents:
+            return
+        try:
+            info = target.lstat()
+            if stat.S_ISLNK(info.st_mode) or os.path.isjunction(target):
+                return
+            if os.chmod in os.supports_follow_symlinks:
+                os.chmod(target, stat.S_IRWXU, follow_symlinks=False)
+            else:
+                os.chmod(target, stat.S_IRWXU)
+        except (OSError, NotImplementedError):
+            pass
 
     def retry(function, name, error: BaseException) -> None:
-        entry = Path(name)
-        for target in (entry, entry.parent):
-            if target == root or root in target.parents:
-                try:
-                    os.chmod(target, stat.S_IRWXU)
-                except OSError:
-                    pass
+        if isinstance(error, FileNotFoundError):
+            return  # already gone: an earlier retry removed it
         try:
-            function(name)
-        except OSError as exc:
+            entry = Path(name)
+            restore(entry.parent)
+            restore(entry)
+            if function in reading:
+                if (function.__name__, name) in tried:
+                    failed.append(f"{name}: {error}")
+                    return
+                tried.add((function.__name__, name))
+                shutil.rmtree(name, onexc=retry)
+            else:
+                function(name)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:  # the handler never raises: a failure is reported with its path
             failed.append(f"{name}: {exc}")
 
-    if root.exists():
-        shutil.rmtree(root, onexc=retry)
+    try:
+        if root.exists():
+            shutil.rmtree(root, onexc=retry)
+    except Exception as exc:
+        failed.append(f"{root}: {exc}")
     return failed
 
 

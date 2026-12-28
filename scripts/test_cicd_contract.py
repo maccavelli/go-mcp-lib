@@ -292,6 +292,45 @@ class TestLC02CRLFRefusal(unittest.TestCase, ScaffoldFixture):
             control("lc02-crlf-makefile", reason)
 
 
+class TestLC02CRLFNamedEverywhere(unittest.TestCase, ScaffoldFixture):
+    """0034 W16: inspect and rollback name the CRLF reason too, not "missing" or "changed during application"."""
+
+    reason = "Makefile has CRLF line endings; the managed section is byte-exact LF"
+
+    @staticmethod
+    def to_crlf(makefile: Path) -> None:
+        makefile.write_bytes(makefile.read_bytes().replace(b"\n", b"\r\n"))
+
+    def test_inspect_names_crlf_when_there_is_no_managed_section(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w17-") as temporary:
+            root, state = self.make(temporary)
+            text = (root / "Makefile").read_text()
+            write_lf(root / "Makefile", text.replace(cicd_scaffold.section(text), ""))
+            self.to_crlf(root / "Makefile")
+            before = tree_state(root)
+            report = cicd_scaffold.inspect(root, state=state)
+            self.assertEqual(report["status"], "invalid", f"FAIL CRLF Makefile without a section reported as {report['status']}")
+            self.assertIn(self.reason, report["error"])
+            self.assertEqual(tree_state(root), before, "FAIL inspect wrote")
+            control("w17-inspect-crlf", report["error"])
+
+    def test_rollback_names_crlf(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w17-") as temporary:
+            root, state = self.make(temporary)
+            upgraded = cicd_scaffold.TEMPLATES["1.0.0"].replace("cicd-inspect", "cicd-inspect cicd-report")
+            templates = {**cicd_scaffold.TEMPLATES, "1.1.0": upgraded}
+            with patch.dict(cicd_scaffold.TEMPLATES, templates), \
+                    patch.object(cicd_scaffold, "MIGRATIONS", {("1.0.0", "1.1.0"), ("1.1.0", "1.0.0")}):
+                cicd_scaffold.migrate(root, "1.1.0", state=state)
+                self.to_crlf(root / "Makefile")
+                before = tree_state(root)
+                with self.assertRaises(cicd_scaffold.ScaffoldError) as error:
+                    cicd_scaffold.rollback(root, state=state)
+                self.assertEqual(str(error.exception), self.reason)
+                self.assertEqual(tree_state(root), before, "FAIL a refused CRLF rollback wrote")
+                control("w17-rollback-crlf", self.reason)
+
+
 class TestLC02ApplyWritesLF(unittest.TestCase, ScaffoldFixture):
     """0034 W10: a real apply writes byte-exact LF even where text mode translates newlines (Windows)."""
 

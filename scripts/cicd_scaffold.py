@@ -34,6 +34,9 @@ TEMPLATES = {
 MIGRATIONS: set[tuple[str, str]] = set()
 
 
+CRLF_REASON = "Makefile has CRLF line endings; the managed section is byte-exact LF"
+
+
 class ScaffoldError(Exception):
     """A named refusal; nothing unreported was published."""
 
@@ -154,6 +157,13 @@ def read_base(path: Path) -> bytes | None:
     return path.read_bytes() if path.exists() else None
 
 
+def _refuse_crlf(root: Path) -> None:
+    """Name a CRLF Makefile before a text read normalises it away (0034 W7, W16)."""
+    body = read_base(root / "Makefile")
+    if body is not None and b"\r\n" in body:
+        raise ScaffoldError(CRLF_REASON)
+
+
 def _diff(expected: str, actual: str, name: str) -> str:
     return "".join(difflib.unified_diff(expected.splitlines(True), actual.splitlines(True),
                                         f"{name} (managed)", f"{name} (working tree)"))
@@ -168,7 +178,7 @@ def _desired(root: Path, version: str | None, history: list | None = None) -> tu
     if base["Makefile"] is None:
         raise ScaffoldError("Makefile missing; the scaffold composes an existing Make entry point")
     if b"\r\n" in base["Makefile"]:
-        raise ScaffoldError("Makefile has CRLF line endings; the managed section is byte-exact LF")
+        raise ScaffoldError(CRLF_REASON)
     text = base["Makefile"].decode()
     errors = ownership_errors(text)
     if errors:
@@ -198,6 +208,7 @@ def inspect(root: Path, state: Path | None = None) -> dict:
     try:
         record = load_record(root)
         makefile = safe_path(root, "Makefile")
+        _refuse_crlf(root)
         text = makefile.read_text() if makefile.exists() else ""
         if record is None or section(text) is None:
             return {"status": "missing", "diff": _diff("", TEMPLATES[CURRENT], "Makefile")}
@@ -307,6 +318,7 @@ def rollback(root: Path, state: Path | None = None) -> dict:
     prior = record["history"][-1]
     if (record["scaffold-version"], prior["scaffold-version"]) not in MIGRATIONS:
         raise ScaffoldError(f"unsupported migration from {record['scaffold-version']} to {prior['scaffold-version']}")
+    _refuse_crlf(root)
     text = (root / "Makefile").read_text()
     current = section(text)
     if current is None or sha256(current) != record["sections"][0]["sha256"]:

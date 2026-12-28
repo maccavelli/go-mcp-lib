@@ -41,6 +41,13 @@ func TestRepairA11BoundedRunner(t *testing.T) {
 					return
 				}
 			}
+		case "hang":
+			time.Sleep(5 * time.Minute)
+		case "spamhold":
+			// Ignores a failed write and never exits by itself: only the runner's
+			// cancel on the output limit, or its timeout, can end it.
+			_, _ = fmt.Fprint(os.Stdout, strings.Repeat("x", 8192))
+			time.Sleep(5 * time.Minute)
 		default:
 			t.Fatalf("FAIL unknown helper mode %s", mode)
 		}
@@ -93,6 +100,56 @@ func TestRepairA11BoundedRunner(t *testing.T) {
 	code, output = runCommand(os.Args[0], []string{modeKey + "=spam"}, "", []string{"-test.run=^TestRepairA11BoundedRunner$"}, hangGuard(t), 4096)
 	if code != 125 || !strings.Contains(output, "qualification command output limit exceeded") {
 		t.Errorf("FAIL compiler output limit not enforced: %d %s", code, output)
+	}
+}
+
+// guardedParent returns a parent context that is cancelled (Canceled, never
+// DeadlineExceeded) when the hang guard fires, and a flag that says it did. The
+// legs below decide on events: an expired timeout argument, or the output-limit
+// cancel. If the code under test fails to act, only the guard ends the command,
+// and the flag, not the clock, fails the test.
+func guardedParent(t *testing.T) (context.Context, *atomic.Bool) {
+	t.Helper()
+	parent, cancel := context.WithCancel(context.Background())
+	fired := &atomic.Bool{}
+	timer := time.AfterFunc(hangGuard(t), func() {
+		fired.Store(true)
+		cancel()
+	})
+	t.Cleanup(func() {
+		timer.Stop()
+		cancel()
+	})
+	return parent, fired
+}
+
+// TestRepairA11RunnerAppliesItsTimeout pins that runCommandContext applies the
+// timeout argument itself (not only a parent's deadline). The timeout has already
+// expired when the command is built, so the outcome is decided by that argument
+// and no race: a helper that never exits is reported as 124. A runner that
+// ignores the argument leaves the helper running until the hang guard fires.
+func TestRepairA11RunnerAppliesItsTimeout(t *testing.T) {
+	parent, guarded := guardedParent(t)
+	code, output := runCommandContext(parent, os.Args[0], []string{"MCP_QUALIFICATION_TEST_MODE=hang"}, "", []string{"-test.run=^TestRepairA11BoundedRunner$"}, time.Nanosecond, 4096)
+	if guarded.Load() {
+		t.Fatalf("FAIL the timeout argument was not applied: the helper ran until the hang guard: %d %s", code, output)
+	}
+	if code != 124 || !strings.Contains(output, "qualification command timed out") {
+		t.Fatalf("FAIL expired timeout not reported as a timeout: %d %s", code, output)
+	}
+}
+
+// TestRepairA11RunnerCancelsOnTheOutputLimit pins that the log's cancel is the
+// command's own: a helper that ignores its failed write and never exits is ended
+// by the limit, with no timeout and no guard involved.
+func TestRepairA11RunnerCancelsOnTheOutputLimit(t *testing.T) {
+	parent, guarded := guardedParent(t)
+	code, output := runCommandContext(parent, os.Args[0], []string{"MCP_QUALIFICATION_TEST_MODE=spamhold"}, "", []string{"-test.run=^TestRepairA11BoundedRunner$"}, 2*hangGuard(t), 4096)
+	if guarded.Load() {
+		t.Fatalf("FAIL the output limit did not cancel the command: it ran until the hang guard: %d %s", code, output)
+	}
+	if code != 125 || !strings.Contains(output, "qualification command output limit exceeded") {
+		t.Fatalf("FAIL output limit not reported: %d %s", code, output)
 	}
 }
 
