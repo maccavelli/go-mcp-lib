@@ -35,7 +35,7 @@ func pinnedModel(t *testing.T) (*model.Model, *sdkmap.Result) {
 	for name := range m.Definitions {
 		names = append(names, name)
 	}
-	dispositions, err := sdkmap.Build("2026-07-28", dir, "v1.8.0", names)
+	dispositions, err := sdkmap.Build("2026-07-28", dir, "v1.9.1", names)
 	if err != nil {
 		t.Fatalf("FAIL sdkmap: %v", err)
 	}

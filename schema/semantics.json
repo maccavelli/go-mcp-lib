@@ -60,7 +60,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/CompleteRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.CompleteParams"
     },
     {
@@ -82,7 +82,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ElicitRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ElicitParams"
     },
     {
@@ -104,7 +104,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/CancelledNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.CancelledParams"
     },
     {
@@ -127,7 +127,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/LoggingMessageNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.LoggingMessageParams"
     },
     {
@@ -149,7 +149,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ProgressNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ProgressNotificationParams"
     },
     {
@@ -171,7 +171,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/PromptListChangedNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.PromptListChangedParams"
     },
     {
@@ -193,7 +193,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ResourceListChangedNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ResourceListChangedParams"
     },
     {
@@ -215,7 +215,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ResourceUpdatedNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ResourceUpdatedNotificationParams"
     },
     {
@@ -237,7 +237,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/SubscriptionsAcknowledgedNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.SubscriptionsAcknowledgedParams"
     },
     {
@@ -259,7 +259,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ToolListChangedNotification",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ToolListChangedParams"
     },
     {
@@ -281,7 +281,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/GetPromptRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.GetPromptParams"
     },
     {
@@ -303,7 +303,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/ListPromptsRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ListPromptsParams"
     },
     {
@@ -325,7 +325,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/ListResourcesRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ListResourcesParams"
     },
     {
@@ -347,7 +347,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/ReadResourceRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ReadResourceParams"
     },
     {
@@ -369,7 +369,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/ListResourceTemplatesRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ListResourceTemplatesParams"
     },
     {
@@ -392,7 +392,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/ListRootsRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ListRootsParams"
     },
     {
@@ -415,7 +415,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/CreateMessageRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.CreateMessageParams"
     },
     {
@@ -437,7 +437,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/DiscoverRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.DiscoverParams"
     },
     {
@@ -459,7 +459,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/SubscriptionsListenRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.SubscriptionsListenParams"
     },
     {
@@ -481,7 +481,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": false,
       "schema-pointer": "#/$defs/CallToolRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.CallToolParamsRaw"
     },
     {
@@ -503,7 +503,7 @@
       "retry-policy": "caller-controlled; no automatic retries",
       "retry-safe": true,
       "schema-pointer": "#/$defs/ListToolsRequest",
-      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go",
+      "sdk-reference": "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go",
       "sdk-symbol": "mcp.ListToolsParams"
     }
   ],

@@ -2,12 +2,12 @@
   "files": {
     "go.mod": {
       "bytes": 535,
-      "sha256": "a1dd59bd6f4d816ed860dd91d9c5fb5985924e8bd05f9a449232f5e144f671a9",
+      "sha256": "84777e31fd6fcca4943be9d2ee812bcdace84dd6c7de1258eadbdc92997cc7b0",
       "version": 0
     },
     "go.sum": {
       "bytes": 2555,
-      "sha256": "b449832c22de76bfeef6d661708595e42eb5a47efd25b8755ef80cfe6f5adf5a",
+      "sha256": "f07061c12c459594f8379137577286464ff7ba3bf25faf8cf112dc9075565451",
       "version": 0
     },
     "schema/inputs/2026-07-28/manifest.json": {
@@ -22,17 +22,17 @@
     },
     "schema/sdk-map.json": {
       "bytes": 31383,
-      "sha256": "e1cd0b6d4a2d74b0a9230445feb49d461077a193d9a443579f615692dc0e00b9",
+      "sha256": "af4e8d582d7bfaaded6d379db3a0810531a764b24b2ebe0d29a58f92b64c9608",
       "version": 2
     },
     "schema/semantics.json": {
       "bytes": 29106,
-      "sha256": "d30bc3e2bc9991e33086fb90a8e0059db219f6e54564660091b44e0ff41f5a82",
+      "sha256": "563ff32a503cc795acda114b30575582e1318d1976b8fd7c5ab1b043c30331fc",
       "version": 2
     },
     "tools/versions.json": {
       "bytes": 2450,
-      "sha256": "a10debcd22b0e2b4bcb9070443c4e232630a6623dd142f74e30618379691bcb0",
+      "sha256": "ea70a21d2cf2337fe5c3cf96f5634dce67f9825a4668160bcba4afcfa0511e78",
       "version": 0
     }
   },

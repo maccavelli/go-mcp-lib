@@ -11,7 +11,9 @@ Associated MADR: [0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](0032-MADR-move-the-
 ## Goal
 
 go-mcp-lib's `main` requires go-sdk `v1.9.1`, every gate passes, and `v0.3.0` (U31) is on the module proxy, by the
-fastest safe route: one build phase, one pre-push certification. Every decided row maps to a check, each plant is seen
+fastest safe route: one build phase, one pre-push certification. (Amended 2026-12-27, owner: "include completing P 3-5,
+then ship it v0.3.0": `v0.3.0` is tagged after 0029's first-PLAN Phases 3 to 5 complete and carries them; the bump's
+push and its three-host run are unchanged.) Every decided row maps to a check, each plant is seen
 failing, and nothing outside the Scope list changes.
 
 ## Scope
@@ -154,8 +156,9 @@ failure reported to the owner.
    in its cap, stated).
 2. The pre-push disclosure guard over the outgoing commits. The owner pushes `main` on a per-turn word; `verify` must be
    green on the pushed commit, macOS jobs included, before a tag.
-3. Prerequisite 2 holds (0029, 0030 and 0031 relabelled). The owner tags `v0.3.0` on a per-turn word and pushes it.
-   Check the tag peels to the bump commit on `origin` and `go list -m github.com/maccavelli/go-mcp-lib@v0.3.0`
+3. Prerequisite 2 holds (0029, 0030 and 0031 relabelled). (Amended 2026-12-27, U31 scope ruling: this step waits until
+   0029's first-PLAN Phases 3 to 5 are on `main`.) The owner tags `v0.3.0` on a per-turn word and pushes it.
+   Check the tag peels to ~~the bump commit~~ a commit holding the bump and 0029 Phases 3 to 5 on `origin` and `go list -m github.com/maccavelli/go-mcp-lib@v0.3.0`
    resolves on `proxy.golang.org`.
 4. Tell the coordinator: adopters (mcp-server-duckduckgo `v0.2.1`, the magictools fleet module `v0.2.0`) move in their
    own records (U29), with the consumer notes below; 0029 Phase 3 resumes on the bumped `main` (U25) and releases as
@@ -347,3 +350,153 @@ the live checkout: exit codes recorded in the hand-back. No code changed; nothin
 staging list in the scratch directory.
 
 Exit criterion met: every premise holds, recorded; one deviation, recorded.
+
+### Phase 1, pass 1 (2026-12-27)
+
+Owner's words, quoted: "Approve, build Phases 0-2 (Recommended)"; "fast track go-sdk 1.9.1"; and the release-scope
+ruling "include completing P 3-5, then ship it v0.3.0" (U31 amended in the MADR and in this PLAN's Goal and Phase 2
+step 3). Built in a fresh scratch clone at `main` `33a2053`, branch `sdk191-p1`, one commit; the live tree was not
+touched (U28).
+
+**Rows built.**
+
+* U1: `go get github.com/modelcontextprotocol/go-sdk@v1.9.1` and `go mod tidy` (both exit 0): `go.mod` 1 line, `go.sum`
+  2 lines; nothing else moved.
+* U5: `--sdk <version>` in `scripts/refresh_generation_pins.py` (`plan_sdk`, `SDK_PIN_SITES` with 14 sites,
+  `SDK_GENERATED_SITES`, the completeness scan, `check_sdk_api`, `check_sdk_published`); four cases in
+  `scripts/test_refresh_generation_pins.py` (`SdkRefreshTests`), red against the unchanged refresher
+  (`AttributeError: module 'refresh_generation_pins' has no attribute 'SDK_MODULE'`), then green with the existing
+  cases (10 tests, `OK`). `sdk-move` also pins the SDK context the generator's audit computed (`708564be…`).
+* U2, U3, U4, U23: the mode run `--base 33a2053 --label 0032 --sdk v1.9.1` under the heavy-run queue on this macOS
+  machine, exit 0: "identities refreshed; six native-target compile reports passed; published and checked; SDK pin
+  sites rewritten and no old-version site remains". The printed `api.json` diff names only `Annotations` (three
+  targets: `underlying` gains `hasPriority bool`; four pointer methods and a value `MarshalJSON`) and
+  `ResourceContents` (three targets: a pointer `MarshalJSON`); `check_sdk_api` refused anything else, identity fields
+  included. Changed: U4's list exactly, plus U3's and U2's files; `git diff --name-only 33a2053 -- 'protocol/*.go'` is
+  empty.
+* U6: `modernResult` and `asksForInput` in `mcp/middleware_bridge.go`, the two comments; new
+  `mcp/result_label_test.go` (`TestMiddlewareResultLabelsMultiRoundTrip`, modern and legacy). After U6 the only
+  failing `mcp` test was U21's, as step 5 expects.
+* U21: `ClientOptions.ListenFailed` (`mcp/client.go`), `mcp/listen_failure.go` (`ListenFailure`,
+  `listenFailureReporter`), the registration after `withoutResponseCache`, the corrected Connect comment;
+  `mcp/connect_close_test.go` rewritten (`TestListenFailureReported` memory leg in a synctest bubble and command leg;
+  `TestConnectFailureClosesTransport` with `server/discover` refused `-32021`); `TestOwnedPublicAPI` registers
+  `ListenFailure`. `go doc -all ./mcp` against `33a2053`: exactly the field and the type.
+* U7, U20: the two tripwires rewritten to pin v1.9.1 (`json.Number("9007199254740993")`; absent params accepted).
+* U8, U9: new `mcp/sdk_defaults_test.go` (`TestPromptMissingRequiredArgument`, modern and legacy;
+  `TestClientRejectsParamlessResourceUpdated`, raw peer with the `test://barrier` barrier).
+* U10: `TestRequestBeforeInitialize` in `mcp/ping_params_test.go` (stream leg: no frame, the session ends with the era
+  guard's `missing or unsupported request revision`; legacy-HTTP leg: `-32600`).
+* U12: `TestHTTPModernCallFailureKeepsSession` in `mcp/http_failure_test.go` (deviation 2).
+* U35: new `mcp/cancel_reply_test.go` (`TestCancelledCallGetsNoReply`, both legs; `server/discover` barrier on the
+  2026-07-28 leg, `ping` on the legacy leg, per Phase 0 deviation 1).
+* U36: new `mcp/late_reply_test.go` (`TestReplyBeatsEndedContext`, `armedContext` with its `Done` channel made in the
+  bubble).
+* U13: `internal/transporthandle/http_client.go` unchanged. U22, U27: comments in `mcp/operations.go` and
+  `mcp/internal/sdkbridge/input.go` re-verified against v1.9.1 (`client.go:1240-1245`; `mrtr.go:43-45`) and rewritten
+  before the mode ran, so its completeness scan saw them. U30: the `CHANGELOG.md` entry (deviation 6).
+* Searches: `git grep -F 'go-sdk v1.8.0'` outside `docs/` and `CHANGELOG.md` prints only
+  `scripts/capture_r2_mapping.py:43` (deviation 5); `rg --hidden 'MCPGODEBUG|GODEBUG'` outside `docs/` prints nothing
+  (exit 1); `rg GetID mcp internal` prints only `mcp/subscriptions.go:161-162` (U24, U34).
+
+**Plants, each on a scratch copy, each seen failing (failure line).**
+
+* U5-A `FAIL sdk-other-require accepted`; U5-B `FAIL sdk-disposition accepted`; U5-C `FAIL sdk-missed-site accepted`;
+  U5-D `FAIL sdk-move refused: old SDK version outside SDK_PIN_SITES: mcp/doc.go:13`.
+* U6 `FAIL modern tools/call unlabelled: … jsonschema validation failed` (and `TestRoundTripToolCall`: `FAIL CallTool:
+  mcp: tool call error: request failed`).
+* U7 (`structuredcontentfloat64=1`) `FAIL pinned SDK dynamic-number behavior changed; reassess boundary`.
+* U8 `FAIL modern prompts/get without its required argument: mcp: tool call error: request failed` and the legacy leg.
+* U9 (own check removed and `allowmissingclientparams=1`) `FAIL ResourceUpdated calls = ["<nil params>"
+  "test://barrier"]`; with the own check removed and no flag the test passes, which shows go-sdk's check hides it (U9).
+* U10 stream `FAIL a request before any handshake was answered: … -32600 …`; U10 HTTP (`nopreinitinvalidrequest=1`)
+  `FAIL a legacy HTTP tools/call before initialize: … "code":0 …`.
+* U11 `FAIL prompt-plain reached the wire as &{Code:0 …}, want code -32603` (deviation 4).
+* U12 (`fatalnewprotocolerrors=1`) `FAIL plain-4xx: the call after a failed modern call: … connection terminated`.
+* U15 `FAIL flag named at mcp/zz_flag_plant.go:3`; U20 `FAIL pinned SDK absent-params premise changed`.
+* U21 `FAIL ListenFailed called 0 times, want 1`; `FAIL ListenFailed called 2 times, want 1`.
+* U34 `FAIL subscription never acknowledged`; `duplicate or mismatched acknowledgment`.
+* U35 `FAIL a frame carries cancelled id 7`.
+* U36-A (a scratch go-sdk copy by `replace`, v1.8.0's order in `call`) and U36-B: `FAIL CallTool failed on a reply that
+  was ready before its context ended: mcp: cancelled: operation cancelled` (go-mcp-lib classifies the context error, so
+  the line ends with its own wording, not `context canceled`).
+* U1, U2, U3, U4, U23: the gate run's plant section (Gates).
+
+**Deviations (2026-12-27).** None changes a decision; the MADR carries a dated note ("Phase 1 notes").
+
+1. U6's rule: go-sdk labels by `asksForInput` (non-nil `inputRequests` or a `requestState`), not by `NeedsInput()`;
+   implemented as go-sdk's rule, with an existing `resultType` kept, so the row's tests hold as written.
+2. U12's check: a JSON-RPC error answered with 200 never failed a go-sdk session, so a plant on it cannot fail. The leg
+   checks it and a plain-text 4xx, the independent failure go-sdk's flag governs; the flag plant fails the 4xx case.
+3. U1's plant: `TestPins` reads literals and passes on a `v1.9.0` clone; `mcpgen check` refuses it.
+4. U11's plant: the check that fails is `TestTypedErrorWireCodes`, not the panic test at `consumer_api_test.go:334`.
+5. U27's search also excludes U5's allowlist (`scripts/capture_r2_mapping.py`, a historical capture).
+6. U30: the entry sits under `## [Unreleased]`, stated to ship as `v0.3.0`, because `v0.3.0` now also carries 0029
+   Phases 3 to 5 and has no date; `MCPGODEBUG` is not named in it, so U15's search stays empty.
+7. U5's table: `protocol/coverage.json` and `protocol/api.json` are generator output, so the mode does not rewrite them;
+   `SDK_GENERATED_SITES` checks their counts (21 and 1) after publication.
+8. U25 not done: the 0029 records are being amended, uncommitted, in the live tree by another stream, and step 14 waits
+   for that record pass to land. The note for 0029's first PLAN, for the coordinator to add once it lands: "2026-12-27
+   (0032 U25): the go-sdk v1.9.1 move lands first. (1) R50's key table is exact at v1.9.1 (an integer above 2^53 keeps
+   its value); (2) on a 2026-07-28 stream session a call the client cancels gets no reply (0032 U35), an input to
+   'cancel ends the entry'; (3) a reply that arrived is returned even after the caller's context ended (0032 U36,
+   go-sdk #1370)."
+9. The race runs carry `-timeout` at the repository's own race bounds (`RACE_TIMEOUTS`, `scripts/gate_common.py:29`,
+   less the 60 s grace: 1,140 s for the runtime module, 2,340 s for the generator). The first Linux run of
+   `go test -race ./mcp/ ./mcp/internal/sdkbridge/` without it stopped at go test's default 10 minutes, with
+   `TestOutboundValueBound/http-json` running (2m7s in the parent test), while `mcp/internal/sdkbridge` passed.
+
+**Gates.** The pass's gate host was the native Windows laptop `pick-host` chose (`run-on-host --need any --no-wsl
+--with-git`), twice. Run 1 found the host unprepared (go-sdk `v1.9.1` not in its module cache, the pinned revive
+absent); run 2 added the repository's own `make setup-network` first. Run 2, exit status per gate:
+
+| Gate | Exit | Note |
+| :--- | :--- | :--- |
+| `make setup-network` | 0 | |
+| `make pre-add-check generate-check gate-selftest check-records markdownlint` | 2 | `test_cicd_contract.py` and `test_cicd_receipt.py` fail: "scaffold invalid: expected one dispatcher recipe through scripts/make_tasks.py; found 3"; no file they read is changed by this pass |
+| `go test ./...` (root) | 0 | |
+| `go test ./...` (`cmd/mcpgen`) | 1 | `TestRepairA11ActualProduct` "actual product requires the gate-selected pinned linter"; `TestCLIChildBudgetExhaustionIsReported` budget timings; neither file is changed by this pass |
+| `python3 scripts/test_refresh_generation_pins.py` | 0 | 10 tests |
+| `golangci-lint run ./...`, `GOOS` darwin, linux, windows, both modules | 0 (six runs) | |
+| `go mod tidy`; `go.mod` and `go.sum` hashes unchanged | 0 | |
+| plants (every row's, U1 to U36-B) | 0 | all caught; U9's own-check-only run passes as U9 predicts |
+
+This macOS machine: `env GOMAXPROCS=2 go test -race -count=50` of the nine new tests through `run-heavy`, `ok` in
+131 s, exit 0. The Linux machine: the first race run stopped at the default timeout (deviation 9;
+`mcp/internal/sdkbridge` `ok`); the reruns at the repository's bounds, and the `cmd/mcpgen` race run, were cancelled in
+the queue when the pass stopped, so no Linux race result for `./mcp` or `cmd/mcpgen` exists yet.
+
+Exit criterion not met: two gates fail on the Windows host, each in files this pass does not change, and whether
+they fail at `33a2053` on that host is not shown. Stopped under the two-failures rule; nothing committed.
+
+### Phase 1, pass 2 (2026-12-28)
+
+The code review of pass 1 (FIX REQUIRED) found the code correct and three test gaps. No production line changed except
+U6's labelling (item 3, the coordinator's decision).
+
+* U21 (`mcp/listen_failure.go:34`, `|| ctx.Err() != nil`): new `mcp/listen_failure_test.go`,
+  `TestListenFailureNotReportedWhenCancelled`, three synctest legs: a live list-changed listen closed by `Close` makes 0
+  `ListenFailed` calls; a live `Subscribe` ended by `Unsubscribe` (and then `Close`) makes 0; a server that refuses the
+  `Subscribe` listen makes one call with `Resources == [uri]`, still one after `Close`.
+* U6 (`mcp/middleware_bridge.go`, `asksForInput`): a modern `tools/call` case with a non-nil `InputRequests` (an
+  `ElicitParams` in url mode, since `ListRootsParams` is deprecated and staticcheck refuses it) and no requestState reads
+  `input_required`.
+* U6 (`modernResult`): the label is now set unconditionally, as go-sdk's `annotateResultType` does. Dated amendment
+  in the MADR ("Phase 1 notes", U6). Two fixtures where keep and relabel differ:
+  `{"resultType":"complete","requestState":"s"}` reads `input_required`; `{"resultType":"input_required"}` with no
+  state reads `complete`. The case named "labelled complete keeps it" is renamed "labelled complete asks nothing".
+
+**Plants (scratch copies, each seen failing).** `U21-ctx` (`|| ctx.Err() != nil` removed): `FAIL ListenFailed called 1
+times for a listen ended by Close, want 0`, and the same for Unsubscribe. `U6-inputrequests` (`ok && false &&`): `FAIL
+modern tools/call asks by inputRequests only: ... jsonschema validation failed`. `U6-keep` (the old keep-label rule):
+`FAIL modern tools/call labelled complete asks for state relabels: CallToolResult/complete, want
+InputRequiredResult/input_required`, and the input_required case. Added to the pass's `plants.py`; the full set ran
+(24 CAUGHT; the one MISSED is `U9-own-check-only`, which U9 predicts), and the two U6 plants were rerun after the
+fixture's type changed (`SUMMARY missed=none`).
+
+**Gates (2026-12-28).** `go test -race -timeout 1140s ./mcp` on this macOS machine through `run-heavy`: `ok`, 426 s.
+`env GOMAXPROCS=2 go test -race -count=50` of `TestListenFailureNotReportedWhenCancelled`,
+`TestMiddlewareResultLabelsMultiRoundTrip` and `TestListenFailureReported`: `ok` (76 s on this machine; the two new
+tests again after the fixture change, `ok`, 8 s, on a Windows laptop). `make pre-add-check`: the first Windows run
+failed `lint.runtime` SA1019 on the deprecated `ListRootsParams` (fixed above); the rerun with `make setup-network`
+first passed, exit 0. This machine's queue was held by another long run, so the lint gate ran on the Windows laptops.

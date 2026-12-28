@@ -473,8 +473,8 @@
     "UntitledSingleSelectEnumSchema": "No eligible same-name SDK binding; emit a framework-owned schema binding."
   },
   "revision": "2026-07-28",
-  "sdk-context-sha256": "e5f10eae1f539f1ce91209c0020d2392d40d89d4d1da9c977eee941b430debd3",
-  "sdk-module-sum": "h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=",
+  "sdk-context-sha256": "708564be7c02029d858da04baf03cb2cea4df61a0456aa31d52b721ae64580f7",
+  "sdk-module-sum": "h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=",
   "version": 2,
-  "version-pinned": "v1.8.0"
+  "version-pinned": "v1.9.1"
 }

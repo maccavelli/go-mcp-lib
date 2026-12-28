@@ -133,7 +133,7 @@ type absentToolArgumentsKey struct{}
 
 // omitAbsentToolArguments sends a marked tools/call without an arguments
 // member. The pinned SDK's ClientSession.CallTool replaces nil Arguments with
-// {} (go-sdk v1.8.0 client.go CallTool); the raw parameter type encodes a nil
+// {} (go-sdk v1.9.1 client.go CallTool); the raw parameter type encodes a nil
 // json.RawMessage as absent. Unmarked calls, including an explicit {}, pass
 // through unchanged.
 func omitAbsentToolArguments(next sdk.MethodHandler) sdk.MethodHandler {

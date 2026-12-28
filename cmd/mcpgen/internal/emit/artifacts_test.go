@@ -37,7 +37,7 @@ func TestRepairA10Artifacts(t *testing.T) {
 			t.Errorf("FAIL artifact ownership identity: %s", file.Name)
 		}
 	}
-	if api.Version != 1 || coverage.Version != 1 || api.SchemaSHA256 != profile.SchemaSHA256 || coverage.SchemaSHA256 != profile.SchemaSHA256 || api.SDKVersion != "v1.8.0" || api.SDKContext == "" {
+	if api.Version != 1 || coverage.Version != 1 || api.SchemaSHA256 != profile.SchemaSHA256 || coverage.SchemaSHA256 != profile.SchemaSHA256 || api.SDKVersion != "v1.9.1" || api.SDKContext == "" {
 		t.Fatal("FAIL contract artifact provenance")
 	}
 	declarations := map[string]APIDeclaration{}

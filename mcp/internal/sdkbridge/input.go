@@ -13,11 +13,13 @@ import (
 // codecs. The SDK requires an object for the optional, argument-free roots
 // params. Normalize absence on a detached copy only; null remains invalid.
 //
-// A state-only result (requestState without inputRequests) is valid MRTR, but
-// the pinned SDK marks a result input-required only when its InputRequests map
-// is non-nil (go-sdk v1.8.0 mrtr.go handleMultiRoundTripResult). Such a result
-// therefore reaches the SDK with an empty, non-nil map, which it encodes as
-// "inputRequests":{} beside the state.
+// A state-only result (requestState without inputRequests) is valid MRTR.
+// Earlier go-sdk releases marked a result input-required only when its
+// InputRequests map was non-nil; go-sdk v1.9.1 also marks one with a
+// requestState (mrtr.go asksForInput, #1365), so the workaround is no longer
+// needed and is kept as harmless (0032 U22; its removal is follow-up F3).
+// Such a result reaches the SDK with an empty, non-nil map, which it encodes
+// as "inputRequests":{} beside the state.
 func InputRequired[SDK any](source *p.InputRequiredResult) (*SDK, error) {
 	if source == nil {
 		return nil, fmt.Errorf("mcp: missing input-required result")

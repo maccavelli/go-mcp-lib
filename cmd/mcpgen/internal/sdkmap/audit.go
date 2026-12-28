@@ -127,7 +127,7 @@ func (s *metadataSnapshot) module() (*moduleMetadata, error) {
 	if err := json.Unmarshal(data, &module); err != nil {
 		return nil, err
 	}
-	if module.Path != sdkModule || module.Dir == "" || module.Version != "v1.8.0" || module.Replace != nil || module.Sum == "" {
+	if module.Path != sdkModule || module.Dir == "" || module.Version != "v1.9.1" || module.Replace != nil || module.Sum == "" {
 		return nil, fmt.Errorf("sdkmap: missing, replaced or mismatched SDK pin")
 	}
 	return &module, nil

@@ -168,9 +168,11 @@ func middlewareResult(method string, source sdk.Result) (any, error) {
 	if value := reflect.ValueOf(source); value.Kind() == reflect.Pointer && value.IsNil() {
 		return nil, typed(ErrProtocol, "nil SDK middleware result", nil)
 	}
-	// The SDK calls setCompleteResultType after receiving middleware returns.
-	// Project that documented SDK finalization onto a copy for owned validation;
-	// this never fills fields on received wire input or on arbitrary results.
+	// go-sdk v1.9.1 labels every modern result after receiving middleware
+	// returns (annotateResultType). Project that documented SDK finalization
+	// onto a copy for owned validation; this never fills fields on received
+	// wire input or on arbitrary results. The three multi-round-trip result
+	// types are labelled by middlewareResultFor (modernResult).
 	source = projectSDKCompleteResult(source)
 	if input, ok := source.(interface{ NeedsInput() bool }); ok && input.NeedsInput() {
 		return sdkbridge.FromSDK[p.InputRequiredResult](&source)
@@ -202,16 +204,30 @@ func middlewareResult(method string, source sdk.Result) (any, error) {
 }
 
 // middlewareResultFor is middlewareResult for the session that received
-// request. The SDK sets resultType only on modern requests, after receiving
-// middleware returns; a result on a legacy-negotiated session reads as
-// complete (schema MUST, EI13). This one projection serves both the final
-// result check and application middleware.
+// request. go-sdk v1.9.1 sets resultType only on modern requests, after
+// receiving middleware returns (annotateResultType, mcp/protocol.go); a result
+// on a legacy-negotiated session reads as complete (schema MUST, EI13), and a
+// tools/call, prompts/get or resources/read result on a modern session is
+// labelled by go-sdk's own rule (modernResult, 0032 U6). This one projection
+// serves both the final result check and application middleware.
 func middlewareResultFor(method string, request sdk.Request, source sdk.Result) (any, error) {
-	if source == nil || request == nil || !legacySession(request) {
+	if source == nil || request == nil {
 		return middlewareResult(method, source)
 	}
 	if value := reflect.ValueOf(source); value.Kind() == reflect.Pointer && value.IsNil() {
 		return middlewareResult(method, source)
+	}
+	if !legacySession(request) {
+		switch method {
+		case "tools/call":
+			return modernResult[p.CallToolResult](source)
+		case "prompts/get":
+			return modernResult[p.GetPromptResult](source)
+		case "resources/read":
+			return modernResult[p.ReadResourceResult](source)
+		default:
+			return middlewareResult(method, source)
+		}
 	}
 	switch method {
 	case "tools/call":
@@ -223,6 +239,49 @@ func middlewareResultFor(method string, request sdk.Request, source sdk.Result) 
 	default:
 		return middlewareResult(method, source)
 	}
+}
+
+// modernResult decodes a tools/call, prompts/get or resources/read result on
+// a modern session into its owned type. go-sdk v1.9.1 labels these results
+// only after receiving middleware returns (annotateResultType), and their
+// resultType field is unexported, so the label is set on a JSON copy, as
+// legacyResult does: input_required when the handler asked for input (a
+// non-nil inputRequests or a requestState, go-sdk's asksForInput), else
+// complete. The label is set unconditionally, as annotateResultType does: a
+// resultType the result already carries is replaced. The wire result is
+// go-sdk's, unchanged.
+func modernResult[Owned any](source sdk.Result) (any, error) {
+	body, err := legacyjson.Marshal(source)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]legacyjson.RawMessage
+	if err := legacyjson.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return sdkbridge.FromSDK[Owned](&fields)
+	}
+	fields["resultType"] = legacyjson.RawMessage(`"complete"`)
+	if asksForInput(fields) {
+		fields["resultType"] = legacyjson.RawMessage(`"input_required"`)
+	}
+	var label string
+	if legacyjson.Unmarshal(fields["resultType"], &label) == nil && label == "input_required" {
+		return sdkbridge.FromSDK[p.InputRequiredResult](&fields)
+	}
+	return sdkbridge.FromSDK[Owned](&fields)
+}
+
+// asksForInput is go-sdk v1.9.1's rule (mcp/mrtr.go asksForInput) read from
+// the encoded result: go-sdk encodes inputRequests exactly when the map is
+// non-nil, and requestState when it is non-empty.
+func asksForInput(fields map[string]legacyjson.RawMessage) bool {
+	if requests, ok := fields["inputRequests"]; ok && string(requests) != "null" {
+		return true
+	}
+	var state string
+	return legacyjson.Unmarshal(fields["requestState"], &state) == nil && state != ""
 }
 
 func ownedLegacyResult[Owned any](result sdk.Result) (*Owned, error) {

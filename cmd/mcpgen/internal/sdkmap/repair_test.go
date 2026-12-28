@@ -107,7 +107,7 @@ func TestRepairA09AliasClosure(t *testing.T) {
 }
 
 func TestRepairA09PinnedInventory(t *testing.T) {
-	result, err := Build("2026-07-28", sdkDir(t), "v1.8.0", []string{"Meta", "CreateMessageResult", "ListRootsResult"})
+	result, err := Build("2026-07-28", sdkDir(t), "v1.9.1", []string{"Meta", "CreateMessageResult", "ListRootsResult"})
 	if err != nil {
 		t.Fatalf("FAIL pinned inventory: %v", err)
 	}

@@ -58,6 +58,14 @@ type ClientOptions struct {
 	// invalid x-mcp-header annotations (FA30). It must return promptly; nil
 	// drops the events.
 	Diagnostics func(context.Context, Diagnostic)
+	// ListenFailed reports a background subscriptions/listen stream (the
+	// list-changed listen Connect opens, or a Subscribe stream) that ended
+	// with an error while the session still wanted it. Since go-sdk v1.9,
+	// Connect no longer fails when its list-changed listen fails; the
+	// stream's notifications stop, and this is how the client learns of it.
+	// Close and Unsubscribe are not reported. It must return promptly; nil
+	// drops the events.
+	ListenFailed func(context.Context, ListenFailure)
 }
 
 // ConnectOptions override client options for one Connect (EI15).
@@ -160,6 +168,9 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 		}
 	})
 	client.sdk.AddSendingMiddleware(withoutResponseCache, omitAbsentToolArguments)
+	if owned.ListenFailed != nil {
+		client.sdk.AddSendingMiddleware(listenFailureReporter(owned.ListenFailed))
+	}
 	return client, nil
 }
 
@@ -232,9 +243,11 @@ func (c *Client) ConnectWithOptions(ctx context.Context, t Transport, options *C
 		default:
 			returned = transportFailure(failure, typed(ErrTransport, "connect", err))
 		}
-		// The transport was claimed, and go-sdk v1.8.0 can fail Connect without
-		// closing its session (a subscriptions/listen failure). Close it here,
+		// The transport was claimed, and a failed Connect (a refused
+		// server/discover or initialize) may leave it open. Close it here,
 		// after classifying, so a transport.Command child is stopped and reaped.
+		// go-sdk v1.9.1 no longer fails Connect for its list-changed
+		// subscriptions/listen (ClientOptions.ListenFailed reports that).
 		failure.BeginShutdown()
 		_ = failure.Fail(returned)
 		return nil, returned

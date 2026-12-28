@@ -38,7 +38,7 @@ func sdkDir(t *testing.T) string {
 
 func TestBuildTotalDispositions(t *testing.T) {
 	dir := sdkDir(t)
-	result, err := Build("2026-07-28", dir, "v1.8.0", pinnedDefs(t))
+	result, err := Build("2026-07-28", dir, "v1.9.1", pinnedDefs(t))
 	if err != nil {
 		t.Fatalf("FAIL build: %v", err)
 	}
@@ -64,14 +64,14 @@ func TestBuildTotalDispositions(t *testing.T) {
 }
 
 func TestBuildFailsOnMissingDefinition(t *testing.T) {
-	if _, err := Build("2026-07-28", sdkDir(t), "v1.8.0", nil); err == nil {
+	if _, err := Build("2026-07-28", sdkDir(t), "v1.9.1", nil); err == nil {
 		t.Fatal("FAIL empty definitions accepted")
 	}
 }
 
 func TestWriteJSONDeterministic(t *testing.T) {
 	dir := sdkDir(t)
-	result, err := Build("2026-07-28", dir, "v1.8.0", pinnedDefs(t))
+	result, err := Build("2026-07-28", dir, "v1.9.1", pinnedDefs(t))
 	if err != nil {
 		t.Fatalf("FAIL build: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestWriteJSONDeterministic(t *testing.T) {
 
 func TestKnownDispositions(t *testing.T) {
 	dir := sdkDir(t)
-	result, err := Build("2026-07-28", dir, "v1.8.0", pinnedDefs(t))
+	result, err := Build("2026-07-28", dir, "v1.9.1", pinnedDefs(t))
 	if err != nil {
 		t.Fatalf("FAIL build: %v", err)
 	}

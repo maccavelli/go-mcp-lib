@@ -102,7 +102,7 @@ func TestSDKDirRefusesUnpreparedInputs(t *testing.T) {
 	}{
 		{"no-repository-root", "repository root not found", func(t *testing.T) { t.Chdir(t.TempDir()) }},
 		{"unparseable-pins", "invalid character", func(t *testing.T) { fixtureRoot(t, "{not json", nil) }},
-		{"no-module-metadata", "FAIL prepared SDK metadata", func(t *testing.T) { fixtureRoot(t, pins("v1.8.0"), nil) }},
+		{"no-module-metadata", "FAIL prepared SDK metadata", func(t *testing.T) { fixtureRoot(t, pins("v1.9.1"), nil) }},
 		{"wrong-pinned-version", "wrong version or replacement", func(t *testing.T) {
 			fixtureRoot(t, pins("v0.0.1"), map[string][]byte{"go.mod": goMod, "go.sum": goSum})
 		}},

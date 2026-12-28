@@ -149,8 +149,11 @@ func TestRepairA16SDKDifferentials(t *testing.T) {
 		if err := jsonv1.Unmarshal(frame, &upstream); err != nil {
 			t.Fatal(err)
 		}
-		value, ok := upstream.StructuredContent.(map[string]any)["n"].(float64)
-		if !ok || value != 9007199254740992 {
+		// go-sdk v1.9.1 decodes structured-content numbers as json.Number,
+		// exactly (0032 U7, #1239); its structuredcontentfloat64 compatibility
+		// flag restores the float64 rounding of earlier releases.
+		value, ok := upstream.StructuredContent.(map[string]any)["n"].(jsonv1.Number)
+		if !ok || value != jsonv1.Number("9007199254740993") {
 			t.Fatal("FAIL pinned SDK dynamic-number behavior changed; reassess boundary")
 		}
 		// This is a differential finding, never evidence for a lossless SDK

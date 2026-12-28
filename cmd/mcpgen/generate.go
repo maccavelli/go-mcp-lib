@@ -64,7 +64,7 @@ func schemaToProtocolAudit(schemaPath, sdkDir, revision, outDir string, inputs *
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	dispositions, err := sdkmap.BuildInModule(revision, sdkDir, "v1.8.0", moduleRoot, names)
+	dispositions, err := sdkmap.BuildInModule(revision, sdkDir, "v1.9.1", moduleRoot, names)
 	if err != nil {
 		return nil, err
 	}

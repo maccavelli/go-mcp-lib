@@ -158,3 +158,67 @@ func TestHTTPServerErrorJSONRPCBody(t *testing.T) {
 		survives("a 503 " + name)
 	}
 }
+
+// TestHTTPModernCallFailureKeepsSession pins 0032 U12 (go-sdk v1.9
+// fatalnewprotocolerrors): a modern call that fails, either answered with a
+// JSON-RPC error or refused with a plain-text 4xx (an independent 2026-07-28
+// request failure in go-sdk's terms), fails that call only; the next call on
+// the same session succeeds.
+func TestHTTPModernCallFailureKeepsSession(t *testing.T) {
+	for name, refuse := range map[string]func(http.ResponseWriter, json.RawMessage){
+		"jsonrpc-error": func(writer http.ResponseWriter, id json.RawMessage) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"refused"}}`, id)
+		},
+		"plain-4xx": func(writer http.ResponseWriter, _ json.RawMessage) {
+			http.Error(writer, "refused", http.StatusBadRequest)
+		},
+	} {
+		var failing atomic.Bool
+		listener := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			body, _ := io.ReadAll(request.Body)
+			var message struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			_ = json.Unmarshal(body, &message)
+			switch message.Method {
+			case "server/discover":
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}`, message.ID)
+			case "tools/call":
+				if failing.Load() {
+					refuse(writer, message.ID)
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","content":[{"type":"text","text":"ok"}]}}`, message.ID)
+			default:
+				writer.WriteHeader(http.StatusAccepted)
+			}
+		}))
+		client, err := mcp.NewClient(&mcp.ClientOptions{Implementation: &p.Implementation{Name: "independent", Version: "1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle, err := transport.HTTPClient(listener.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := consumerDeadline(t)
+		session, err := client.Connect(ctx, handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		failing.Store(true)
+		if _, err := session.CallTool(ctx, "remote", nil); err == nil {
+			t.Errorf("FAIL %s: the refused call succeeded", name)
+		}
+		failing.Store(false)
+		if result, err := session.CallTool(ctx, "remote", nil); err != nil || resultText(t, result) != "ok" {
+			t.Errorf("FAIL %s: the call after a failed modern call: %v %v", name, result, err)
+		}
+		_ = session.Close()
+		listener.Close()
+	}
+}

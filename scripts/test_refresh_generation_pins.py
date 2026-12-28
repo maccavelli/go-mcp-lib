@@ -1,5 +1,8 @@
 """0020 S24: the generator identity refresh accepts a pure Go-pin change and refuses every other input change.
 
+0032 U5 adds the SDK-pin mode's cases (SdkRefreshTests): an SDK move accepted with every site rewritten, another
+require moved, an api.json disposition change and an old-version site outside the table, each refused.
+
 The base is the R5 installation commit, a fixed fixture whose identity chain is consistent, so the cases do not
 depend on the state of the working tree. Each case prints a CONTROL line; a failure names its case as FAIL <case>.
 """
@@ -179,6 +182,126 @@ class RefreshTests(unittest.TestCase):
         with self.assertRaises(ValueError, msg="FAIL api-change accepted") as failure:
             refresh.check_api(baseline, candidate)
         print(f"CONTROL refresh-api-change: FAIL {failure.exception}")
+
+
+# 0032 U5: the SDK-pin mode. The base is the commit before the go-sdk v1.9.1 move, whose chain is consistent; the old
+# version is read from its go.mod, so this file names only the new version.
+SDK_BASE = "33a2053ce662fa6275518108460042986f706815"
+SDK_NEW = "v1.9.1"
+SDK_NEW_MODULE_SUM = "h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI="
+SDK_NEW_SUM = (f"{refresh.SDK_MODULE} {SDK_NEW} {SDK_NEW_MODULE_SUM}\n"
+               f"{refresh.SDK_MODULE} {SDK_NEW}/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=\n")
+# The SDK context the generator's own audit computed for v1.9.1 over the same go.mod and go.sum (0032 MADR Facts).
+SDK_NEW_CONTEXT = "708564be7c02029d858da04baf03cb2cea4df61a0456aa31d52b721ae64580f7"
+# Comments that name the old version's behaviour: re-verified and edited by hand in the move (0032 U27), not by the mode.
+SDK_HAND_EDITED = ("mcp/client.go", "mcp/connect_close_test.go", "mcp/internal/sdkbridge/input.go", "mcp/operations.go")
+
+
+def sdk_git_show(name: str) -> bytes:
+    return subprocess.run(["git", "show", SDK_BASE + ":" + name], cwd=ROOT, capture_output=True, check=True).stdout
+
+
+def sdk_old(files: dict[str, bytes]) -> str:
+    prefix = "\t" + refresh.SDK_MODULE + " "
+    return [line for line in files["go.mod"].decode().splitlines() if line.startswith(prefix)][0][len(prefix):]
+
+
+def sdk_fixture_names() -> tuple[str, ...]:
+    """The chain's inputs and every base file outside docs/ that names the old version, independent of SDK_PIN_SITES."""
+    old = sdk_old({"go.mod": sdk_git_show("go.mod")})
+    listed = subprocess.run(["git", "grep", "-l", "-F", old, SDK_BASE, "--", ".", ":!docs"], cwd=ROOT,
+                            capture_output=True, text=True, check=True).stdout
+    holding = [line.split(":", 1)[1] for line in listed.splitlines() if line]
+    return tuple(dict.fromkeys(("go.mod", "go.sum", refresh.PROFILE, refresh.PINS_GO, refresh.SDK_MAP, refresh.PINS,
+                                refresh.SEMANTICS, *holding)))
+
+
+def sdk_move(files: dict[str, bytes]) -> None:
+    """What `go get`, `go mod tidy` and the U27 comment edits do for the move; the mode does the rest."""
+    old = sdk_old(files)
+    for name in SDK_HAND_EDITED:
+        files[name] = files[name].replace(old.encode(), SDK_NEW.encode())
+    files["go.mod"] = replaced(files["go.mod"], f"\t{refresh.SDK_MODULE} {old}\n", f"\t{refresh.SDK_MODULE} {SDK_NEW}\n")
+    lines = files["go.sum"].decode().splitlines(keepends=True)
+    at = [index for index, line in enumerate(lines) if line.startswith(f"{refresh.SDK_MODULE} {old}")]
+    assert len(at) == 2 and at[1] == at[0] + 1, "go.sum fixture lacks the two go-sdk lines"
+    files["go.sum"] = "".join(lines[:at[0]] + [SDK_NEW_SUM] + lines[at[1] + 1:]).encode()
+
+
+class SdkRefreshTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = {name: sdk_git_show(name) for name in sdk_fixture_names()}
+
+    def plan(self, edit):
+        files = dict(self.base)
+        edit(files)
+        with tempfile.TemporaryDirectory(prefix="mcp-refresh-sdk-") as directory:
+            candidate = Path(directory)
+            for name, body in files.items():
+                path = candidate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+            with (patch.object(refresh, "original", side_effect=lambda _root, _base, name: self.base[name]),
+                  patch.object(refresh, "tracked_files", return_value=sorted(files))):
+                return refresh.plan_sdk(candidate, SDK_BASE, SDK_NEW), files
+
+    def test_sdk_move_is_accepted_and_every_site_is_rewritten(self):
+        try:
+            (expected, old), files = self.plan(sdk_move)
+        except ValueError as error:
+            self.fail(f"FAIL sdk-move refused: {error}")
+        for name, count in refresh.SDK_PIN_SITES:
+            text = expected[name].decode()
+            self.assertEqual((text.count(old), text.count(SDK_NEW)), (0, count), "FAIL sdk-move site " + name)
+        mapping = json.loads(expected[refresh.SDK_MAP])
+        self.assertEqual((mapping["version-pinned"], mapping["sdk-module-sum"], mapping["sdk-context-sha256"]),
+                         (SDK_NEW, SDK_NEW_MODULE_SUM, SDK_NEW_CONTEXT), "FAIL sdk-move identities")
+        profile = json.loads(expected[refresh.PROFILE])
+        for name in ("go.mod", "go.sum", refresh.PINS, refresh.SDK_MAP, refresh.SEMANTICS):
+            body = files[name] if name in ("go.mod", "go.sum") else expected[name]
+            self.assertEqual(profile["files"][name], {**profile["files"][name], "bytes": len(body),
+                                                      "sha256": hashlib.sha256(body).hexdigest()},
+                             "FAIL sdk-move profile entry " + name)
+        self.assertIn(hashlib.sha256(expected[refresh.PROFILE]).hexdigest(), expected[refresh.PINS_GO].decode(),
+                      "FAIL sdk-move ProfileSHA256")
+        print(f"CONTROL refresh-sdk-move: accepted; {len(refresh.SDK_PIN_SITES)} sites rewritten; identities computed")
+
+    def sdk_refused(self, case: str, edit, message: str) -> None:
+        def both(files):
+            sdk_move(files)
+            edit(files)
+        with self.assertRaisesRegex(ValueError, message, msg="FAIL " + case + " accepted") as failure:
+            self.plan(both)
+        print(f"CONTROL refresh-{case}: FAIL {failure.exception}")
+
+    def test_sdk_other_require_is_refused(self):
+        self.sdk_refused("sdk-other-require", lambda files: files.__setitem__(
+            "go.mod", replaced(files["go.mod"], "jsonschema-go v0.4.3", "jsonschema-go v0.4.4")),
+            "go.mod changes more than the go-sdk require line")
+
+    def test_sdk_missed_site_is_refused(self):
+        def extra(files):
+            files["mcp/extra.go"] = f"package mcp\n\n// pinned to go-sdk {sdk_old(self.base)}\n".encode()
+        self.sdk_refused("sdk-missed-site", extra, "old SDK version outside SDK_PIN_SITES: mcp/extra.go:3")
+
+    def test_sdk_disposition_change_is_refused(self):
+        baseline = json.loads(sdk_git_show("protocol/api.json"))
+        identity = {"version": SDK_NEW, "module_sum": SDK_NEW_MODULE_SUM, "context": SDK_NEW_CONTEXT}
+        valid = copy.deepcopy(baseline)
+        valid.update({"sdk-version": SDK_NEW, "sdk-module-sum": SDK_NEW_MODULE_SUM, "sdk-context-sha256": SDK_NEW_CONTEXT})
+        alias = next(row for row in valid["declarations"] if "sdk-targets" in row)
+        for surface in alias["sdk-targets"].values():
+            surface["pointer-methods"] = surface["pointer-methods"] + ["MarshalJSON() ([]byte, error)"]
+        changes = refresh.check_sdk_api(baseline, valid, **identity)
+        self.assertEqual(len(changes), len(alias["sdk-targets"]), "FAIL sdk-disposition surface diff not reported")
+        candidate = copy.deepcopy(valid)
+        row = next(row for row in candidate["declarations"] if row["name"] == alias["name"])
+        row["signature"] = "type " + alias["name"] + " struct{}"
+        del row["sdk-targets"]
+        with self.assertRaisesRegex(ValueError, "disposition changed", msg="FAIL sdk-disposition accepted") as failure:
+            refresh.check_sdk_api(baseline, candidate, **identity)
+        print(f"CONTROL refresh-sdk-disposition: FAIL {failure.exception}")
 
 
 if __name__ == "__main__":

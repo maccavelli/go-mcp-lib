@@ -16,6 +16,42 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
+These entries ship as `v0.3.0`. The decision record for the go-sdk move is
+[0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](docs/decisions/0032-MADR-move-the-go-sdk-pin-to-1-9-1.md).
+`v0.3.0` adds two exported declarations, `ClientOptions.ListenFailed` and
+`ListenFailure`.
+
+### Added
+
+- `ClientOptions.ListenFailed` reports, with a `ListenFailure`, a background
+  `subscriptions/listen` stream (the list-changed listen `Connect` opens, or a
+  `Subscribe` stream) that ended with an error while the session still wanted
+  it. `Close` and `Unsubscribe` are not reported.
+
+### Changed
+
+- go-sdk moves to `v1.9.1`. go-mcp-lib sets none of go-sdk's compatibility
+  flags; a consumer may still set one in its own process.
+- Pairing: go-sdk `>= v1.9.0` needs go-mcp-lib `>= v0.3.0`. With go-sdk
+  `v1.9`, go-mcp-lib `v0.2.1` and older fail every 2026-07-28 `tools/call`,
+  `prompts/get` and `resources/read`.
+- Code that decodes into go-sdk's `CallToolResult` sees structured-content
+  numbers as `json.Number`; go-mcp-lib's own results carry raw JSON and are
+  unchanged.
+- Error codes: a request before `initialize` on legacy HTTP is answered
+  `-32600`; handler failures stay `-32603`; a stream request without the
+  2026-07-28 revision before any handshake still ends the connection.
+- `Client.Connect` no longer fails when its list-changed `subscriptions/listen`
+  fails; set `ClientOptions.ListenFailed` to learn of it.
+- On a 2026-07-28 stdio or IO session, a call the client cancels with
+  `notifications/cancelled` gets no reply; legacy sessions and HTTP still
+  reply.
+- A client operation returns a reply that arrived even if its context ended
+  before go-sdk checked it.
+- `protocol.Annotations` gains go-sdk's priority methods (an explicit `0`
+  priority can be sent); `protocol.ResourceContents` keeps empty text on the
+  wire.
+
 ## [0.2.1] - 2026-12-23
 
 The decision record for this release is

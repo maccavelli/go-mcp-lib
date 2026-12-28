@@ -303,7 +303,7 @@ func (i *Inputs) validate() error {
 
 func completeMethodPolicy(method Method, definitions map[string]any) bool {
 	if !strings.HasPrefix(method.SDKSymbol, "mcp.") || !token.IsIdentifier(strings.TrimPrefix(method.SDKSymbol, "mcp.")) ||
-		method.SDKReference != "https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/mcp/protocol.go" ||
+		method.SDKReference != "https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.1/mcp/protocol.go" ||
 		method.NormativeSection == "" || !strings.HasPrefix(method.NormativeReference, "https://modelcontextprotocol.io/specification/"+Revision+"/") ||
 		method.ContractSource != SchemaFile+method.Pointer || method.QualificationOwner != "R5: TestRepairA19CanonicalRuntime" ||
 		method.Cancellation == nil || method.RetrySafe == nil || method.RetryPolicy != "caller-controlled; no automatic retries" ||

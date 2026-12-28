@@ -13,11 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	p "github.com/maccavelli/go-mcp-lib/protocol"
 	"github.com/maccavelli/go-mcp-lib/transport"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -430,6 +433,71 @@ func TestLegacyNotificationThroughLinks(t *testing.T) { // L10, L18, L19
 			}
 		}
 	}
+}
+
+// TestRequestBeforeInitialize pins 0032 U10 (go-sdk v1.9 nopreinitinvalidrequest) at go-mcp-lib's own layer. On a
+// stream, go-mcp-lib's era guard refuses a request without the 2026-07-28 revision before any handshake, so the
+// connection ends and go-sdk's answer is never sent. On legacy HTTP no session exists to guard, and go-sdk answers a
+// request before initialize with -32600.
+func TestRequestBeforeInitialize(t *testing.T) {
+	newServer := func(t *testing.T) *Server {
+		t.Helper()
+		server, err := NewServer(&ServerOptions{Implementation: &p.Implementation{Name: "preinit", Version: "1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AddTool(server, &ToolRegistration{Name: "noop"}, func(context.Context, *ToolRequest, map[string]any) (*p.CallToolResult, any, error) {
+			return nil, nil, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return server
+	}
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"noop","arguments":{}}}`
+	t.Run("stream", func(t *testing.T) {
+		wire, err := newLinkedWire(newServer(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer wire.cancel()
+		if err := wire.write(call); err != nil {
+			t.Fatal(err)
+		}
+		// The era guard ends the connection: the reader sees the end of the stream, never a reply frame.
+		if line, err := wire.reader.ReadString('\n'); err == nil || line != "" {
+			t.Fatalf("FAIL a request before any handshake was answered: %q (%v)", line, err)
+		}
+		ended := wire.session.Wait(liveContext(t))
+		var rejected *transporthandle.Error
+		if !errors.As(ended, &rejected) || rejected.Message != "missing or unsupported request revision" {
+			t.Errorf("FAIL the server session ended with %v, want the era guard's rejection", ended)
+		}
+		_ = wire.writer.Close()
+		_ = wire.session.Close()
+	})
+	t.Run("legacy-http", func(t *testing.T) {
+		handler, err := newServer(t).HTTPHandler(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "http://example.invalid/mcp", strings.NewReader(call))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		body := response.Body.String()
+		if start := strings.Index(body, "{"); start >= 0 {
+			body = body[start:]
+		}
+		if end := strings.LastIndex(body, "}"); end >= 0 {
+			body = body[:end+1]
+		}
+		var reply wireReply
+		if err := json.Unmarshal([]byte(body), &reply); err != nil || reply.Error == nil || reply.Error.Code != -32600 {
+			t.Errorf("FAIL a legacy HTTP tools/call before initialize: HTTP %d %q (%v), want JSON-RPC error -32600", response.Code, response.Body.String(), err)
+		}
+	})
 }
 
 // TestOwnedNextForwardsAbsentParams (L1, L5) drives receivingMiddleware directly with a recording final handler.

@@ -80,7 +80,7 @@ func Build(revision, sdkDir, sdkVersion string, defs []string) (*Result, error) 
 
 // BuildInModule audits the SDK under the runtime module's exact dependency graph.
 func BuildInModule(revision, sdkDir, sdkVersion, root string, defs []string) (*Result, error) {
-	if revision == "" || sdkVersion != "v1.8.0" {
+	if revision == "" || sdkVersion != "v1.9.1" {
 		return nil, fmt.Errorf("sdkmap: unsupported or missing mapping identity")
 	}
 	if len(defs) == 0 {

@@ -60,6 +60,8 @@ func TestOwnedPublicAPI(t *testing.T) {
 		"DiagnosticHandlerPanic":  reflect.TypeOf(mcp.DiagnosticHandlerPanic),
 		"DiagnosticForeignSchema": reflect.TypeOf(mcp.DiagnosticForeignSchema),
 		"DiagnosticToolExcluded":  reflect.TypeOf(mcp.DiagnosticToolExcluded),
+		// 0032 U21: a failed background subscriptions/listen (ClientOptions.ListenFailed).
+		"ListenFailure": reflect.TypeFor[mcp.ListenFailure](),
 	}
 	actual := publicDeclarations(t)
 	for name := range actual {

@@ -19,11 +19,12 @@ func TestInputRequestParamsBoundary(t *testing.T) {
 			t.Errorf("FAIL canonical roots control: %v", err)
 		}
 	}
+	// go-sdk v1.9.1 accepts a roots/list input request with absent params
+	// (0032 U20, #1517); earlier releases rejected it. input.go's
+	// normalisation stays.
 	var direct sdk.InputRequestMap
-	if err := legacyjson.Unmarshal(absent, &direct); err == nil {
-		t.Error("FAIL pinned SDK absent-params premise changed")
-	} else {
-		t.Log("CONTROL SDK optional params boundary:", err)
+	if err := legacyjson.Unmarshal(absent, &direct); err != nil {
+		t.Errorf("FAIL pinned SDK absent-params premise changed: %v", err)
 	}
 	if err := legacyjson.Unmarshal(present, &direct); err != nil {
 		t.Errorf("FAIL pinned SDK empty-params control: %v", err)
