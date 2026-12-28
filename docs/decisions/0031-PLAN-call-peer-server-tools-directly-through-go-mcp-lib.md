@@ -23,6 +23,13 @@ and the plants carry them "as ruled".*
 confirms the pinned JSON v2 has `RejectUnknownMembers`. The test map rows and plants PP16 to PP26 follow. This PLAN
 stays `proposed` until the owner approves it.*
 
+*Amendment 2026-12-28: post-acceptance review cases. The MADR's rows PA33 to PA38 are decided (owner, 2026-12-28:
+"Shared reconnect (Recommended)", "Timeout is the caller's (Recommended)", "Retry after a set time (Recommended)",
+"Export our own sentinel (Recommended)", "Barrier test (Recommended)"). Changes below: Phase 0 re-reads three more
+cites; Phase 1 gains `mcp.ErrSessionMissing`, `peer.ErrOutcomeUnknown` and `Options.RetryAfter` / `Options.Now`;
+Phase 2 gains the shared reconnect, the timeout rule and the revert; the test map and plants PP27 to PP31 follow, and
+PP20's failing test is now the barrier form. The PLAN stays `proposed`.*
+
 ## Goal
 
 Add the public package `peer`: a `Set` built from 0030's `*identity.Identity`, one `Peer` per configured endpoint,
@@ -36,6 +43,9 @@ In, by phase:
 
 * Phase 1: `peer/doc.go`, `peer/set.go`, `peer/peer.go`, `peer/errors.go`, `peer/decode.go` (new);
   `peer/peer_test.go`, `peer/errors_test.go`, `peer/decode_test.go` (new); `tools/test-inventory.json`.
+  *(2026-12-28, PA37)* `mcp/errors.go` and `mcp/errors_test.go` (the new `mcp.ErrSessionMissing` and the place that
+  maps go-sdk's error, found in Phase 0), only after Phase 0 shows no overlap with record 0029's uncommitted files,
+  otherwise after 0029's commit.
 * Phase 2: `peer/lifecycle.go` (new, as PA4 is ruled); `peer/lifecycle_test.go`, `peer/era_test.go` (new; the era
   test reuses `internal/contracttest/legacypeer/` fixtures read only); `tools/test-inventory.json`.
 * Phase 3: `scripts/library_layout.py` (`PACKAGES` gains `peer`), `scripts/test_library_layout.py` (case
@@ -78,6 +88,11 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each, and 0030's landed packag
 2. Confirm the runtime still classifies the HTTP statuses of PA19 as the MADR states, by reading the code.
 3. Confirm the pinned JSON v2 exposes `RejectUnknownMembers` and that it applies to nested objects (PA31), and
    that `ErrSessionMissing` is still returned for a 404 to a request carrying a session id (PA29), by reading the code.
+4. *(2026-12-28)* Confirm that go-sdk wraps the write error with `%w` (v1.9.1 `internal/jsonrpc2/conn.go:147-150`),
+   so `errors.Is` reaches `ErrSessionMissing` where `mcp` classifies it (PA33, PA37); the context-end mapping
+   (`internal/transporthandle/http_client.go:302-308`, `:368-372`; `mcp/errors.go:42`, PA34); and the 5xx and
+   cut-off-body classes (`http_client.go:309`, `:347`, `:378`, PA35). Find the function that maps go-sdk's error in
+   `mcp`, and list which of `mcp/errors.go` and that file record 0029's uncommitted tree modifies (PA37).
 
 **Exit:** every cite recorded; no blocker.
 
@@ -86,28 +101,38 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each, and 0030's landed packag
 1. `New`, `Set.Peer`, `Set.Configured`, `Peer.CallTool`, `CallToolAs` with its `DecodeMode` parameter (PA31),
    `codec.UnmarshalStrict`, `Peer.ListTools`, `Peer.Probe`, the errors (including `ErrDecodeMode`),
    with one connection per call path for now (Phase 2 adds the lifecycle).
+   *(2026-12-28)* Also: `mcp.ErrSessionMissing` wrapping go-sdk's error (PA37; a public API addition, its
+   `CHANGELOG.md` line is Phase 3 step 3); `peer.ErrOutcomeUnknown` (PA35); the `Options.RetryAfter` and
+   `Options.Now` fields, with `New` refusing a negative `RetryAfter` (PA36).
 2. Tests against an `httptest` server running this library's `mcp.Server` (modern era), one per Phase 1 test-map
    entry.
 
-**Exit:** no blocker; Phase 1 rows tested; plants PP1 to PP8, PP15 and PP22 to PP25 (2026-12-28) caught.
+**Exit:** no blocker; Phase 1 rows tested; plants PP1 to PP8, PP15, PP22 to PP25 (2026-12-28), and PP29 (PA35) and PP31 (PA37) *(post-acceptance review, 2026-12-28)* caught.
 
 ## Phase 2: lifecycle, concurrency and eras
 
 1. Implement PA4 (`Available`, `Known`), PA5's discard-and-reconnect, PA29's single resend on `ErrSessionMissing`,
    PA30's background close and parallel `Set.Close`, PA32's unchanged exact check, PA12's single connection attempt and PA13's `Close`.
+   *(2026-12-28)* Also: PA33's generation number and shared reconnect (matching `mcp.ErrSessionMissing`, never go-sdk's
+   type), PA34's context-end rule (session and `Available()` untouched), PA36's revert after `RetryAfter` read from
+   the injected clock; PA38's barrier form of `TestSetCloseParallel` replaces the timing assertion.
 2. Era tests against the retained legacy fixture (PA10).
 3. `-race` on the package; `TestConcurrentFirstCalls` and PA4's test repeat under
    `env GOMAXPROCS=2 go test -race -count=50` on one host before the phase commit; the Linux repeat runs in the pre-push host run. No fixed
    wall-clock deadline decides any of them: they wait on channels and counters.
 
-**Exit:** no blocker; Phase 2 rows tested; plants PP9 to PP13, PP16 to PP21 and PP26 caught; the repeat-race run clean, covering PA30's two tests.
+**Exit:** no blocker; Phase 2 rows tested; plants PP9 to PP13, PP16 to PP21 and PP26 caught; the repeat-race run clean, covering PA30's two tests. *(2026-12-28)* Also plants PP27 (PA33), PP28 (PA34) and PP30 (PA36) caught, PP20 caught in its barrier form (PA38), and the repeat-race run covering `TestConcurrentSessionMissingOneReconnect` and the barrier `TestSetCloseParallel`.
 
 ## Phase 3: gates and docs
 
 1. Layout: `peer` in `PACKAGES`; case `runtime-peer` (a planted `mcp` → `peer` import fails).
 2. Migration map (PA25): every `RecallClient` and `SocraticClient` method to its `peer` call, or to "the caller's
    own worker" for the queued writes (PA14); the stale `fleet/recall` rows go (0030 S26).
-3. `CHANGELOG.md` `## Unreleased`; README rows.
+3. `CHANGELOG.md` `## Unreleased`; README rows. *(2026-12-28, PA37)* The `CHANGELOG.md` entry names the public
+   addition: "Added `mcp.ErrSessionMissing`: returned, wrapping go-sdk's session-missing error, when a legacy peer
+   answers a request that carries a session id with HTTP 404 (the peer restarted); match it with
+   `errors.Is(err, mcp.ErrSessionMissing)`." Also the `peer` additions `ErrOutcomeUnknown`, `Options.RetryAfter` and
+   `Options.Now`.
 
 **Exit:** no blocker; G-docs and G-layout pass; plant PP14 caught.
 
@@ -147,9 +172,20 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each, and 0030's landed packag
 | PA26 | 4 | release checklist |
 | PA28 | (0030) | 0030 `TestLoadRefusesSelfPeer` (name and env subtests, 2026-12-28) |
 | PA29 | 2 | `TestLegacySessionMissingResendsOnce`, `TestLegacyOtherFailureNoResend` |
-| PA30 | 2 | `TestDiscardClosesOffPath`, `TestSetCloseParallel` (both `-race -count=50`, `GOMAXPROCS=2`) |
+| PA30 | 2 | `TestDiscardClosesOffPath`, `TestSetCloseParallel` (both `-race -count=50`, `GOMAXPROCS=2`; 2026-12-28: the second in barrier form, PA38) |
 | PA31 | 1 | `TestCallToolAsUnknownField` (subtests `default-tolerant`, `tolerant-explicit`, `strict`), `TestCallToolAsDuplicateMember` (both modes), `TestCallToolAsModeConflict`; `codec` `TestUnmarshalStrictRejectsUnknown`, `TestUnmarshalStillTolerant` |
 | PA32 | 2 | `TestServerInfoMismatchDiagnostic` (unchanged, plus a `-readonly`-suffixed fixture subtest) |
+
+*Added 2026-12-28, post-acceptance review (the MADR's PA33 to PA38):*
+
+| Row | Phase | Test |
+| :--- | :--- | :--- |
+| PA33 | 2 | `TestConcurrentSessionMissingOneReconnect` (`-race -count=50`, `GOMAXPROCS=2`) |
+| PA34 | 2 | `TestCallerTimeoutKeepsPeerUp` (subtests `call-timeout`, `caller-cancel`, `caller-deadline`) |
+| PA35 | 1 | `TestUnavailableOutcomeUnknown` |
+| PA36 | 2 | `TestAvailableRetryAfter` (fake clock) |
+| PA37 | 1 | `TestErrSessionMissingWrapsSDK` (in `mcp`) |
+| PA38 | 2 | `TestSetCloseParallel` (barrier form; replaces the timing assertion of PA30) |
 
 PA20 is out of scope; PA21 is covered by PA7 and PA8.
 
@@ -176,13 +212,18 @@ PA20 is out of scope; PA21 is covered by PA7 and PA8.
 | PP17 | *(PA29)* no resend on `ErrSessionMissing` | `TestLegacySessionMissingResendsOnce` |
 | PP18 | *(PA29)* the resend loops until success instead of once | `TestLegacySessionMissingResendsOnce` (second 404) |
 | PP19 | *(PA30)* a discarded session closes on the call path | `TestDiscardClosesOffPath` |
-| PP20 | *(PA30)* `Set.Close` closes peers in sequence | `TestSetCloseParallel` |
+| PP20 | *(PA30)* `Set.Close` closes peers in sequence | `TestSetCloseParallel` *(2026-12-28, PA38: the barrier is never reached; the stalled first close never lets the second start, so the run ends only by the explicit `-timeout` given to the plant run, which is the harness limit and no assertion of the test)* |
 | PP21 | *(PA30)* `Set.Close` returns without waiting for off-path closes | `TestSetCloseParallel` (goroutine baseline) |
 | PP22 | *(PA31)* the default mode is strict | `TestCallToolAsUnknownField/default-tolerant` |
 | PP23 | *(PA31)* `DecodeStrict` is ignored | `TestCallToolAsUnknownField/strict` |
 | PP24 | *(PA31)* tolerant mode skips the duplicate-member guard | `TestCallToolAsDuplicateMember` |
 | PP25 | *(PA31)* two modes in one call accepted, last wins | `TestCallToolAsModeConflict` |
 | PP26 | *(PA32)* PA11 compares by prefix, so `mcp-server-recall-readonly` raises no event | `TestServerInfoMismatchDiagnostic` |
+| PP27 | *(added 2026-12-28, PA33)* the generation check removed: every `ErrSessionMissing` discards and replaces the current session, so a late failure from the old generation throws away the new one | `TestConcurrentSessionMissingOneReconnect` (more than one new session counted) |
+| PP28 | *(PA34)* a context end is classified as `ErrUnavailable`, discards the session and sets `Available()` false | `TestCallerTimeoutKeepsPeerUp` |
+| PP29 | *(PA35)* `ErrOutcomeUnknown` not attached to a 5xx `ErrUnavailable` error (or attached to a refused connection) | `TestUnavailableOutcomeUnknown` |
+| PP30 | *(PA36)* `RetryAfter` ignored: `Available()` stays false after the window | `TestAvailableRetryAfter` |
+| PP31 | *(PA37)* the runtime returns go-sdk's error unwrapped, without `mcp.ErrSessionMissing` | `TestErrSessionMissingWrapsSDK` (and `TestLegacySessionMissingResendsOnce`) |
 
 Plant runs follow the coordinator's standing plant-run ruling in force at execution time; each runs on a scratch
 copy, and the failure it produced is recorded.
@@ -211,7 +252,7 @@ Each caller migrates in its own small record, after its 0030 adoption or in the 
 | :--- | :--- | :--- |
 | mcp-server-socratic-thinker | `save_to_recall`, `search` on recall | on hold; the owner's word |
 | mcp-server-go-modernizer | `search`, `get`, `save_to_recall` on recall; `socratic_thinker` on socratic-thinker | on hold |
-| mcp-server-brainstorm | `save_to_recall`, `get`, `list` on recall; drop the orchestrator gate; fix the `run_pipeline` call | on hold |
+| mcp-server-brainstorm | `save_to_recall`, `get`, `list` on recall; drop the orchestrator gate (its 14 `Available()` checks need `Options.RetryAfter` set, PA36); fix the `run_pipeline` call | on hold |
 | mcp-server-magicdev | `list`, `save_to_recall`, `get`, `search` on recall | on hold |
 | mcp-server-evolve-plan | `search`, `save_to_recall` on recall | on hold |
 | mcp-server-magictools | none after its 0062 | focus; no change |
@@ -231,7 +272,7 @@ caller remains.
 ## Completion Criteria
 
 * The MADR is `accepted` and every decided row has its test passing.
-* Plants PP1 to ~~PP14~~ PP26 *(2026-12-28)*, each caught on a scratch copy.
+* Plants PP1 to ~~PP14~~ ~~PP26~~ PP31 *(2026-12-28)*, each caught on a scratch copy.
 * The Phase 2 repeat-race run clean on the Mac before the commit and on the Linux machine in the pre-push run.
 * G-docs, G-layout and G-inventory pass; G-preflight green on the three hosts.
 * The release tagged by the owner.

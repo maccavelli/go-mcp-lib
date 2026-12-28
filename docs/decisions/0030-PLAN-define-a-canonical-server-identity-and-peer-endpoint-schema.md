@@ -23,6 +23,11 @@ pattern (Recommended)") are ruled and the MADR is `accepted`. S33's test is `Tes
 magictools' filter and the 0062 amendment are not in this PLAN; they are a dependency of the magictools adopter
 record (Rollout to adopters).*
 
+*Amendment 2026-12-28: post-acceptance review cases. The MADR's S37 ("magictools upper-cases on Windows
+(Recommended)") and S38 ("Write the rule (Recommended)") are decided. Phase 3 gains the case subtests of
+`TestIsPeerVariable` and the per-form subtests of `TestLoadHostPolicy`; the test map and plants PI23 and PI24 follow;
+the rollout names magictools' Windows dependency. The PLAN stays `proposed`.*
+
 ## Goal
 
 ~~Add the public package `identity`: an embedded JSON Schema 2020-12, an embedded registry of well-known fleet
@@ -142,7 +147,7 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each at the head it starts fro
 4. `-race` on the package; `TestIdentityImmutable`'s concurrent-reader case repeats under `-race -count=50` with
    `GOMAXPROCS=2` on one host (fleet rule for new concurrent tests).
 
-**Exit:** no blocker; every Phase 3 row tested; plants PI1 and PI5 to PI12 and PI15 to PI22 caught.
+**Exit:** no blocker; every Phase 3 row tested; plants PI1 and PI5 to PI12 and PI15 to ~~PI22~~ PI24 *(2026-12-28: PI23 for S37, PI24 for S38)* caught. `IsPeerVariable`'s doc comment states the Windows rule (S37).
 
 ## Phase 4: gates and docs
 
@@ -181,7 +186,7 @@ and S30's review of the withdrawn 0016 note.*
 | S7 | 3 | `TestLoadUnsetOptionalPeerAbsent`, `TestLoadUnsetRequiredPeerRefused` |
 | S8 | 3 | `TestLoadTrimsValue` |
 | S9 | 3 | `TestLoadMalformed` (subtests: not-a-url, relative, scheme, userinfo, fragment, query, oversize) |
-| S10 | 3 | `TestLoadHostPolicy` |
+| S10, S38 | 3 | `TestLoadHostPolicy` (2026-12-28: one subtest per form: `localhost`, `LOCALHOST`, `127.0.0.1`, `127.255.255.254`, `ipv6-loopback`, `ipv4-mapped`, `zoned`, `localhost-trailing-dot`, `ipv4-shorthand`, `wildcard-v4`, `wildcard-v6`, `no-path`, `empty-path`, plus LAN and public name) |
 | S11 | 3 | `TestLoadKeepsPath` |
 | S12 | 3 | `TestLoadSelfVariable`, `TestLoadRefusesSelfPeer` (name and env subtests) |
 | S14 | 3 | `TestParseDeclaration` (invalid JSON, duplicate member, unknown member), `TestLoadValidatesDeclaration` |
@@ -201,6 +206,7 @@ and S30's review of the withdrawn 0016 note.*
 | S32 | 5 | `TestLoadReadsOnlyDeclared` on native Windows |
 | S33 | 3 | `TestLoadUnsetSelfAbsent` (unset, empty, whitespace subtests), `TestLoadSelfKeepsPath` |
 | S34 | 3 | `TestIsPeerVariable`, `TestIsPeerVariableMatchesDeclarationPattern` |
+| S37 | 3 | `TestIsPeerVariable` (2026-12-28: subtests `mixed-case-refused`, `lower-case-refused`); magictools' Windows leg (rollout dependency) |
 | S36 | 3 | `TestLoadIdempotent`, `TestLoadOrderIndependent`, `TestLoadNoSideEffects`, `TestNoPackageState` |
 
 S23, S24, S29, S30 and S35 have no test here: S23 is a non-change reviewed in the API, S24 and S30 are out of scope,
@@ -234,6 +240,8 @@ Each on a scratch copy, never the tree; the expected failure is recorded in the 
 | PI20 | *(added 2026-12-28)* `Parse` decodes without refusing unknown members | `TestParseDeclaration/unknown-member` |
 | PI21 | *(added 2026-12-28 (final))* an unset `selfEnv` makes `Load` fail, or `Self()` reports set with a zero endpoint | `TestLoadUnsetSelfAbsent` |
 | PI22 | *(added 2026-12-28 (final))* `IsPeerVariable` drops the end anchor (so `MCP_REC_URLS` matches) or the start anchor, or accepts lower case | `TestIsPeerVariable` and `TestIsPeerVariableMatchesDeclarationPattern` |
+| PI23 | *(added 2026-12-28, S37)* `IsPeerVariable` made case-insensitive (the pattern gains `(?i)`), so `Mcp_Rec_Url` matches | `TestIsPeerVariable/mixed-case-refused` and `lower-case-refused` |
+| PI24 | *(added 2026-12-28, S38)* the loopback check replaced by a string test, `strings.HasPrefix(host, "127.")` or a `localhost` prefix, and the empty-path check removed | `TestLoadHostPolicy` subtests `ipv4-shorthand`, `localhost-trailing-dot`, `no-path` and `empty-path` |
 
 Plant runs follow the coordinator's standing plant-run ruling in force at execution time.
 
@@ -272,7 +280,9 @@ recall's listen default no longer has a `defaultPort` to match.)* Order:
 
 Dependencies of the adopter records (2026-12-28 (final)): magictools' adopter record waits on its 0062 amendment, which adds
 the S34 strip filter on `identity.IsPeerVariable` and drops `MCP_SOC_URL` from `serviceEnvKeys` (S18); recall's
-adopter record derives `/internal` from `Self()` (S33).
+adopter record derives `/internal` from `Self()` (S33). *(2026-12-28, S37)* The same 0062 amendment upper-cases each
+inherited variable name on Windows before the strip matches it with `identity.IsPeerVariable`, with a Windows test leg
+in magictools (for example a `Mcp_Rec_Url` inherited from the parent is removed); this record does not edit magictools.
 
 ## Rollback
 
@@ -285,7 +295,7 @@ adopter record derives `/internal` from `Self()` (S33).
 ## Completion Criteria
 
 * The MADR is `accepted` and every decided row has its test passing.
-* Plants PI1 to ~~PI13~~ PI22 *(2026-12-28)*, each caught on a scratch copy.
+* Plants PI1 to ~~PI13~~ ~~PI22~~ PI24 *(2026-12-28)*, each caught on a scratch copy.
 * G-docs, G-layout, G-inventory and G-generate pass; G-preflight green on the three hosts.
 * `v0.3.0` tagged by the owner; the adopters' records are listed in the board by the coordinator.
 
