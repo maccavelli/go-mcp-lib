@@ -488,6 +488,34 @@ class TestW11ScratchRemoval(unittest.TestCase):
                 if (scratch / "sealed").exists():
                     os.chmod(scratch / "sealed", stat.S_IRWXU)
 
+    def test_access_is_never_changed_outside_the_snapshot(self):
+        # An unreadable snapshot root makes the handler restore "the entry and its parent"; the parent of the root is
+        # outside the snapshot and must keep its mode (0034 W11a). Host behaviour decides the skip, not the OS name.
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            parent = Path(temporary) / "tmp-parent"
+            parent.mkdir()
+            os.chmod(parent, 0o755)
+            scratch = parent / "mcp-preflight-x"
+            (scratch / "role").mkdir(parents=True)
+            (scratch / "role/f").write_text("x")
+            os.chmod(scratch, stat.S_IWRITE | stat.S_IEXEC)
+            try:
+                try:
+                    os.listdir(scratch)
+                except PermissionError:
+                    pass
+                else:  # Windows, or running as root: the mode does not make the directory unreadable
+                    self.skipTest("host does not enforce a directory read bit")
+                before = stat.S_IMODE(parent.stat().st_mode)
+                failed = preflight.remove_tree(scratch)
+                self.assertEqual(stat.S_IMODE(parent.stat().st_mode), before, "FAIL cleanup changed access outside the snapshot")
+                self.assertEqual(failed, [], "FAIL an unreadable snapshot root was reported instead of removed")
+                self.assertFalse(scratch.exists(), "FAIL unreadable snapshot root left behind")
+            finally:
+                if scratch.exists():
+                    os.chmod(scratch, stat.S_IRWXU)
+                os.chmod(parent, stat.S_IRWXU)
+
     def test_a_symlink_is_never_chmodded_through(self):
         # If unlinking the `.cache/prepared` link fails, the handler must not change the mode of the directory the link
         # points at (the real repository). Windows: os.chmod there only toggles the read-only flag; the lstat check

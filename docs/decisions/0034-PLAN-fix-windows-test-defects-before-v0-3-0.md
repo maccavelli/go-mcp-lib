@@ -259,6 +259,26 @@ Gates, pass 4:
   host has no directory read bit); the four runner tests at `-count=5`: ok. The first Windows run failed those two tests
   (the deviation above); the second passed.
 
+### Phase 1, pass 5 (2026-12-28)
+
+Owner's word: "Pass 5: add the test (Recommended)". Delta-review finding: the guard in `remove_tree.restore` that keeps
+cleanup inside the snapshot (W11a) had no test; with it removed, a `0o300` snapshot root made cleanup chmod its parent.
+
+* `TestW11ScratchRemoval.test_access_is_never_changed_outside_the_snapshot`: a `0o300` snapshot root under a `0o755`
+  parent; after `remove_tree` the parent's mode is unchanged and the root is removed. It skips by host behaviour (the same
+  `os.listdir` probe as the report test), so it is skipped on Windows and as root.
+* PW20 (guard removed) added to `plants34.py`: caught, `test_access_is_never_changed_outside_the_snapshot` fails
+  "cleanup changed access outside the snapshot".
+* W11a row: dated note on the host-behaviour skip.
+
+Gates, pass 5:
+
+* This macOS machine, `make pre-add-check` through `run-heavy`: exit 0.
+* Linux machine (`run-on-host --host <linux-host> --with-git`): the three script suites, 88 tests OK.
+* Native Windows laptop (`run-on-host --host <windows-laptop> --no-wsl --with-git`): the three script suites, 88 tests OK
+  (2 skipped: the two host-behaviour skips, no directory read bit).
+* Plants PW1 to PW20: all caught.
+
 ### Deviations (open)
 
 * 2026-12-28 (e), CLOSED in pass 3. Ruling (owner): "Pass 3: fix both in 0034 (Recommended)". W11 and W12. Original
