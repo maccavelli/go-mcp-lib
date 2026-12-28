@@ -28,6 +28,20 @@ record (Rollout to adopters).*
 `TestIsPeerVariable` and the per-form subtests of `TestLoadHostPolicy`; the test map and plants PI23 and PI24 follow;
 the rollout names magictools' Windows dependency. The PLAN stays `proposed`.*
 
+*Amendment 2026-12-28: peers map shape. The MADR's S39 ("Map, closed values (Recommended)") adds the test
+`TestParseDeclaration/two-peers` and `TestParseDeclaration/peer-unknown-member` (under Phase 3's S14 entry) and plant
+PI25 (`additionalProperties` removed from `PeerDeclaration`). `Identity.peers` stays a map; each peer value is closed.
+Strict decoding is go-schemagen's rule (its `0001` S54), so Phase 2's generated types must come from a go-schemagen
+tag that ships it (`v0.1.0`). The PLAN stays `proposed`.*
+
+*Amendment 2026-12-28: declaration peers map ("Map in both"). The MADR's S40 makes the declaration's `peers` a map
+keyed by peer name with closed `PeerDeclaration` values (`env`, `required`; no `name`), matching `Identity.peers`.
+Phase 1 writes the schema and `testdata/` declarations in the map form; Phase 2 confirms, against go-schemagen
+`0001-MADR-shared-go-stdlib-schema-generator.md` S54, that the generated decoder refuses a repeated key, and if it
+does not, Phase 3's `Parse` scans the tokens itself. Phase 3 adds `TestParseDeclaration/duplicate-peer-key`,
+`/peer-name-member`, `/peers-array` and `/peer-bad-key`; `two-peers` and `peer-unknown-member` use the map form.
+Plant PI26 is new; PI25 is unchanged. The PLAN stays `proposed`.*
+
 ## Goal
 
 ~~Add the public package `identity`: an embedded JSON Schema 2020-12, an embedded registry of well-known fleet
@@ -82,6 +96,7 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each at the head it starts fro
 | mcp-server-recall `0018-MADR-serve-http-endpoints-on-api.md` A1, A3, A7, A8 | ~~registry defaults,~~ S11, S33 |
 | `docs/reports/0033-REPORT-consumer-declared-server-identity-and-peer-discovery.md` F1 (each fleet server's name and readers, at its head) | S1, S2, S4, the rollout table (added 2026-12-28) |
 | `codec/v2.go:45-50` (`Unmarshal`), `internal/validation/` (the schema validator) | S14, S21 (added 2026-12-28) |
+| go-schemagen `0001-MADR-shared-go-stdlib-schema-generator.md` row S54 (strict decode: closed objects, exact case, `v0.1.0`) | S14, S39 (added 2026-12-28) |
 
 ## Prerequisites
 
@@ -102,7 +117,8 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each at the head it starts fro
    "Consequences per consumer" declarations against each server's repository name and its current readers (0033
    REPORT F1), and that every fleet repository name matches S1's pattern.
 3. Confirm go-schemagen's state against S22's ruling (tag, the forms the engine renders, including a `boolean` with
-   a `default` and an array of closed objects for `peers`).
+   a `default` and ~~an array of closed objects for `peers`~~ a map keyed by peer name with closed values for
+   `peers`, 2026-12-28 "Map in both"), and that its decoder refuses a repeated member name (S40); record which.
 
 **Exit:** the Execution Record lists every cite with its outcome; no blocker.
 
@@ -112,7 +128,9 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each at the head it starts fro
    exactly as the MADR's design states; `additionalProperties: false` on every object.~~ *(Re-grounded 2026-12-28.)*
    Write `server-identity.schema.json` with `ServerName`, `Endpoint`, `PeerEnv`, `PeerDeclaration`, `Declaration`
    and `Identity` exactly as the MADR's design states; `additionalProperties: false` on every object; `required`
-   defaults to `false`; `peers` at most 64 items.
+   defaults to `false`; ~~`peers` at most 64 items~~ `peers` is an object keyed by peer name (`propertyNames`
+   `ServerName`, at most 64 properties) whose values are closed `PeerDeclaration` objects with no `name`
+   *(2026-12-28, S40)*.
 2. ~~Write `registry.json` with the MADR's eleven entries (or the S2 ruling's set).~~ *(Withdrawn 2026-12-28: no
    registry.)* Write `testdata/declarations/`: one valid declaration per row of the MADR's "Consequences per
    consumer" table, and one defective declaration per `TestParseDeclaration` subtest.
@@ -147,7 +165,7 @@ Cited at `0b3f473` (2026-12-27). Phase 0 re-reads each at the head it starts fro
 4. `-race` on the package; `TestIdentityImmutable`'s concurrent-reader case repeats under `-race -count=50` with
    `GOMAXPROCS=2` on one host (fleet rule for new concurrent tests).
 
-**Exit:** no blocker; every Phase 3 row tested; plants PI1 and PI5 to PI12 and PI15 to ~~PI22~~ PI24 *(2026-12-28: PI23 for S37, PI24 for S38)* caught. `IsPeerVariable`'s doc comment states the Windows rule (S37).
+**Exit:** no blocker; every Phase 3 row tested; plants PI1 and PI5 to PI12 and PI15 to ~~PI22~~ PI24 *(2026-12-28: PI23 for S37, PI24 for S38)* and ~~PI25 *(S39)*~~ PI25 *(S39)* and PI26 *(S40)* caught. `IsPeerVariable`'s doc comment states the Windows rule (S37).
 
 ## Phase 4: gates and docs
 
@@ -188,9 +206,9 @@ and S30's review of the withdrawn 0016 note.*
 | S9 | 3 | `TestLoadMalformed` (subtests: not-a-url, relative, scheme, userinfo, fragment, query, oversize) |
 | S10, S38 | 3 | `TestLoadHostPolicy` (2026-12-28: one subtest per form: `localhost`, `LOCALHOST`, `127.0.0.1`, `127.255.255.254`, `ipv6-loopback`, `ipv4-mapped`, `zoned`, `localhost-trailing-dot`, `ipv4-shorthand`, `wildcard-v4`, `wildcard-v6`, `no-path`, `empty-path`, plus LAN and public name) |
 | S11 | 3 | `TestLoadKeepsPath` |
-| S12 | 3 | `TestLoadSelfVariable`, `TestLoadRefusesSelfPeer` (name and env subtests) |
+| S12 | 3 | `TestLoadSelfVariable`, `TestLoadRefusesSelfPeer` (~~name~~ name-key and env subtests) |
 | S14 | 3 | `TestParseDeclaration` (invalid JSON, duplicate member, unknown member), `TestLoadValidatesDeclaration` |
-| S15 | 3 | `TestLoadDuplicatePeer` (name and env subtests) |
+| S15 | 3 | `TestLoadDuplicatePeer` (~~name and~~ env subtest; the name case is S40's `duplicate-peer-key`) |
 | S16 | 3 | `TestLoadUsesLookupOnly` |
 | S17 | 3 | `TestLoadIgnoresOrchestratorSignals` |
 | S18 | adopter | magictools' own record (`TestServiceEnvKeysExact`) |
@@ -208,6 +226,8 @@ and S30's review of the withdrawn 0016 note.*
 | S34 | 3 | `TestIsPeerVariable`, `TestIsPeerVariableMatchesDeclarationPattern` |
 | S37 | 3 | `TestIsPeerVariable` (2026-12-28: subtests `mixed-case-refused`, `lower-case-refused`); magictools' Windows leg (rollout dependency) |
 | S36 | 3 | `TestLoadIdempotent`, `TestLoadOrderIndependent`, `TestLoadNoSideEffects`, `TestNoPackageState` |
+| S39 | 1, 3 | `TestParseDeclaration/two-peers` (decodes; `Load` gives both in `Peers()`), `TestParseDeclaration/peer-unknown-member` (an extra member and `Required` refused) (2026-12-28; both in the map form) |
+| S40 | 1, 2, 3 | `TestParseDeclaration/duplicate-peer-key`, `/peer-name-member`, `/peers-array`, `/peer-bad-key` (2026-12-28) |
 
 S23, S24, S29, S30 and S35 have no test here: S23 is a non-change reviewed in the API, S24 and S30 are out of scope,
 S29 is the rollout, and S35 is the follow-up record's.
@@ -242,6 +262,8 @@ Each on a scratch copy, never the tree; the expected failure is recorded in the 
 | PI22 | *(added 2026-12-28 (final))* `IsPeerVariable` drops the end anchor (so `MCP_REC_URLS` matches) or the start anchor, or accepts lower case | `TestIsPeerVariable` and `TestIsPeerVariableMatchesDeclarationPattern` |
 | PI23 | *(added 2026-12-28, S37)* `IsPeerVariable` made case-insensitive (the pattern gains `(?i)`), so `Mcp_Rec_Url` matches | `TestIsPeerVariable/mixed-case-refused` and `lower-case-refused` |
 | PI24 | *(added 2026-12-28, S38)* the loopback check replaced by a string test, `strings.HasPrefix(host, "127.")` or a `localhost` prefix, and the empty-path check removed | `TestLoadHostPolicy` subtests `ipv4-shorthand`, `localhost-trailing-dot`, `no-path` and `empty-path` |
+| PI25 | *(added 2026-12-28, S39)* `additionalProperties: false` removed from `PeerDeclaration` in the schema (and the generated decoder regenerated), so an unknown member inside a peer object is accepted | `TestParseDeclaration/peer-unknown-member` |
+| PI26 | *(added 2026-12-28, S40)* the repeated-key refusal removed (the decoder's duplicate check, or `Parse`'s own scan, disabled), so the later of two equal peer keys silently wins | `TestParseDeclaration/duplicate-peer-key` |
 
 Plant runs follow the coordinator's standing plant-run ruling in force at execution time.
 
@@ -295,7 +317,7 @@ in magictools (for example a `Mcp_Rec_Url` inherited from the parent is removed)
 ## Completion Criteria
 
 * The MADR is `accepted` and every decided row has its test passing.
-* Plants PI1 to ~~PI13~~ ~~PI22~~ PI24 *(2026-12-28)*, each caught on a scratch copy.
+* Plants PI1 to ~~PI13~~ ~~PI22~~ ~~PI25~~ PI26 *(2026-12-28; PI25 for S39, PI26 for S40)*, each caught on a scratch copy.
 * G-docs, G-layout, G-inventory and G-generate pass; G-preflight green on the three hosts.
 * `v0.3.0` tagged by the owner; the adopters' records are listed in the board by the coordinator.
 

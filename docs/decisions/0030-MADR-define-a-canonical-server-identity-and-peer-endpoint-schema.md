@@ -10,6 +10,49 @@ informed: "0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md (peer
 
 *Release note, 2026-12-27: the go-sdk v1.9.1 bump ships first as `v0.3.0` and record 0029's releases become `v0.3.1` and `v0.3.2`, so this record's release moves to `v0.4.0`; the `v0.3.0` and `v0.2.3` numbers below (S28, Release state) are superseded.*
 
+## Amendment 2026-12-28: peers map shape and strict decoding
+
+The owner ruled on the shape of `peers` on 2026-12-28, verbatim: "Map, closed values (Recommended)".
+
+* `Identity.peers` stays a map keyed by peer name. Any key is allowed, subject to S1 (the name pattern) and S12 and
+  S15 (no self peer; no duplicate name or variable). Each value is an `Endpoint` object, and that object is closed.
+* The top-level `Identity` object and every fixed-member object (`Endpoint`, `Declaration`, `PeerDeclaration`) are
+  closed (`additionalProperties: false`). The map itself is not closed: it has no fixed members, so closing it would
+  refuse every peer. This is the defect the review found: "every object closed" read literally, applied to the map.
+* ~~The declaration's `peers` (an array of closed `PeerDeclaration` objects, "The design") is not changed by this
+  ruling. Its objects are closed under S14 and S39.~~ *Superseded by the next amendment (declaration peers map).*
+* Strict decoding, which the record relies on, is go-schemagen's rule, recorded in go-schemagen
+  `0001-MADR-shared-go-stdlib-schema-generator.md` row S54 (decided 2026-12-28): the generated decoders refuse an
+  unknown member of every object whose schema says `additionalProperties: false`, with no flag; member names match
+  exactly (case-sensitive) on closed objects, so `Required` is refused; this ships in go-schemagen `v0.1.0`.
+  go-mcp-lib adds no decoder flag of its own.
+* Consequence: a misspelt or wrongly cased member inside a peer object (`requird`, `Required`) makes `Parse` fail with
+  `ErrConfig` naming the JSON path (S14, S39).
+
+## Amendment 2026-12-28: the declaration's peers are a map too
+
+The owner ruled on the shape of the declaration file's `peers` on 2026-12-28, verbatim: "Map in both". The question
+was whether `mcp-identity.json` (the file go-schemagen generates types for) keeps an array of peers beside the loaded
+`Identity.peers` map.
+
+* `peers` in the declaration is a JSON object keyed by peer name (a `ServerName`, S1). Each value is a closed
+  `PeerDeclaration` object: `env` (a `PeerEnv`) and `required` (boolean, default `false`). It has **no `name`
+  member**, because the key is the name; a `name` member inside a peer value is an unknown member and is refused
+  (S14, S39).
+* `Identity.peers` is the same map shape, with `Endpoint` values. Name uniqueness holds by construction. A repeated
+  key in the file is refused by the decoder, not by a second check (S40).
+* Duplicate keys: go-schemagen `0001-MADR-shared-go-stdlib-schema-generator.md` S54 (strict decoding) owns the
+  decoder; its rule for a repeated member name of any object, a map included, is refusal, the same rule S14 already
+  states for a duplicate member. If that decoder keeps the first or last value instead, `Parse` carries a
+  duplicate-key scan of its own; Phase 2's confirmation step names which, and `TestParseDeclaration/duplicate-peer-key`
+  fails either way if neither refuses (S40).
+* The declaration map has no `additionalProperties: false` (its keys are names, not members), and its key pattern is
+  `ServerName`'s (`propertyNames`), so a bad key is refused by the schema and by `Parse` (S1). `maxProperties` is 64.
+  Each value is closed under go-schemagen `0001` S54 (exact, case-sensitive member names).
+* go-schemagen's `v0.1.0` contents line, "a map keyed by peer name with closed values", is unchanged and now describes
+  the declaration as well.
+* Rows changed: S1, S2, S12, S14, S15 and S39 (struck through where decided before); new row S40.
+
 ## Amendment 2026-12-28: post-acceptance review cases
 
 The post-acceptance missing-case review found two cases in this record. The owner ruled on them on 2026-12-28,
@@ -75,7 +118,8 @@ What the rulings change:
   types, `Parse`, `Load`, the variable pattern `^MCP_[A-Z0-9_]+_URL$` and the loopback checks. It holds no server
   name, no list, no variable name, no port, no default and no package-level mutable state (S2, S36).
 * **Each server holds its own facts.** It embeds `mcp-identity.json`: `name` (its repository name, which is also its
-  `serverInfo` name), an optional `selfEnv`, and `peers`, each `{ "name", "env", "required" }` with `required`
+  `serverInfo` name), an optional `selfEnv`, and `peers`, ~~each `{ "name", "env", "required" }`~~ an object keyed by
+  peer name whose values are `{ "env", "required" }` *(amended 2026-12-28, "Map in both")*, with `required`
   defaulting to false (S2, S7, S12).
 * **Withdrawn**, struck through below and kept as history: the embedded registry and its eleven-id table, the
   `RegistryEntry` and `Registry` schema definitions, `defaultPort` and `defaultPath`, the `ServerID` constants and
@@ -116,8 +160,8 @@ after S2/S7" change with them.
 1 ("Declaration file per server (Recommended)"); see the row.*
 
 1. *Recommended: a consumer declaration file, schema-validated by go-mcp-lib.* Each server embeds
-   `mcp-identity.json` (`name`, its implementation name and id; optional `selfEnv`; `peers` as
-   `{name, env, required}`) and passes it to `identity.Parse` and `identity.Load`. go-mcp-lib holds no name or list.
+   `mcp-identity.json` (`name`, its implementation name and id; optional `selfEnv`; `peers` ~~as
+   `{name, env, required}`~~ as an object keyed by name, each value `{env, required}`, 2026-12-28) and passes it to `identity.Parse` and `identity.Load`. go-mcp-lib holds no name or list.
    The fleet view comes from a read-only tool (go-shared `scripts/` or the coordinator's survey) that unions the
    declarations and fails on one name claimed twice, one peer under two variables, or one variable for two peers.
    Cost: one small file and one `Parse` call per server; the tool is its own record; disagreements between servers
@@ -301,15 +345,20 @@ the consumers (owner, 2026-12-28).
   `defaultPath` (string).~~ *Withdrawn 2026-12-28 (S2).*
 * ~~`Registry`: `servers`, an array of `RegistryEntry`.~~ *Withdrawn 2026-12-28 (S2).*
 * `PeerEnv` *(added 2026-12-28)*: a string matching `^MCP_[A-Z0-9_]+_URL$`.
-* `PeerDeclaration` *(added 2026-12-28)*: `name` (a `ServerName`, the peer's repository name), `env` (a `PeerEnv`)
-  and `required` (boolean, default `false`; it mirrors `server.json`'s `isRequired`).
+* `PeerDeclaration` *(added 2026-12-28)*: ~~`name` (a `ServerName`, the peer's repository name),~~ `env` (a `PeerEnv`)
+  and `required` (boolean, default `false`; it mirrors `server.json`'s `isRequired`). *(Amended 2026-12-28, "Map in
+  both": no `name` member; the peer's name is its key in `peers`.)*
 * `Declaration` *(added 2026-12-28)*: `name` (a `ServerName`, required), `selfEnv` (a `PeerEnv`, optional; S12) and
-  `peers` (an array of `PeerDeclaration`, optional, at most 64 items).
+  `peers` (~~an array of `PeerDeclaration`, optional, at most 64 items~~ an object keyed by peer name, whose
+  `propertyNames` match `ServerName` and whose values are closed `PeerDeclaration` objects; optional, at most 64
+  properties; *amended 2026-12-28, "Map in both"*).
 * `Identity`: ~~`id` (a `ServerID`)~~ `name` (a `ServerName`), `implementation` (`name`, `version`), an optional
   `self` (an `Endpoint`) and `peers` (an object whose keys are ~~`ServerID` values~~ declared peer names and whose
-  values are `Endpoint` objects).
+  values are closed `Endpoint` objects). *Amendment 2026-12-28 (peers map shape, S39):* the `peers` map is open on
+  its keys (S1, S12, S15) and each value is closed.
 
-Every object has `additionalProperties: false`.
+Every object with fixed members has `additionalProperties: false`; the two `peers` maps (the declaration's and
+`Identity`'s) have none, because their keys are names, not members.
 
 **Declaration (added 2026-12-28, S2).** Each server keeps `mcp-identity.json` in its `main` package directory (where
 `//go:embed` can reach it; the fleet tool finds it by its fixed name) and passes the embedded bytes to
@@ -318,12 +367,15 @@ Every object has `additionalProperties: false`.
 ```json
 {
   "name": "mcp-server-go-modernizer",
-  "peers": [
-    { "name": "mcp-server-recall", "env": "MCP_REC_URL" },
-    { "name": "mcp-server-socratic-thinker", "env": "MCP_SOC_URL" }
-  ]
+  "peers": {
+    "mcp-server-recall": { "env": "MCP_REC_URL" },
+    "mcp-server-socratic-thinker": { "env": "MCP_SOC_URL" }
+  }
 }
 ```
+
+*Amended 2026-12-28 ("Map in both"): this example was an array, `"peers": [ { "name": "mcp-server-recall", "env":
+"MCP_REC_URL" }, … ]`; the key is now the name and a `name` member is refused.*
 
 The values (`MCP_REC_URL=http://127.0.0.1:47669/api`) stay in `mcp.json` or `servers.yaml` `env` (ruling 3).
 
@@ -403,8 +455,8 @@ it are diagnostics only (0031 row PA11).
 
 | ID | Input or state | Resolution | Verification |
 | :--- | :--- | :--- | :--- |
-| S1 | A ~~`ServerID`~~ `ServerName` value (the declaration's `name` and each peer's `name`) | decided: pattern `^[a-z][a-z0-9-]{0,62}$`; empty, upper case, a leading digit or hyphen, a dot, a slash and 64+ characters are refused by the schema and by ~~`ParseServerID`~~ `Parse`. *Re-grounded 2026-12-28:* the pattern admits every fleet repository name (the longest, `mcp-server-socratic-thinker`, is 27 characters) | `TestServerNamePattern` (each refused form; the fleet repository names in `testdata/` accepted) |
-| S2 | ~~Which ids exist~~ Where a server's identity and its peers are declared | ~~**open** (options below)~~ ~~**re-opened 2026-12-28**, open~~ decided (owner, 2026-12-28: "Declaration file per server (Recommended)"): each server embeds a schema-checked `mcp-identity.json` with its own `name` (its repository name, which is also its `serverInfo` name), its peers and each peer's variable, and passes it to `Parse` and `Load`. go-mcp-lib holds only the schema, the generated types, `Parse` / `Load`, the pattern `^MCP_[A-Z0-9_]+_URL$` and the loopback checks: no server name, list, variable name, port, default or package-level mutable state. A new server or peer edge needs no go-mcp-lib change | `TestParseDeclaration` (one subtest per schema defect: no `name`, a bad name, an unknown member, a bad `env`, a non-boolean `required`, `peers` not an array, 65 peers); `TestNoFleetNames` (no fleet server name and no `MCP_…_URL` literal in the package's non-test sources or embedded files; `testdata/` excepted); `TestNoPackageState` (S36) |
+| S1 | A ~~`ServerID`~~ `ServerName` value (the declaration's `name` and each ~~peer's `name`~~ key of `peers`, 2026-12-28 "Map in both") | decided: pattern `^[a-z][a-z0-9-]{0,62}$`; empty, upper case, a leading digit or hyphen, a dot, a slash and 64+ characters are refused by the schema and by ~~`ParseServerID`~~ `Parse`. *Re-grounded 2026-12-28:* the pattern admits every fleet repository name (the longest, `mcp-server-socratic-thinker`, is 27 characters) | `TestServerNamePattern` (each refused form; the fleet repository names in `testdata/` accepted) |
+| S2 | ~~Which ids exist~~ Where a server's identity and its peers are declared | ~~**open** (options below)~~ ~~**re-opened 2026-12-28**, open~~ decided (owner, 2026-12-28: "Declaration file per server (Recommended)"): each server embeds a schema-checked `mcp-identity.json` with its own `name` (its repository name, which is also its `serverInfo` name), its peers and each peer's variable, and passes it to `Parse` and `Load`. go-mcp-lib holds only the schema, the generated types, `Parse` / `Load`, the pattern `^MCP_[A-Z0-9_]+_URL$` and the loopback checks: no server name, list, variable name, port, default or package-level mutable state. A new server or peer edge needs no go-mcp-lib change | `TestParseDeclaration` (one subtest per schema defect: no `name`, a bad name, an unknown member, a bad `env`, a non-boolean `required`, ~~`peers` not an array~~ `peers` not an object *(2026-12-28)*, 65 peers); `TestNoFleetNames` (no fleet server name and no `MCP_…_URL` literal in the package's non-test sources or embedded files; `testdata/` excepted); `TestNoPackageState` (S36) |
 | S3 | Where a server's own ~~id~~ name comes from | decided: ~~a compiled constant passed to `Load` (`identity.Recall`, …)~~ *(re-grounded 2026-12-28)* the `name` of the server's own embedded declaration; never an environment variable, flag or runtime file. That the name equals the repository name is checked by the fleet tool (S35), not at run time | `TestLoadSelfFromDeclaration` (`Name()` equals the declaration's `name`; a recording `Lookup` sees no name variable); API review |
 | S4 | `serverInfo` / `clientInfo` | decided: `Implementation()` returns `name` = ~~the registry's `implementationName`~~ the declaration's `name` *(re-grounded 2026-12-28)*, `version` = `LoadOptions.Version`; `Load` refuses an empty version (the runtime refuses one too, `mcp/client.go:76`, `mcp/server.go:87`). Optional `title`, `description`, `icons`, `websiteUrl` stay the server's to set on the returned copy (brainstorm's `Brainstorm Analyzer` can move to `title`) | `TestImplementationFromIdentity`, `TestLoadRefusesEmptyVersion` |
 | S5 | The variable for each ~~well-known~~ declared peer | decided ~~(owner rulings 1 and 3): `recall` → `MCP_REC_URL`, `socratic-thinker` → `MCP_SOC_URL`, fixed in the registry; names are unique and match `^MCP_[A-Z0-9_]+_URL$`~~ *(re-grounded 2026-12-28, S2)*: each consumer declares it as the peer's `env`; go-mcp-lib checks the pattern `^MCP_[A-Z0-9_]+_URL$` and uniqueness within one declaration (S15). `MCP_REC_URL` and `MCP_SOC_URL` keep their names (owner rulings 1 and 3) and appear only in consumer declarations, docs and `testdata/`. One peer under two variables across servers is the fleet tool's finding (S35) | `TestParseDeclaration/env-pattern`; `TestLoadDuplicatePeer/env`; `TestNoFleetNames` |
@@ -414,10 +466,10 @@ it are diagnostics only (0031 row PA11).
 | S9 | A malformed value: not a URL, relative, scheme other than `http` / `https`, userinfo present, a fragment, a query, or over 2,048 bytes | decided: `Load` fails with `ErrConfig` naming the variable and the defect class; no partial `Identity` is returned; the server fails to start with that message. Silent disabling is drift | `TestLoadMalformed` (one subtest per defect; `errors.Is(err, ErrConfig)`; the message names the variable) |
 | S10 | The URL's host | ~~**open** (options below)~~ decided (owner, 2026-12-28: "Loopback only (Recommended)"): the host is `localhost`, an address in `127.0.0.0/8` or `::1`; any other host fails `Load` with `ErrConfig` naming the variable and the defect class, never the value. *(2026-12-28: the accepted and refused forms are written out in S38)* | ~~per the ruling~~ `TestLoadHostPolicy` (loopback names accepted; a LAN address and a public name refused; one subtest per form of S38) |
 | S11 | The URL's path | decided: any absolute path is kept byte for byte; no rewriting, no `/mcp` → `/api` alias. A stale recall path reaches recall's `410 Gone` hint (recall 0018 A3) and surfaces as a peer error in 0031 | `TestLoadKeepsPath` (`/api`, `/mcp`, `/`, a nested path) |
-| S12 | A server's own variable (socratic-thinker reads `MCP_SOC_URL`; recall's CLI reads `MCP_REC_URL`) | decided: *(re-grounded 2026-12-28)* declared as the declaration's optional `selfEnv`; read into `Self()`, never into `Peers()`; a peer whose `name` equals the declaration's `name`, or whose `env` equals `selfEnv`, is a declaration defect and `Parse` / `Load` fail with `ErrConfig`. What `Self()` gives when `selfEnv` is unset, and a provider with two doors, is S33 | `TestLoadSelfVariable` (value lands in `Self`, absent from `Peers`); `TestLoadRefusesSelfPeer` (name and env subtests) |
+| S12 | A server's own variable (socratic-thinker reads `MCP_SOC_URL`; recall's CLI reads `MCP_REC_URL`) | decided: *(re-grounded 2026-12-28)* declared as the declaration's optional `selfEnv`; read into `Self()`, never into `Peers()`; a peer whose ~~`name`~~ key *(2026-12-28)* equals the declaration's `name`, or whose `env` equals `selfEnv`, is a declaration defect and `Parse` / `Load` fail with `ErrConfig`. What `Self()` gives when `selfEnv` is unset, and a provider with two doors, is S33 | `TestLoadSelfVariable` (value lands in `Self`, absent from `Peers`); `TestLoadRefusesSelfPeer` (~~name~~ name-key and env subtests) |
 | S13 | A well-known variable present but not declared (magictools passes its environment to children) | decided: ignored, not read | `TestLoadReadsOnlyDeclared` |
-| S14 | ~~A declared peer id that is not in the registry, or has no `peerEnv`~~ *(re-grounded 2026-12-28)* A malformed declaration | ~~decided: `Load` fails with `ErrConfig` (programming error)~~ decided: the registry half is moot (no registry exists). A missing `mcp-identity.json` fails the server's build (`//go:embed`); invalid JSON, a duplicate member name, a schema defect or an unknown member makes `Parse` fail with `ErrConfig` naming the JSON path and the defect. The decode is strict on purpose: the file is the server's own and compiled in, so a misspelt member (`requird`) must fail the build's tests, not silently drop a rule. `Load` given a nil or hand-built `*Declaration` runs the same checks. Whether a peer `name` belongs to a real server is the fleet tool's (S35) | `TestParseDeclaration` (S2's subtests plus invalid JSON, a duplicate member, an unknown member); `TestLoadValidatesDeclaration` (nil and a zero `Declaration` refused) |
-| S15 | A peer declared twice | decided *(re-grounded 2026-12-28)*: within one declaration, two peers with one `name`, or two peers with one `env`, make `Parse` / `Load` fail with `ErrConfig`. Otherwise the order of `peers` does not change the result (S36) | `TestLoadDuplicatePeer` (name and env subtests) |
+| S14 | ~~A declared peer id that is not in the registry, or has no `peerEnv`~~ *(re-grounded 2026-12-28)* A malformed declaration | ~~decided: `Load` fails with `ErrConfig` (programming error)~~ decided: the registry half is moot (no registry exists). A missing `mcp-identity.json` fails the server's build (`//go:embed`); invalid JSON, a duplicate member name, a schema defect or an unknown member makes `Parse` fail with `ErrConfig` naming the JSON path and the defect. The decode is strict on purpose: the file is the server's own and compiled in, so a misspelt member (`requird`) must fail the build's tests, not silently drop a rule. *Amendment 2026-12-28 (peers map shape):* the strictness is the generated decoder's rule for every closed object, peer objects included: an unknown member is refused with no flag, names match exactly and case-sensitively (`Required` is refused), and the rule ships in go-schemagen `v0.1.0` (go-schemagen `0001-MADR-shared-go-stdlib-schema-generator.md` S54); S39 tests it. `Load` given a nil or hand-built `*Declaration` runs the same checks. Whether a peer `name` belongs to a real server is the fleet tool's (S35) | `TestParseDeclaration` (S2's subtests plus invalid JSON, a duplicate member, an unknown member; the duplicate peer key is `duplicate-peer-key`, S40); `TestLoadValidatesDeclaration` (nil and a zero `Declaration` refused) |
+| S15 | A peer declared twice | decided *(re-grounded 2026-12-28)*: within one declaration, ~~two peers with one `name`, or~~ two peers with one `env` make `Parse` / `Load` fail with `ErrConfig`. *(2026-12-28, "Map in both": one name twice is a repeated key, refused by the decoder, S40; the name half of `TestLoadDuplicatePeer` becomes `TestParseDeclaration/duplicate-peer-key`.)* Otherwise the order of `peers` does not change the result (S36) | `TestLoadDuplicatePeer` (~~name and~~ env subtest; the name case is S40) |
 | S16 | Where values come from | decided (owner ruling 3): the process environment only, through `Lookup`. No YAML, viper or flag source for these names; an adopter that reads them from its own config file today drops that path | `TestLoadUsesLookupOnly` (a temp config file with the key changes nothing); each adopter's record |
 | S17 | Orchestrator status (`MCP_ORCHESTRATOR_OWNED`, service mode, magictools present or not) | decided (owner ruling 3): no effect on `Load` | `TestLoadIgnoresOrchestratorSignals` (same result with each signal set and unset) |
 | S18 | magictools' role | decided (owner ruling 3): magictools never sets, copies or forwards `MCP_REC_URL` or `MCP_SOC_URL`; a sub-server gets them from its own `servers[].env` or the IDE's config. Generic environment inheritance is magictools' business (0062 RC13). This contradicts 0062 RC25, which keeps `MCP_SOC_URL` in `serviceEnvKeys`; 0062 is amended in magictools, not here | magictools' own record (its `TestServiceEnvKeysExact` loses `MCP_SOC_URL`); this record's PLAN rollout step names it |
@@ -441,6 +493,8 @@ it are diagnostics only (0031 row PA11).
 | S36 | *(added 2026-12-28, S2)* Idempotence and state | decided (owner, 2026-12-28: "clean and idempotent"): `Parse` and `Load` are pure functions of (the declaration bytes or value, a snapshot of the environment through `Lookup`): equal inputs give deep-equal results; loading twice gives equal values; the order of `peers` does not change the result; neither writes an environment variable, file, log line or network request; the package has no `init` and no package-level `var` other than the embedded schema bytes and the compiled pattern, so two servers in one test binary load independently | `TestLoadIdempotent` (two loads, deep-equal); `TestLoadOrderIndependent` (peers permuted); `TestLoadNoSideEffects` (a recording `Lookup`; `os.Environ()` and the default `log` output unchanged); `TestNoPackageState` (a `go/ast` scan of the package's non-test files finds no `init` and only the two allowed package-level `var` names) |
 | S37 | *(added 2026-12-28, post-acceptance review)* Windows environment-variable names ignore case, so an inherited `Mcp_Rec_Url` survives magictools' case-sensitive strip (S34) and the child's lookup of `MCP_REC_URL` still finds it (S32) | decided (owner, 2026-12-28: "magictools upper-cases on Windows (Recommended)"): `IsPeerVariable` stays exact and case-sensitive on every platform; its doc comment states that on Windows the caller upper-cases the name before matching. magictools upper-cases each inherited name on Windows before the strip, in its 0062 amendment, with a Windows test leg there; an adopter dependency, not a go-mcp-lib change. `Load` is unaffected: it reads the declared name through `Lookup` | `TestIsPeerVariable` gains subtests `mixed-case-refused` (`Mcp_Rec_Url`) and `lower-case-refused` (`mcp_rec_url`) on every platform, so the doc comment's premise stays true; the magictools Windows leg is magictools' own test (rollout dependency); plant PI23 |
 | S38 | *(added 2026-12-28, post-acceptance review)* Which loopback URL forms S10 and S11 admit | decided (owner, 2026-12-28: "Write the rule (Recommended)"): **accepted** host forms: `localhost` in any letter case; a dotted four-part IPv4 address in `127.0.0.0/8`; `[::1]` (any textual spelling that parses to `::1`). **Refused**, each with `ErrConfig` naming the variable and the defect class `host` (or `path`), never the value: an IPv4-mapped address (`[::ffff:127.0.0.1]`); a zoned address (`[::1%25lo0]`); `localhost.` (trailing dot); IPv4 shorthand (`127.1`); a wildcard (`0.0.0.0`, `[::]`); and a missing or empty path (`http://127.0.0.1:47669`), class `path`, because S11 keeps the path byte for byte and a missing one fails later with a misleading peer error. A path of `/` is a path and stays accepted (S11). The check parses the host with `net/netip` (which rejects shorthand and leading zeros) and compares `localhost` with the case folded, so no prefix or string match decides it | `TestLoadHostPolicy` subtests, one per form: `localhost`, `LOCALHOST`, `127.0.0.1`, `127.255.255.254`, `ipv6-loopback` (accepted); `ipv4-mapped`, `zoned`, `localhost-trailing-dot`, `ipv4-shorthand`, `wildcard-v4`, `wildcard-v6`, `no-path`, `empty-path` (refused: `errors.Is(err, ErrConfig)`, the message names the variable and the class and carries no value); plus the existing LAN and public-name subtests; plant PI24 |
+| S39 | *(added 2026-12-28, peers-map ruling)* The shape of `peers` and the closing of its objects | decided (owner, 2026-12-28: "Map, closed values (Recommended)"): `Identity.peers` is a map keyed by declared peer name; each value is a closed `Endpoint` object; the map has no `additionalProperties`, since its keys are names. ~~The declaration's `peers` array of closed `PeerDeclaration` objects is unchanged.~~ *(Superseded 2026-12-28, S40: the declaration's `peers` is a map keyed by peer name too, with closed `PeerDeclaration` values.)* `Parse` refuses an unknown member inside a peer object under go-schemagen `0001` S54 (exact, case-sensitive member names, so `Required` is refused). Two peers in one declaration decode and both reach `Peers()` | `TestParseDeclaration/two-peers` (the map form `{"peers": {"a": {"env": …}, "b": {"env": …}}}` decodes; `Load` gives both in `Peers()`); `TestParseDeclaration/peer-unknown-member` (an extra member and the `Required` spelling in a peer value refused, `errors.Is(err, ErrConfig)`; also a `name` member, S40); plant PI25 |
+| S40 | *(added 2026-12-28, "Map in both")* The declaration's `peers` shape; a repeated peer key | decided (owner, 2026-12-28: "Map in both"): `peers` is an object keyed by peer name (key pattern `ServerName`, at most 64 keys); each value is a closed `PeerDeclaration` (`env`, `required`) with no `name` member; `Identity.peers` is the same map. A repeated key is refused with `ErrConfig` naming the JSON path (not the value): by go-schemagen's strict decoder (`0001-MADR-shared-go-stdlib-schema-generator.md` S54 and its duplicate-member rule), confirmed in Phase 2; if that decoder does not refuse, `Parse` scans the raw tokens itself. A `name` member in a peer value is an unknown member and is refused (S14) | `TestParseDeclaration/duplicate-peer-key` (`{"peers": {"a": {"env": "MCP_A_URL"}, "a": {"env": "MCP_B_URL"}}}` refused, `errors.Is(err, ErrConfig)`); `TestParseDeclaration/peer-name-member` (the old array form's `name` member inside a value refused); `TestParseDeclaration/peers-array` (the old array form refused); `TestParseDeclaration/peer-bad-key` (a key failing `ServerName`); plant PI26 |
 
 #### Open rows
 
@@ -492,7 +546,7 @@ rows across 0030 and 0031" at the end of this record.* *2026-12-28 (final): S33 
 `identity.Parse` then `identity.Load` with its build version; the table below shows each declaration's content. The earlier table
 follows it as history.
 
-| Consumer | Its declaration (`name`; peers as `name` / `env` / `required`) | Other migration | Its record |
+| Consumer | Its declaration (`name`; `peers` as a map of peer name to `env` / `required`, 2026-12-28) | Other migration | Its record |
 | :--- | :--- | :--- | :--- |
 | mcp-server-duckduckgo (focus) | `mcp-server-duckduckgo`; no peers | `Implementation()` into `ServerOptions` (today it reports whatever name its caller passes) | its own adoption record |
 | mcp-server-magictools (focus) | `mcp-server-magictools`; no peers after 0062 | templates and docs show each sub-server's peer variables under its `servers[].env`; `MCP_SOC_URL` leaves `serviceEnvKeys` and the service definitions (S18); it strips every inherited variable matching `identity.IsPeerVariable` before each child's own `servers[].env` (S34) | 0062 amendment, then its adoption record |
