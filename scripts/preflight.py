@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -200,8 +201,35 @@ def preflight(root: Path, *, state: Path | None = None, runner=None, clock=time.
         return _finish(summary, run_dir, 1)
     finally:
         if scratch is not None:
-            shutil.rmtree(scratch, ignore_errors=True)
+            for leftover in remove_tree(scratch):
+                print(f"WARN preflight: could not remove {leftover}")
         lock.unlink()
+
+
+def remove_tree(root: Path) -> list[str]:
+    """Remove `root`, clearing the read-only bit of an entry that blocks removal (0034 W11).
+
+    Windows refuses to delete a read-only file, and a POSIX directory without the write bit refuses its entries;
+    `ignore_errors=True` left both behind silently. Returns what still could not be removed, with the reason.
+    """
+    failed: list[str] = []
+
+    def retry(function, name, error: BaseException) -> None:
+        entry = Path(name)
+        for target in (entry, entry.parent):
+            if target == root or root in target.parents:
+                try:
+                    os.chmod(target, stat.S_IRWXU)
+                except OSError:
+                    pass
+        try:
+            function(name)
+        except OSError as exc:
+            failed.append(f"{name}: {exc}")
+
+    if root.exists():
+        shutil.rmtree(root, onexc=retry)
+    return failed
 
 
 def _finish(summary: dict, run_dir: Path, code: int) -> int:

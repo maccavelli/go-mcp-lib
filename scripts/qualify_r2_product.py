@@ -4,7 +4,7 @@
 from pathlib import Path
 import sys
 
-from gate_common import linter_executable, report, run
+from gate_common import linter_executable, report, revive_executable, run
 from qualify_r1 import source_identity
 
 
@@ -15,7 +15,7 @@ def main() -> int:
     result = run(
         ["go", "test", "-vet=off", "-count=1", "-v", "-run", "^TestRepairA11ActualProduct$", "."],
         root / "cmd/mcpgen", timeout=1800,
-        env_updates={"GO_MCP_LINTER": linter_executable(root)},
+        env_updates={"GO_MCP_LINTER": linter_executable(root), "GO_MCP_REVIVE": revive_executable(root)},
     )
     print(result.stdout, end="", flush=True)
     print(result.stderr, end="", file=sys.stderr, flush=True)

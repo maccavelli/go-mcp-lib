@@ -167,6 +167,8 @@ def _desired(root: Path, version: str | None, history: list | None = None) -> tu
     base = {"Makefile": read_base(makefile), RECORD: read_base(record_path)}
     if base["Makefile"] is None:
         raise ScaffoldError("Makefile missing; the scaffold composes an existing Make entry point")
+    if b"\r\n" in base["Makefile"]:
+        raise ScaffoldError("Makefile has CRLF line endings; the managed section is byte-exact LF")
     text = base["Makefile"].decode()
     errors = ownership_errors(text)
     if errors:
@@ -231,7 +233,7 @@ def _write(path: Path, body: str) -> None:
     temporary = path.with_name(f".{path.name}.cicd-{os.getpid()}.tmp")
     mode = path.stat().st_mode if path.exists() else None
     try:
-        temporary.write_text(body)
+        temporary.write_text(body, newline="\n")
         if mode is not None:
             os.chmod(temporary, mode)
         os.replace(temporary, path)

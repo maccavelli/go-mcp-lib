@@ -39,14 +39,21 @@ def control(name: str, detail: str) -> None:
     print(f"CONTROL {name}: FAIL {detail}")
 
 
+def write_lf(path: Path, text: str) -> None:
+    """Write text byte-exact LF on every host: the scaffold's managed section is compared as bytes."""
+    path.write_text(text, newline="\n")
+
+
 def real_profile() -> dict:
     return json.loads(PROFILE.read_text())
 
 
 def git(repo: Path, *args: str, stdin: str | None = None) -> str:
-    result = subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
+    # stdin is sent as LF bytes: text mode would write CRLF on Windows and `git mktag` rejects that (0034 W12)
+    data = None if stdin is None else stdin.encode()
+    result = subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True,
                             env={**os.environ, **GIT_ENV}, check=True)
-    return result.stdout.strip()
+    return result.stdout.decode().strip()
 
 
 def fixture_repo(root: Path, files: dict[str, str]) -> tuple[Path, str]:
@@ -60,7 +67,7 @@ def commit_files(root: Path, files: dict[str, str], parent: str | None = None) -
     for relative, body in files.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body)
+        write_lf(path, body)
     git(root, "add", "--all")
     tree = git(root, "write-tree")
     args = ["commit-tree", tree] + (["-p", parent] if parent else [])
@@ -142,11 +149,11 @@ class TestLC02Ownership(unittest.TestCase):
             self.assertNotIn(forbidden, sources, f"FAIL CI/CD tooling touches owner-managed {forbidden}")
         with tempfile.TemporaryDirectory(prefix="mcp-lc02-") as temporary:
             root = Path(temporary)
-            (root / "Makefile").write_text((ROOT / "Makefile").read_text().replace("race: _local-checks", "race: _local-checks\n# product override", 1))
+            write_lf(root / "Makefile", (ROOT / "Makefile").read_text().replace("race: _local-checks", "race: _local-checks\n# product override", 1))
             (root / "hooks").mkdir()
             (root / "hooks/pre-push").write_text("owner hook\n")
             (root / "tools").mkdir()
-            (root / "tools/cicd-managed.json").write_text((ROOT / "tools/cicd-managed.json").read_text())
+            write_lf(root / "tools/cicd-managed.json", (ROOT / "tools/cicd-managed.json").read_text())
             before = tree_state(root)
             cicd_scaffold.apply(root, state=root / ".state")
             after = tree_state(root)
@@ -238,10 +245,79 @@ class ScaffoldFixture:
     def make(self, temporary: str) -> tuple[Path, Path]:
         root = Path(temporary) / "repo"
         (root / "tools").mkdir(parents=True)
-        (root / "Makefile").write_text((ROOT / "Makefile").read_text())
-        (root / "tools/cicd-managed.json").write_text((ROOT / "tools/cicd-managed.json").read_text())
+        write_lf(root / "Makefile", (ROOT / "Makefile").read_text())
+        write_lf(root / "tools/cicd-managed.json", (ROOT / "tools/cicd-managed.json").read_text())
         (root / "README.md").write_text("unrelated\n")
         return root, Path(temporary) / "state"
+
+
+class TestFixtureMakefilesAreLF(unittest.TestCase, ScaffoldFixture):
+    """0034 W1, W2: fixtures are byte-exact LF on every host."""
+
+    def test_fixture_makefile_bytes_carry_no_carriage_return(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w1-") as temporary:
+            committed, _ = fixture_repo(Path(temporary) / "committed", {"Makefile": "a:\n\tb\n", "tools/x.json": "{}\n"})
+            made, _ = self.make(temporary)
+            for name, path in (("commit_files", committed / "Makefile"), ("write_lf", made / "Makefile"),
+                               ("record", made / "tools/cicd-managed.json")):
+                with self.subTest(writer=name):
+                    self.assertNotIn(b"\r", path.read_bytes(), f"FAIL {name} wrote a carriage return")
+
+    def test_the_fixture_scaffold_is_clean(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w1-") as temporary:
+            root, state = self.make(temporary)
+            self.assertEqual(cicd_scaffold.ownership_errors((root / "Makefile").read_text()), [])
+            self.assertEqual(cicd_scaffold.inspect(root, state=state)["status"], "clean")
+
+
+class TestLC02CRLFRefusal(unittest.TestCase, ScaffoldFixture):
+    """0034 W7: a CRLF Makefile is refused by name, with nothing written."""
+
+    def test_crlf_makefile_is_refused_by_name(self):
+        reason = "Makefile has CRLF line endings; the managed section is byte-exact LF"
+        with tempfile.TemporaryDirectory(prefix="mcp-w7-") as temporary:
+            root, state = self.make(temporary)
+            makefile = root / "Makefile"
+            makefile.write_bytes(makefile.read_bytes().replace(b"\n", b"\r\n"))
+            before = tree_state(root)
+            report = cicd_scaffold.inspect(root, state=state)
+            self.assertEqual(report["status"], "invalid", f"FAIL CRLF Makefile not refused: {report}")
+            self.assertIn(reason, report["error"])
+            self.assertNotIn("found", report["error"], "FAIL the misleading recipe count is back")
+            with self.assertRaises(cicd_scaffold.ScaffoldError) as error:
+                cicd_scaffold.apply(root, state=state)
+            self.assertEqual(str(error.exception), reason)
+            self.assertEqual(tree_state(root), before, "FAIL a refused CRLF Makefile was written")
+            self.assertFalse(state.exists(), "FAIL a refused CRLF Makefile created state")
+            control("lc02-crlf-makefile", reason)
+
+
+class TestLC02ApplyWritesLF(unittest.TestCase, ScaffoldFixture):
+    """0034 W10: a real apply writes byte-exact LF even where text mode translates newlines (Windows)."""
+
+    def test_apply_writes_no_carriage_return_under_newline_translation(self):
+        real = Path.write_text
+
+        def translating(path, data, encoding=None, errors=None, newline=None):
+            # What Windows does for newline=None: "\n" becomes "\r\n". An explicit newline is honoured.
+            if newline is None:
+                data = data.replace("\n", "\r\n")
+                newline = ""
+            return real(path, data, encoding=encoding, errors=errors, newline=newline)
+
+        with tempfile.TemporaryDirectory(prefix="mcp-w10-") as temporary:
+            root, state = self.make(temporary)
+            text = (root / "Makefile").read_text()
+            stripped = text.replace(cicd_scaffold.section(text), "")
+            write_lf(root / "Makefile", stripped)
+            (root / "tools/cicd-managed.json").unlink()
+            with patch.object(Path, "write_text", translating):
+                result = cicd_scaffold.apply(root, state=state)
+            self.assertIn("Makefile", result["changed"])
+            for name in ("Makefile", "tools/cicd-managed.json"):
+                self.assertNotIn(b"\r", (root / name).read_bytes(), f"FAIL apply wrote a carriage return into {name}")
+            self.assertEqual(cicd_scaffold.inspect(root, state=state)["status"], "clean")
+            control("lc02-apply-lf", "apply wrote CRLF")
 
 
 class TestLC04Idempotence(unittest.TestCase, ScaffoldFixture):
@@ -263,7 +339,7 @@ class TestLC04Idempotence(unittest.TestCase, ScaffoldFixture):
         with tempfile.TemporaryDirectory(prefix="mcp-lc04-") as temporary:
             root, state = self.make(temporary)
             text = (root / "Makefile").read_text()
-            (root / "Makefile").write_text(text.replace(cicd_scaffold.section(text), ""))
+            write_lf(root / "Makefile", text.replace(cicd_scaffold.section(text), ""))
             (root / "tools/cicd-managed.json").unlink()
             self.assertEqual(cicd_scaffold.inspect(root, state=state)["status"], "missing")
             first = cicd_scaffold.apply(root, state=state)
@@ -279,13 +355,13 @@ class TestLC05Drift(unittest.TestCase, ScaffoldFixture):
         with tempfile.TemporaryDirectory(prefix="mcp-lc05-") as temporary:
             root, state = self.make(temporary)
             makefile = root / "Makefile"
-            makefile.write_text(makefile.read_text() + "\n# repository override\nlocal-target: _local-checks\n")
+            write_lf(makefile, makefile.read_text() + "\n# repository override\nlocal-target: _local-checks\n")
             before = tree_state(root)
             self.assertEqual(cicd_scaffold.apply(root, state=state)["changed"], [])
             self.assertEqual(tree_state(root), before, "FAIL override outside the managed section rewritten")
             text = makefile.read_text()
             body = cicd_scaffold.section(text)
-            makefile.write_text(text.replace(body, body.replace("preflight", "preflight user-edit", 1)))
+            write_lf(makefile, text.replace(body, body.replace("preflight", "preflight user-edit", 1)))
             edited = makefile.read_text()
             report = cicd_scaffold.inspect(root, state=state)
             self.assertEqual(report["status"], "conflict")
@@ -300,7 +376,7 @@ class TestLC05Drift(unittest.TestCase, ScaffoldFixture):
         with tempfile.TemporaryDirectory(prefix="mcp-lc05-") as temporary:
             root, state = self.make(temporary)
             text = (root / "Makefile").read_text()
-            (root / "Makefile").write_text(text.replace(cicd_scaffold.section(text), ""))
+            write_lf(root / "Makefile", text.replace(cicd_scaffold.section(text), ""))
             original = cicd_scaffold.read_base
 
             def racing(path):
@@ -335,7 +411,7 @@ class TestLC06FailureRecovery(unittest.TestCase, ScaffoldFixture):
                     record.write_text(good)
                     if (root / "Makefile").is_symlink():
                         (root / "Makefile").unlink()
-                        (root / "Makefile").write_text((ROOT / "Makefile").read_text())
+                        write_lf(root / "Makefile", (ROOT / "Makefile").read_text())
                     plant()
                     before = tree_state(root)
                     with self.assertRaises(cicd_scaffold.ScaffoldError) as error:
@@ -349,7 +425,7 @@ class TestLC06FailureRecovery(unittest.TestCase, ScaffoldFixture):
             root, state = self.make(temporary)
             text = (root / "Makefile").read_text()
             stripped = text.replace(cicd_scaffold.section(text), "")
-            (root / "Makefile").write_text(stripped)
+            write_lf(root / "Makefile", stripped)
             with patch.object(cicd_scaffold.os, "replace", side_effect=PermissionError("denied fixture")), \
                     self.assertRaisesRegex(cicd_scaffold.ScaffoldError, "denied"):
                 cicd_scaffold.apply(root, state=state)
@@ -372,7 +448,7 @@ class TestLC06FailureRecovery(unittest.TestCase, ScaffoldFixture):
         with tempfile.TemporaryDirectory(prefix="mcp-lc06-") as temporary:
             root, state = self.make(temporary)
             text = (root / "Makefile").read_text()
-            (root / "Makefile").write_text(text.replace(cicd_scaffold.section(text), ""))
+            write_lf(root / "Makefile", text.replace(cicd_scaffold.section(text), ""))
             calls = []
             real_replace = os.replace
 
@@ -413,7 +489,7 @@ class TestLC07Migration(unittest.TestCase, ScaffoldFixture):
                 self.assertIn("cicd-report", (root / "Makefile").read_text())
                 self.assertEqual(cicd_scaffold.inspect(root, state=state)["status"], "clean")
                 makefile = root / "Makefile"
-                makefile.write_text("# unrelated concurrent edit\n" + makefile.read_text())
+                write_lf(makefile, "# unrelated concurrent edit\n" + makefile.read_text())
                 cicd_scaffold.rollback(root, state=state)
                 self.assertEqual(makefile.read_text(), "# unrelated concurrent edit\n" + original,
                                  "FAIL rollback lost the unrelated edit or the prior managed state")

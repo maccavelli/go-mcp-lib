@@ -469,6 +469,15 @@ the queue when the pass stopped, so no Linux race result for `./mcp` or `cmd/mcp
 Exit criterion not met: two gates fail on the Windows host, each in files this pass does not change, and whether
 they fail at `33a2053` on that host is not shown. Stopped under the two-failures rule; nothing committed.
 
+*Note 2026-12-28 (closes pass 1's open question "fails at `33a2053`?"):* yes, on Windows they fail at `33a2053` too, so
+none is caused by this bump. `test_cicd_contract.py` and `test_cicd_receipt.py` fail identically at `33a2053` and
+`ce833c0` (CRLF fixtures); `TestRepairA11ActualProduct` and `TestCLIChildBudgetExhaustionIsReported` are invocation
+faults of a bare `go test ./...` in `cmd/mcpgen` (no `GO_MCP_LINTER`, go's default 10 minute timeout), not open Windows
+failures. The repairs and the harness note are recorded in
+[0034-MADR-fix-windows-test-defects-before-v0-3-0.md](0034-MADR-fix-windows-test-defects-before-v0-3-0.md) and
+[0034-PLAN-fix-windows-test-defects-before-v0-3-0.md](0034-PLAN-fix-windows-test-defects-before-v0-3-0.md). The
+table above is left as written.
+
 ### Phase 1, pass 2 (2026-12-28)
 
 The code review of pass 1 (FIX REQUIRED) found the code correct and three test gaps. No production line changed except

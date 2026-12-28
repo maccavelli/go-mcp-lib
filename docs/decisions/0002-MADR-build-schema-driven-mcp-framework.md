@@ -2364,6 +2364,19 @@ route above (0020 S24) also refreshes the identity chain for a go-sdk pin move: 
 lines, the SDK version in `tools/versions.json` and every declared SDK version site, with an `api.json` change accepted
 only in the SDK identity fields and the aliased types' surfaces.
 
+### Amendment 2026-12-28 — LC02: a CRLF Makefile is refused by name, and the apply path writes LF
+
+Row LC02 above is unchanged and stands. Two behaviours are added to it by
+[0034-MADR-fix-windows-test-defects-before-v0-3-0.md](0034-MADR-fix-windows-test-defects-before-v0-3-0.md) (rows W7 and
+W10; the owner ruled "Refuse by name (Recommended)" and "Pull into 0034 (Recommended)" on 2026-12-28):
+
+* When the existing `Makefile` holds CRLF line endings, `cicd_scaffold` refuses before it parses ownership with "Makefile
+  has CRLF line endings; the managed section is byte-exact LF", exits non-zero and writes nothing, instead of the
+  misleading "expected one dispatcher recipe ...; found 3". It never normalises the user's bytes. Test:
+  `TestLC02CRLFRefusal`.
+* A real apply writes the managed files byte-exact LF on every host (`newline="\n"` in `cicd_scaffold._write`), so an
+  apply on Windows never produces the CRLF Makefile that the first rule refuses. Test: `TestLC02ApplyWritesLF`.
+
 ### Source map for review
 
 Local code references are reproducible using repository, revision, path, and

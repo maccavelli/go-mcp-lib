@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -409,6 +410,65 @@ class TestCI07FleetLifecycle(unittest.TestCase):
             report = preflight.execute_job(broken, cwd=Path(temporary), log_dir=Path(temporary) / "logs", timeout=30)
             self.assertEqual(report["status"], "malformed")
             control("ci07-malformed", "job without a result line")
+
+
+class TestW11ScratchRemoval(unittest.TestCase):
+    """0034 W11: a snapshot holding read-only entries is removed, and what cannot be removed is reported."""
+
+    def test_read_only_file_is_removed(self):
+        # Meaningful on Windows, where a read-only file cannot be deleted; on POSIX the file mode alone never blocks.
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            scratch = Path(temporary) / "mcp-preflight-x"
+            (scratch / "role/.git").mkdir(parents=True)
+            target = scratch / "role/.git/objects.pack"
+            target.write_text("x")
+            os.chmod(target, stat.S_IREAD)
+            self.assertEqual(preflight.remove_tree(scratch), [])
+            self.assertFalse(scratch.exists(), "FAIL read-only file left the snapshot behind")
+
+    def test_read_only_directory_is_removed(self):
+        # Meaningful on POSIX, where a directory without the write bit refuses removal of its entries.
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            scratch = Path(temporary) / "mcp-preflight-x"
+            (scratch / "role/locked").mkdir(parents=True)
+            (scratch / "role/locked/f").write_text("x")
+            os.chmod(scratch / "role/locked", stat.S_IREAD | stat.S_IEXEC)
+            try:
+                self.assertEqual(preflight.remove_tree(scratch), [])
+                self.assertFalse(scratch.exists(), "FAIL read-only directory left the snapshot behind")
+            finally:
+                if scratch.exists():
+                    os.chmod(scratch / "role/locked", stat.S_IRWXU)
+
+    def test_what_cannot_be_removed_is_reported(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-w11-") as temporary:
+            scratch = Path(temporary) / "mcp-preflight-x"
+            scratch.mkdir()
+            (scratch / "stuck").write_text("x")
+            with patch("os.unlink", side_effect=PermissionError("held open")):
+                failed = preflight.remove_tree(scratch)
+            # the file, then the directory that stays non-empty because of it
+            self.assertEqual(len(failed), 2, failed)
+            self.assertTrue(failed[0].endswith("stuck: held open"), failed)
+            self.assertTrue(failed[1].startswith(str(scratch)), failed)
+
+
+class TestW12GitStdinIsLF(unittest.TestCase):
+    """0034 W12: the test helper hands git its stdin as LF bytes, never through text mode."""
+
+    def test_stdin_reaches_git_as_bytes_without_carriage_return(self):
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(argv, 0, stdout=b"deadbeef\n", stderr=b"")
+
+        with patch("test_cicd_contract.subprocess.run", side_effect=fake_run):
+            out = git(Path("."), "mktag", stdin="object x\ntype commit\n\nbody\n")
+        self.assertEqual(out, "deadbeef")
+        self.assertIsInstance(seen["input"], bytes, "FAIL stdin went through text mode")
+        self.assertNotIn(b"\r", seen["input"])
+        self.assertFalse(seen.get("text") or seen.get("universal_newlines"), "FAIL text mode requested")
 
 
 if __name__ == "__main__":
