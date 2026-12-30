@@ -79,6 +79,11 @@ func (s *Server) outputValidation() sdk.Middleware {
 			if !ok || toolResult == nil || toolResult.NeedsInput() || toolResult.IsError {
 				return result, err
 			}
+			if ctx.Err() != nil {
+				// 0029 R23: a cancelled call stops at this pass boundary, before
+				// the structured-content check.
+				return nil, typed(ErrCancelled, "operation cancelled", ctx.Err())
+			}
 			if admitted, ok := ctx.Value(admittedToolKey{}).(admittedTool); ok && admitted.name == call.Params.Name {
 				// FA24: the schema captured at admission governs, even if the
 				// tool was removed or replaced while the call ran.

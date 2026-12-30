@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
@@ -167,7 +168,7 @@ func NewClient(opts *ClientOptions) (*Client, error) {
 			return next(ctx, method, request)
 		}
 	})
-	client.sdk.AddSendingMiddleware(withoutResponseCache, omitAbsentToolArguments)
+	client.sdk.AddSendingMiddleware(withoutResponseCache, omitAbsentToolArguments, omitLegacyRequestMeta)
 	if owned.ListenFailed != nil {
 		client.sdk.AddSendingMiddleware(listenFailureReporter(owned.ListenFailed))
 	}
@@ -262,8 +263,9 @@ func (c *Client) ConnectWithOptions(ctx context.Context, t Transport, options *C
 	} else {
 		c.rememberEra(origin, version)
 	}
-	go func() { failure.Finish(sess.Wait()) }()
-	return &ClientSession{sdk: sess, opts: c.opts, failure: failure, handle: t}, nil
+	session := &ClientSession{sdk: sess, opts: c.opts, failure: failure, handle: t, recorded: make(chan struct{})}
+	go session.recordEnd()
+	return session, nil
 }
 
 func (c *Client) cachedEra(origin string) string {
@@ -302,6 +304,40 @@ type ClientSession struct {
 	opts    ClientOptions
 	failure *transporthandle.Failure
 	handle  Transport
+	// closeOnce runs the one bounded close; every Close call returns
+	// closeErr (0029 R15).
+	closeOnce sync.Once
+	closeErr  error
+	// recorded closes once go-sdk Wait's error is on failure (0029 R63); nil
+	// for a session without a lifecycle.
+	recorded chan struct{}
+	// drainBound, when positive (tests only), replaces shutdownLimit as this
+	// session's Close drain bound. Production never sets it.
+	drainBound time.Duration
+}
+
+// clientBeforeWaitRecorded is told that the session is about to record the
+// SDK Wait's error, and clientCloseAwaitingRecord that a close waits for that
+// record, so tests hold the record back without a clock (0029 R63). Nil in
+// production.
+var (
+	clientBeforeWaitRecorded  atomic.Pointer[func(*ClientSession)]
+	clientCloseAwaitingRecord atomic.Pointer[func(*ClientSession)]
+)
+
+// clientAdmitted, when set (tests only), is told that an operation of the
+// session was admitted, so tests land an expiry right after an admission
+// without a clock (0029 R64). Nil in production.
+var clientAdmitted atomic.Pointer[func(*ClientSession)]
+
+// recordEnd records how the SDK connection ended.
+func (s *ClientSession) recordEnd() {
+	err := s.sdk.Wait()
+	if hook := clientBeforeWaitRecorded.Load(); hook != nil {
+		(*hook)(s)
+	}
+	s.failure.Finish(err)
+	close(s.recorded)
 }
 
 // legacy reports a session that negotiated a pre-2026-07-28 revision.
@@ -326,6 +362,25 @@ func (s *ClientSession) ended() bool {
 	}
 }
 
+// admit registers one operation that may send to the peer and returns the
+// function that ends it. Defer that function first, so that it runs after the
+// operation's error is classified: a legacy session whose server has ended it
+// fails only once its admitted operations have finished, and admits no more
+// (0029 R64).
+func (s *ClientSession) admit() (done func(), err error) {
+	if s == nil || s.failure == nil {
+		return func() {}, nil
+	}
+	done, expired := s.failure.Admit()
+	if expired != nil {
+		return func() {}, typed(ErrTransport, "connection terminated", expired)
+	}
+	if hook := clientAdmitted.Load(); hook != nil {
+		(*hook)(s)
+	}
+	return done, nil
+}
+
 // ID returns the connection's stable session identifier.
 func (s *ClientSession) ID() string {
 	if s == nil || s.sdk == nil {
@@ -338,7 +393,12 @@ func (s *ClientSession) ID() string {
 // session's era (FA15): server/discover on a modern session, ping on a legacy
 // one. 2026-07-28 removed ping, so no public Ping exists.
 func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() { returnedErr = s.operationFailure(returnedErr) }()
+	if refused != nil {
+		return refused
+	}
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -363,9 +423,17 @@ func (s *ClientSession) Probe(ctx context.Context) (returnedErr error) {
 	return nil
 }
 
-// Close tears the connection down. It is safe to call more than once.
-func (s *ClientSession) Close() (returnedErr error) {
-	defer func() { returnedErr = s.transportFailure(returnedErr) }()
+// Close tears the connection down. It is safe to call more than once, from
+// any number of goroutines; every call returns the same result.
+//
+// Draining in-flight work is bounded at five seconds: when the carrier's own
+// close has not started by then (a peer that stopped reading holds a write,
+// or a slow call is still running), Close aborts the carrier and returns
+// ErrCancelled wrapping context.DeadlineExceeded. Once the carrier's own
+// close has started, Close waits for it and returns its result, however long
+// it takes (a transport.Command child's stop sequence, a legacy HTTP
+// session's DELETE).
+func (s *ClientSession) Close() error {
 	if s == nil || s.sdk == nil {
 		return nil
 	}
@@ -374,20 +442,110 @@ func (s *ClientSession) Close() (returnedErr error) {
 	if s.failure != nil {
 		s.failure.BeginShutdown()
 	}
-	if err := s.sdk.Close(); err != nil {
-		return typed(ErrTransport, "close failed", err)
+	s.closeOnce.Do(func() { s.closeErr = s.boundedClose() })
+	return s.closeErr
+}
+
+// clientCloseBoundFired, when set (tests only), is told after a client close's
+// drain bound has chosen: stoodDown reports that the carrier's own close had
+// started, so the close keeps waiting for it (0029 R2). It orders test events
+// without a clock; nil in production.
+var clientCloseBoundFired atomic.Pointer[func(session *ClientSession, stoodDown bool)]
+
+// boundedClose is Close's one run (0029 R2, R13, R14). The SDK close runs
+// in its own goroutine; the only timer is shutdownLimit (or a test's
+// drainBound), which bounds the drain. When it fires, the failure decides under its lock whether the
+// carrier's own close has started: if not, the carrier is aborted, which
+// releases a writer blocked on it, and the close returns at once; if so, the
+// bound stands down and the close returns the SDK close's result, as v0.2.1
+// did.
+func (s *ClientSession) boundedClose() error {
+	closed := make(chan error, 1)
+	go func() { closed <- s.sdk.Close() }()
+	if s.failure == nil {
+		// A session without a lifecycle (a notification's view) has no carrier
+		// to abort.
+		return s.closeResult(<-closed)
 	}
-	return nil
+	bound := shutdownLimit
+	if s.drainBound > 0 {
+		bound = s.drainBound
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
+	defer cancel()
+	abortErr := &transporthandle.Error{Kind: transporthandle.ErrInterrupted, Cause: context.DeadlineExceeded,
+		Message: "client close incomplete", OutcomeUnknown: true}
+	aborted := make(chan struct{})
+	decided := make(chan struct{})
+	abort := false
+	stop := context.AfterFunc(ctx, func() {
+		abort = s.failure.AbortUnlessCloseStarted()
+		if hook := clientCloseBoundFired.Load(); hook != nil {
+			(*hook)(s, !abort)
+		}
+		close(decided)
+		if abort {
+			close(aborted)
+			// Finish closes the carrier; for a child process that is its whole
+			// stop sequence, which this close does not wait for.
+			s.failure.Finish(abortErr)
+			// 0029 R66: the close is the caller's stop, so a request still
+			// pending in an HTTP transport (a POST awaiting its headers, a reply
+			// being read) ends now with the error just recorded, instead of
+			// waiting for its own context.
+			s.failure.EndRequests()
+		}
+	})
+	incomplete := func() error {
+		return operationError(ctx, ErrTransport, "close incomplete", errors.Join(ctx.Err(), abortErr))
+	}
+	select {
+	case err := <-closed:
+		if stop() {
+			return s.closeResult(err)
+		}
+		<-decided
+		if abort {
+			return incomplete()
+		}
+		return s.closeResult(err)
+	case <-aborted:
+		return incomplete()
+	}
+}
+
+// closeResult is the SDK close's outcome as v0.2.1 returned it, classified
+// by the retained transport cause.
+func (s *ClientSession) closeResult(err error) error {
+	// 0029 R63: go-sdk Wait's error reaches the Failure only through
+	// recordEnd, which Close does not wait for. Without this wait the result
+	// depends on which goroutine runs first. Wait is done once Close returned,
+	// so no timer is needed.
+	if s.recorded != nil {
+		if hook := clientCloseAwaitingRecord.Load(); hook != nil {
+			(*hook)(s)
+		}
+		<-s.recorded
+	}
+	if err != nil {
+		return s.transportFailure(typed(ErrTransport, "close failed", err))
+	}
+	return s.transportFailure(nil)
 }
 
 // ListTools discovers the server's tools with the caller's deadline.
 func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListToolsResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -409,12 +567,17 @@ func (s *ClientSession) ListTools(ctx context.Context, parameters ...*mcplib.Pag
 
 // ListResources discovers the server's static resources.
 func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib.PaginatedRequestParams) (returned *mcplib.ListResourcesResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -431,25 +594,35 @@ func (s *ClientSession) ListResources(ctx context.Context, parameters ...*mcplib
 
 // ReadResource reads one resource by URI.
 func (s *ClientSession) ReadResource(ctx context.Context, uri string) (returned *mcplib.ReadResourceResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
 	if uri == "" {
 		return nil, errors.New("mcp: resource URI is required")
 	}
-	return s.ReadResourceWithParams(ctx, &mcplib.ReadResourceRequestParams{URI: uri})
+	return s.readResourceWithParams(ctx, &mcplib.ReadResourceRequestParams{URI: uri})
 }
 
 // Subscribe asks the server to notify this session of resource
 // updates for a URI.
 func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() { returnedErr = s.operationFailure(returnedErr) }()
+	if refused != nil {
+		return refused
+	}
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -477,7 +650,12 @@ func (s *ClientSession) Subscribe(ctx context.Context, uri string) (returnedErr 
 
 // Unsubscribe stops update notifications for a URI.
 func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() { returnedErr = s.operationFailure(returnedErr) }()
+	if refused != nil {
+		return refused
+	}
 	if s == nil || s.sdk == nil {
 		return errors.New("mcp: session is closed")
 	}
@@ -493,12 +671,17 @@ func (s *ClientSession) Unsubscribe(ctx context.Context, uri string) (returnedEr
 
 // CallTool invokes a tool with the caller's deadline.
 func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map[string]any) (returned *mcplib.CallToolResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if s == nil || s.sdk == nil {
 		return nil, errors.New("mcp: session is closed")
 	}
@@ -516,7 +699,7 @@ func (s *ClientSession) CallTool(ctx context.Context, name string, arguments map
 	if err := codec.Unmarshal(body, &value, validation.MessageBounds()); err != nil {
 		return nil, typed(ErrProtocol, "tool arguments rejected", err)
 	}
-	return s.CallToolWithParams(ctx, &mcplib.CallToolRequestParams{Name: name, Arguments: mcplib.Present(value)})
+	return s.callToolWithParams(ctx, &mcplib.CallToolRequestParams{Name: name, Arguments: mcplib.Present(value)})
 }
 
 func convertClientResult[Owned, SDK any](operation string, source *SDK) (*Owned, error) {

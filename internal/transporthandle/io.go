@@ -48,7 +48,7 @@ func IO(reader io.ReadCloser, writer io.WriteCloser, options Limits) (Handle, er
 	writerGuard := &frameWriter{source: writer, limits: bounds, failure: failure, era: era, raw: raw}
 	failure.BindEmitter(writerGuard.emit)
 	frames := newFrameReader(context.Background(), reader, bounds, failure, false, false)
-	frames.era, frames.raw = era, raw
+	frames.era, frames.raw, frames.carrier = era, raw, true
 	source := &sdk.IOTransport{
 		Reader:        frames,
 		Writer:        writerGuard,

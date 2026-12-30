@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"maps"
+	"strings"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
@@ -53,12 +55,17 @@ func pagination[SDK any](s *ClientSession, parameters []*p.PaginatedRequestParam
 
 // ListPrompts discovers one page, preserving the SDK's opaque cursor contract.
 func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.PaginatedRequestParams) (returned *p.ListPromptsResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	params, err := pagination[sdk.ListPromptsParams](s, parameters)
 	if err != nil {
 		return nil, err
@@ -72,12 +79,17 @@ func (s *ClientSession) ListPrompts(ctx context.Context, parameters ...*p.Pagina
 
 // ListResourceTemplates discovers the configured RFC 6570 templates.
 func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ...*p.PaginatedRequestParams) (returned *p.ListResourceTemplatesResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	params, err := pagination[sdk.ListResourceTemplatesParams](s, parameters)
 	if err != nil {
 		return nil, err
@@ -91,23 +103,39 @@ func (s *ClientSession) ListResourceTemplates(ctx context.Context, parameters ..
 
 // GetPrompt executes a prompt and fulfills explicit input-required rounds.
 func (s *ClientSession) GetPrompt(ctx context.Context, name string, arguments map[string]string) (returned *p.GetPromptResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
-	return s.GetPromptWithParams(ctx, &p.GetPromptRequestParams{Name: name, Arguments: p.Present(p.GetPromptRequestParamsFieldsArguments{Additional: arguments})})
+	if refused != nil {
+		return nil, refused
+	}
+	return s.getPromptWithParams(ctx, &p.GetPromptRequestParams{Name: name, Arguments: p.Present(p.GetPromptRequestParamsFieldsArguments{Additional: arguments})})
 }
 
 // GetPromptWithParams preserves request metadata and state in a detached request.
 func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.GetPromptRequestParams) (returned *p.GetPromptResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
+	return s.getPromptWithParams(ctx, parameters)
+}
+
+// getPromptWithParams is GetPromptWithParams's body, for a caller that has admitted the
+// operation (0029 R64: one admission each).
+func (s *ClientSession) getPromptWithParams(ctx context.Context, parameters *p.GetPromptRequestParams) (*p.GetPromptResult, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -125,6 +153,31 @@ func (s *ClientSession) GetPromptWithParams(ctx context.Context, parameters *p.G
 		return nil, err
 	}
 	return convertClientResult[p.GetPromptResult]("get prompt", result)
+}
+
+// omitLegacyRequestMeta removes the three _meta members the library stamps
+// from a request on a session whose negotiated revision is not modern, so a
+// server does not take the request for a modern one (0029 R57, R60). The
+// caller's other members are sent. Notifications, and the requests sent before
+// a revision is negotiated, pass through (R59).
+func omitLegacyRequestMeta(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+		session, ok := request.GetSession().(*sdk.ClientSession)
+		if ok && !strings.HasPrefix(method, "notifications/") && sdk.HasParams(request) {
+			if negotiated := session.InitializeResult(); negotiated != nil && !transporthandle.IsModernRevision(negotiated.ProtocolVersion) {
+				params := request.GetParams()
+				meta := maps.Clone(params.GetMeta())
+				delete(meta, metaProtocolVersion)
+				delete(meta, metaClientCapabilities)
+				delete(meta, metaClientInfo)
+				if len(meta) == 0 {
+					meta = nil
+				}
+				params.SetMeta(meta)
+			}
+		}
+		return next(ctx, method, request)
+	}
 }
 
 // absentToolArgumentsKey marks a CallToolWithParams call whose caller left
@@ -155,12 +208,23 @@ func omitAbsentToolArguments(next sdk.MethodHandler) sdk.MethodHandler {
 // CallToolWithParams preserves metadata, exact raw arguments and request state.
 // An absent arguments field is omitted from the wire.
 func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.CallToolRequestParams) (returned *p.CallToolResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
+	return s.callToolWithParams(ctx, parameters)
+}
+
+// callToolWithParams is CallToolWithParams's body, for a caller that has admitted the
+// operation (0029 R64: one admission each).
+func (s *ClientSession) callToolWithParams(ctx context.Context, parameters *p.CallToolRequestParams) (*p.CallToolResult, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -192,12 +256,23 @@ func (s *ClientSession) CallToolWithParams(ctx context.Context, parameters *p.Ca
 
 // ReadResourceWithParams preserves request metadata and input-required state.
 func (s *ClientSession) ReadResourceWithParams(ctx context.Context, parameters *p.ReadResourceRequestParams) (returned *p.ReadResourceResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
+	return s.readResourceWithParams(ctx, parameters)
+}
+
+// readResourceWithParams is ReadResourceWithParams's body, for a caller that has admitted the
+// operation (0029 R64: one admission each).
+func (s *ClientSession) readResourceWithParams(ctx context.Context, parameters *p.ReadResourceRequestParams) (*p.ReadResourceResult, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -219,12 +294,17 @@ func (s *ClientSession) ReadResourceWithParams(ctx context.Context, parameters *
 
 // Complete requests configured prompt/resource argument completion.
 func (s *ClientSession) Complete(ctx context.Context, parameters *p.CompleteRequestParams) (returned *p.CompleteResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -262,12 +342,17 @@ func (s *ClientSession) Capabilities() (returned *p.ServerCapabilities, returned
 
 // Discover performs server/discover through the SDK's registered standard method.
 func (s *ClientSession) Discover(ctx context.Context) (returned *p.DiscoverResult, returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() {
 		returnedErr = s.operationFailure(returnedErr)
 		if returnedErr != nil {
 			returned = nil
 		}
 	}()
+	if refused != nil {
+		return nil, refused
+	}
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
@@ -280,7 +365,12 @@ func (s *ClientSession) Discover(ctx context.Context) (returned *p.DiscoverResul
 
 // NotifyProgress sends request-correlated progress with canonical parameters.
 func (s *ClientSession) NotifyProgress(ctx context.Context, parameters *p.ProgressNotificationParams) (returnedErr error) {
+	done, refused := s.admit()
+	defer done()
 	defer func() { returnedErr = s.operationFailure(returnedErr) }()
+	if refused != nil {
+		return refused
+	}
 	if err := s.ready(); err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -66,6 +67,23 @@ func connectBounded(t *testing.T, server *mcp.Server, serverLimits, clientLimits
 // once: the CPU count of the slowest host the race bound is measured on (the
 // 4-CPU Linux role, scripts/gate_common.py).
 const largeResultsParallel = 4
+
+// largeResultsSlots is how many TestLargeResultsFollowFrame cases run at once
+// with procs CPUs available: largeResultsParallel, but never more than the
+// CPUs, so GOMAXPROCS=2 does not run four multi-MiB race pipelines on two
+// (0029 R18).
+func largeResultsSlots(procs int) int {
+	return min(largeResultsParallel, max(1, procs))
+}
+
+// TestLargeResultsSlots pins the slot cap (0029 R18).
+func TestLargeResultsSlots(t *testing.T) {
+	for procs, want := range map[int]int{0: 1, 1: 1, 2: 2, 3: 3, 4: 4, 8: 4, 64: 4} {
+		if got := largeResultsSlots(procs); got != want {
+			t.Errorf("FAIL slots at GOMAXPROCS=%d: %d, want %d", procs, got, want)
+		}
+	}
+}
 
 func TestLargeResultsFollowFrame(t *testing.T) {
 	five := 5 << 20
@@ -141,7 +159,7 @@ func TestLargeResultsFollowFrame(t *testing.T) {
 	// 0024 D6: the cases run in parallel, at most largeResultsParallel at once,
 	// so the matrix fits the race budget. Each case has its own session; a
 	// slot is released only after the case's sessions and listeners close.
-	slots := make(chan struct{}, largeResultsParallel)
+	slots := make(chan struct{}, largeResultsSlots(runtime.GOMAXPROCS(0)))
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

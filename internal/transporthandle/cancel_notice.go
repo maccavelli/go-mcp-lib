@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // cancelNoticeTimeout bounds the library's own notifications/cancelled POST
@@ -75,7 +77,8 @@ func cancelledRequest(body []byte) json.RawMessage {
 // best effort, through the application's client, and bounded: it ends after
 // cancelNoticeTimeout or when the session ends, whichever is first.
 func (t *checkedRoundTripper) cancelRequest(request *http.Request, id json.RawMessage, cause error) {
-	if id == nil || t.get == nil || !t.era.Legacy() || !t.cancels.claim(id) {
+	// An expired session is not told: its server no longer knows it (0029 R64).
+	if id == nil || t.get == nil || !t.era.Legacy() || t.failure.Expired() != nil || !t.cancels.claim(id) {
 		return
 	}
 	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled",
@@ -98,8 +101,18 @@ func (t *checkedRoundTripper) cancelRequest(request *http.Request, id json.RawMe
 		if err != nil {
 			return
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
+		reply, _ := io.ReadAll(io.LimitReader(response.Body, int64(t.limits.frame)))
 		_ = response.Body.Close()
+		select {
+		case <-t.failure.Done():
+			return
+		default:
+		}
+		if t.sessionRequest(notice, response.StatusCode) && !errorResponse(reply) {
+			// 0029 R65: the server no longer knows the session; as for any other
+			// 404, no new operation is admitted and those in flight finish.
+			_, _ = t.expire(&Error{Kind: sdk.ErrSessionMissing, Message: "legacy session expired: the library's cancel notice was answered HTTP 404"})
+		}
 	}()
 	go func() {
 		defer cancel()

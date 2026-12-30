@@ -31,7 +31,7 @@ func (t *stdioTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 	writerGuard := &frameWriter{source: writer, limits: bounds, failure: t.failure, era: t.era, raw: t.raw}
 	t.failure.BindEmitter(writerGuard.emit)
 	frames := newFrameReader(ctx, reader, bounds, t.failure, false, false)
-	frames.era, frames.raw = t.era, t.raw
+	frames.era, frames.raw, frames.carrier = t.era, t.raw, true
 	source := &sdk.IOTransport{
 		Reader:        frames,
 		Writer:        writerGuard,

@@ -1610,6 +1610,114 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/protocol",
         "test": "TestMemoConcurrentDuringRegistration"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestConsumerDeadlineMargin"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLargeResultsSlots"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseBoundedOnBlockedPipe"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseConcurrentIdempotent"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerShutdownAfterAbortedCall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseBoundedOnCommandPipe"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseIdleWaitsForCarrier"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerPipelineStopsAfterCancel"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerShutdownAfterCancelledCall"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestServerShutdownCancelledStillRunning"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacySessionExpiryLetsInFlightFinish"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestExpiredLegacySessionSendsNothing"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestLegacy404StartsExpiry"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestClosedSessionEndsPendingPOST"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseEndsPendingPOST"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestClientCloseDrainBoundIsFiveSeconds"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestAdmittedOperationOutlivesALaterExpiry"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestEveryClientOperationAdmitsOnce"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestLegacySessionCarriesNoRequestMeta"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestEraLegacyRevisionInMetaRoutesModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyLedgerMarksWrittenOrClosed"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestLegacyBatchSSERepliesEndEntries"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyAwait"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyCancelEndsEntry"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyKeyMatchesWireID"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyKeyEndToEnd"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestReplyDuplicateInFlight"
       }
     ],
     "generator": [

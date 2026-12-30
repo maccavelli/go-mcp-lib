@@ -281,6 +281,10 @@ func (s *Server) Connect(ctx context.Context, transport Transport) (*ServerSessi
 		return nil, typed(ErrTransport, "valid server and transport required", nil)
 	}
 	failure := transporthandle.State(transport)
+	// A server carrier begins a reply entry for each call its reader admits,
+	// and the mark is in place before go-sdk's read goroutine starts (0029
+	// R49).
+	failure.TrackReplies()
 	if era := transporthandle.EraOf(transport); era != nil {
 		era.ConfigureServer(s.opts.ProtocolVersions)
 	}

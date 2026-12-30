@@ -139,6 +139,11 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 			failure.SetError(typed(ErrToolCall, "tool handler failed", err))
 			return failure, nil
 		}
+		if ctx.Err() != nil {
+			// 0029 R23: a cancelled call stops at this pass boundary, before
+			// its result is converted and validated.
+			return nil, typed(ErrCancelled, "operation cancelled", ctx.Err())
+		}
 		if owned.inputRequired != nil {
 			return inputRequiredResult[sdk.CallToolResult](request, owned.inputRequired)
 		}

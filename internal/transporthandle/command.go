@@ -72,7 +72,7 @@ func (t *commandTransport) Connect(ctx context.Context) (sdk.Connection, error) 
 	// Like IO, the reader outlives Connect's context: a later child exit is an
 	// interruption, never a cancellation of the finished Connect.
 	frames := newFrameReader(context.Background(), childReader{process}, t.bounds, t.failure, false, false)
-	frames.era, frames.raw = t.era, t.raw
+	frames.era, frames.raw, frames.carrier = t.era, t.raw, true
 	return (&sdk.IOTransport{Reader: frames, Writer: writerGuard, MaxLineLength: t.bounds.frame + 2}).Connect(ctx)
 }
 

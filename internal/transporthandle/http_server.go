@@ -123,7 +123,7 @@ func HTTPHandler(server *sdk.Server, versions []string, options *HTTPServerOptio
 			return nil, errors.New("transport: middleware returned nil handler")
 		}
 	}
-	serveGuarded := guardedServer{next: next, bounds: bounds}.serve
+	serveGuarded := guardedServer{next: next, bounds: bounds, exchanges: newExchangeIndex()}.serve
 	checked := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		var body []byte
 		if request.Method == http.MethodPost {
@@ -218,6 +218,8 @@ func legacyResponseEra(served []string, body []byte, bounds limits) *Era {
 type guardedServer struct {
 	next   http.Handler
 	bounds limits
+	// exchanges indexes this handler's live legacy exchanges (0029 R48).
+	exchanges *exchangeIndex
 }
 
 func (g guardedServer) serve(writer http.ResponseWriter, request *http.Request, body []byte, listen bool, era *Era) {
@@ -225,12 +227,29 @@ func (g guardedServer) serve(writer http.ResponseWriter, request *http.Request, 
 	{
 		ctx, cancel := context.WithCancel(request.Context())
 		failure := NewFailure()
+		failure.exchanges = g.exchanges
 		guard := &responseGuard{target: writer, header: make(http.Header), limits: bounds, failure: failure, cancel: cancel, era: era}
-		var posted struct {
-			ID json.RawMessage `json:"id"`
-		}
-		if json.Unmarshal(body, &posted) == nil && len(posted.ID) != 0 && string(posted.ID) != "null" {
+		var posted postedCall
+		postedErr := json.Unmarshal(body, &posted)
+		if postedErr == nil && len(posted.ID) != 0 && string(posted.ID) != "null" {
 			guard.requestID = posted.ID
+		}
+		// This exchange serves a server: it begins one reply entry in its own
+		// ledger for each call the POSTed body carries, before the SDK handler
+		// runs, so an entry exists before its reply can be written (0029 R49,
+		// R51). A subscriptions/listen exchange begins none.
+		if g.exchanges != nil {
+			failure.TrackReplies()
+			if !listen {
+				beginPostedCalls(failure, body, posted, postedErr)
+			}
+			// A legacy session's operations carry its first exchange's
+			// failure, so shutdown finds this exchange's ledger through the
+			// session ID, from now until the exchange returns (R48).
+			if session := request.Header.Get("Mcp-Session-Id"); session != "" {
+				g.exchanges.publish(session, failure)
+				defer g.exchanges.retire(session, failure)
+			}
 		}
 		scope, bound := request.Context().Value(responseScopeKey{}).(*responseScope)
 		if !bound {
@@ -270,6 +289,39 @@ func (g guardedServer) serve(writer http.ResponseWriter, request *http.Request, 
 		next.ServeHTTP(guard, copy)
 		guard.finish()
 		returned = true
+	}
+}
+
+// postedCall is the part of one POSTed JSON-RPC message that begins a reply
+// entry: its ID and method.
+type postedCall struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+}
+
+// beginPostedCalls begins one entry in failure's ledger for each call of a
+// POSTed body (0029 R49, R51): a single message, or each member of a legacy
+// batch. A notification, a null ID, a client response and a
+// subscriptions/listen member begin nothing. posted and postedErr are the
+// body decoded as one message.
+func beginPostedCalls(failure *Failure, body []byte, posted postedCall, postedErr error) {
+	if postedErr == nil {
+		posted.begin(failure)
+		return
+	}
+	if trimmed := bytes.TrimSpace(body); len(trimmed) != 0 && trimmed[0] == '[' {
+		var members []postedCall
+		if json.Unmarshal(trimmed, &members) == nil {
+			for _, member := range members {
+				member.begin(failure)
+			}
+		}
+	}
+}
+
+func (c postedCall) begin(failure *Failure) {
+	if c.Method != "" && c.Method != "subscriptions/listen" && len(c.ID) != 0 && string(c.ID) != "null" {
+		failure.beginCall(c.ID)
 	}
 }
 
@@ -398,6 +450,10 @@ func (w *responseGuard) write(body []byte) (int, error) {
 					err = io.ErrShortWrite
 				}
 				return 0, w.reject(err)
+			}
+			if last := reader.last; last != nil && last.Method == "" {
+				// The event carrying a reply has been written (0029 R48).
+				w.failure.markReply(last.ID)
 			}
 			w.pending = bytes.Clone(w.pending[end+2:])
 		}
@@ -531,6 +587,7 @@ func (w *responseGuard) finish() {
 		}
 		return
 	}
+	var reply *envelope
 	if len(w.pending) != 0 && (w.status == 0 || w.status >= 200 && w.status < 300) {
 		if overValueCap(w.pending) {
 			if w.requestID == nil {
@@ -539,9 +596,13 @@ func (w *responseGuard) finish() {
 			}
 			w.pending = oversizeReply(w.requestID)
 		}
-		if _, err := w.limits.check(w.pending, w.era, true); err != nil {
+		message, err := w.limits.check(w.pending, w.era, true)
+		if err != nil {
 			w.rejectResponse(err)
 			return
+		}
+		if message.Method == "" {
+			reply = message
 		}
 	}
 	w.commit()
@@ -551,6 +612,12 @@ func (w *responseGuard) finish() {
 				err = io.ErrShortWrite
 			}
 			w.failure.record(err)
+			return
+		}
+		if reply != nil {
+			// A JSON reply is marked once its body has been written, never
+			// when write buffers it (0029 R48); an oversize reply included.
+			w.failure.markReply(reply.ID)
 		}
 	}
 }

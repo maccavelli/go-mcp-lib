@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-12-27
+date: 2026-12-30
 associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md"
 ---
 
@@ -50,7 +50,7 @@ PLAN (see PLAN ordering).
    remain (`R17`, `R25`), cap `TestLargeResultsFollowFrame`'s concurrency by `min(largeResultsParallel, max(1,
    runtime.GOMAXPROCS(0)))` (`R18`), commit a stream large-frame benchmark with before/after medians (`R5` option a),
    qualify `TestLargeResultsFollowFrame` under `-race` with `GOMAXPROCS=2` at the gate's `-timeout=1140s` on native
-   Linux, macOS and native Windows (R22), release ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` as a patch with no exported API change, and close issue
+   Linux, macOS and native Windows (R22), release ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` ~~as a patch with no exported API change~~ (amended 2026-12-30, Phase 3, pass 8: see Phase 4 step 2), and close issue
    #2.
 
 Every decided row maps to a named test or gate and a plant in the Row-to-test map. R20's bridge restructuring, R41 and
@@ -109,7 +109,7 @@ In, by phase:
   loses pass 1's entry set and begin (`replies`, `beginReplyLocked`) and calls the transport's wait. The
   `GetID` branch in `beginOperation` stays for `op.expected` only (R53). `mcp/close_bound_windows_test.go`'s test is
   not added to `tools/test-inventory.json` (R24 as amended).
-* Phase 4 (after-fix benchmarks, API stability check, `CHANGELOG.md`, release prep): `CHANGELOG.md` (~~`[0.2.2]`~~ `[0.3.1]`).
+* Phase 4 (after-fix benchmarks, API stability check, `CHANGELOG.md`, release prep): `CHANGELOG.md` (~~`[0.2.2]`~~ ~~`[0.3.1]`~~ `[0.3.0]`). *(2026-12-30: `[0.3.1]` was a stale typo; the release is `v0.3.0`.)*
 * Phase 5 (three-OS preflight, Linux repeat-race, owner's annotated ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` tag, push, proxy check, issue #2 close):
   records only.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
@@ -851,12 +851,16 @@ decoder, and the #1370 re-ground recorded;
    go1.27.5 `:741-772`) rebuilds each later iteration as a `B` with no parent and only prints its `--- FAIL`; so this
    step gates on `bench_medians.py`'s exit status for the Phase 4 log (its exactly-10-samples rule turns a dropped
    sample into a `FAIL` and exit 1), never on `go test`'s `ok`.
-2. Verify patch-level API compatibility (`R2` option a, `R5` option a): in scratch clones of `v0.2.1` and HEAD, run
-   `go doc -all` for every exported package outside `internal/` and `cmd/` and confirm `git diff --no-index` is empty.
+2. Verify ~~patch-level~~ API compatibility (`R2` option a, `R5` option a): in scratch clones of `v0.2.1` and HEAD, run
+   `go doc -all` for every exported package outside `internal/` and `cmd/` and ~~confirm `git diff --no-index` is
+   empty~~. *Amended 2026-12-30 (Phase 3, pass 8; MADR, Decision Drivers):* `git diff --no-index` shows exactly three
+   hunks, all in `./mcp`, and nothing else: the `ClientOptions.ListenFailed` field and `type ListenFailure` (both 0032,
+   U21), and `ClientSession.Close`, whose doc comment states the drain bound and whose signature prints `Close() error`
+   for `Close() (returnedErr error)`.
    Plant PL11: one dummy exported method on `*ClientSession` in a scratch copy makes the diff report it.
-3. Update `CHANGELOG.md` with ~~`## [0.2.2] - <date>`~~ `## [0.3.1] - <date>` (matching the expected commit date, subject to 0024 V41 if the
+3. Update `CHANGELOG.md` with ~~`## [0.2.2] - <date>`~~ ~~`## [0.3.1] - <date>`~~ `## [0.3.0] - <date>` *(2026-12-30: `[0.3.1]` was a stale typo; the release is `v0.3.0`.)* (matching the expected commit date, subject to 0024 V41 if the
    certified commit lands on a different day), linking
-   `docs/decisions/0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md`, stating that no exported
+   `docs/decisions/0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md`, stating (amended 2026-12-30: of this record's own changes) that no exported
    declaration of `v0.2.1` is added, removed, or changed, and listing:
    * `### Changed`: `ClientSession.Close()` now returns `ErrCancelled` (wrapping `context.DeadlineExceeded`) and aborts
      the carrier when in-flight work has not drained within 5 s, instead of waiting indefinitely, including for
@@ -876,7 +880,7 @@ decoder, and the #1370 re-ground recorded;
 5. Run Gates G1–G9 and verify `git diff --name-only e069dea4` names only Scope files and records. Stage by path for
    owner commit (candidate C).
 
-Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff empty; `CHANGELOG.md` read back in full,
+Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff ~~empty~~ as step 2 says (2026-12-30); `CHANGELOG.md` read back in full,
 its `### Changed` entry stating the drain-only bound and the idle-close worst case; G1–G9 exit 0.
 
 ### Phase 5: three-OS preflight, Linux repeat-race, owner's ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` tag, push, and proxy check (MADR R5, R12, R22, R27)
@@ -887,7 +891,7 @@ its `### Changed` entry stating the drain-only bound and the idle-close worst ca
    Linux host) and confirm the R22 qualification at C on the three hosts (re-run only on a host whose Phase 3 run was
    at a different commit than C's Go sources).
 3. Run `make vuln-evidence`, exit 0.
-4. Confirm `git rev-parse HEAD` equals C and `CHANGELOG.md`'s ~~`[0.2.2]`~~ `[0.3.1]` date equals `git show -s --format=%cs C`.
+4. Confirm `git rev-parse HEAD` equals C and `CHANGELOG.md`'s ~~`[0.2.2]`~~ ~~`[0.3.1]`~~ `[0.3.0]` *(2026-12-30: `[0.3.1]` was a stale typo; the release is `v0.3.0`.)* date equals `git show -s --format=%cs C`.
    On the owner's explicit per-turn word, create annotated tag ~~`git tag -a v0.2.2 C`~~ ~~`git tag -a v0.3.1 C`~~ `git tag -a v0.3.0 C`, feed both `main` and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`
    ref lines in one file to `make verify-receipt` (exit 0, two `accept` lines), and run the global pre-push disclosure
    guard over outgoing commits.
@@ -952,6 +956,16 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
 | R53 | `TestServerShutdownAfterAbortedCall` grace leg on a tree pinning go-sdk `v1.9.0` or later | PL48 (applicable only after the bump; otherwise recorded not applicable) | 3 |
 | R55 | `TestReplyLedgerMarksWrittenOrClosed` legs `cancel-ends-entry` (v1.9.1 wire), `cancel-then-late-reply` (v1.8.0 wire), `cancel-reused-id`, `cancel-id-forms`, `cancel-nothing`; `TestServerShutdownAfterCancelledCall` (tree's pin, and once on `e521376`) | PL49: cancel ignored; PL50: cancel ends every entry of its key; PL51: cancel keyed by raw bytes; PL52: unmatched cancel remembered | 3 |
 | R56 | — (out of scope: HTTP keeps go-sdk's reply; reason in the MADR) | — | — |
+| R57 | `TestLegacySessionCarriesNoRequestMeta` legs `http`, `stream`; `legacy-across-exchanges` | PL54, PL57 | 3 |
+| R58 | `TestLegacySessionCarriesNoRequestMeta` leg `modern-unchanged` | PL55 | 3 |
+| R59 | `TestLegacySessionCarriesNoRequestMeta` leg `one-client-both-eras` | PL59 | 3 |
+| R60 | `TestLegacySessionCarriesNoRequestMeta` (caller-set members) | PL56 | 3 |
+| R61 | `TestEraLegacyRevisionInMetaRoutesModern` | PL58 | 3 |
+| R62 | `TestServerShutdownCancelledStillRunning` legs `wait-held`, `wait-held-past-bound` | PL60 | 3 |
+| R63 | `TestClientCloseIdleWaitsForCarrier` leg `stalled-delete-record-held` | PL61 | 3 |
+| R64 | `TestLegacySessionExpiryLetsInFlightFinish` (`ok`, `error-reply`, `post-dropped`, `post-404`, `cancel`, `close`, `concurrent`); `TestExpiredLegacySessionSendsNothing`; `legacy-across-exchanges` (*added 2026-12-30, pass 7; the row was missing*) | PL62 to PL68 | 3 |
+| R65 | `TestLegacySessionExpiryLetsInFlightFinish` legs `post-404-first`, `notice-404`, `post-404-then-reopen`; `TestLegacy404StartsExpiry` | PL69 to PL74 | 3 |
+| R66 | `TestClientCloseEndsPendingPOST` (`legacy`, `modern`, `idle`); `TestLegacySessionExpiryLetsInFlightFinish` leg `close`; `TestClosedSessionEndsPendingPOST` | PL75 to PL78 | 3 |
 | R54 | Phase 0 step 4 dependency-premise check; Phase 3's re-ground before step 1 of the next pass; recorded in the Execution Record | — (record check, not behaviour) | 0, 3 |
 | R32–R46 | Part 4: [0029-PLAN-optimise-owned-validation-passes.md](0029-PLAN-optimise-owned-validation-passes.md) Row-to-test map | there | — |
 | R26 | `TestFrameReaderBufferScaling` (one leg per constructor path) | PL01 | 2 |
@@ -977,14 +991,14 @@ Exit criterion: three-leg preflight certified; G10 Linux leg and R22 qualificati
   *Amended 2026-12-27 (record pass 4):* the transport begins ledger entries (server carriers, HTTP exchanges, ID
   forms, batches, duplicates; R49–R52) and shutdown reaches "awaiting replies" first; PL42–PL47 caught, PL48 caught
   or recorded not applicable (R53); the dependency premises re-grounded before code (R54).
-* Phase 4: after-fix medians recorded; PL11 caught; `go doc -all` diff vs `v0.2.1` empty; `CHANGELOG.md` verified,
+* Phase 4: after-fix medians recorded; PL11 caught; `go doc -all` diff vs `v0.2.1` ~~empty~~ as Phase 4 step 2 says (2026-12-30); `CHANGELOG.md` verified,
   including the drain-only bound and the idle-close worst case; G1–G9 exit 0.
 * Phase 5: three-leg `make preflight` certified; `make verify-receipt` accepts `main` and ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0`; disclosure guard
   clean; GitHub Actions `verify` green on C; ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` resolved on `proxy.golang.org`; issue #2 closed.
 
 ## Rollout
 
-~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` is a backwards-compatible patch release with no exported API change. Consumers adopt it with
+~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` ~~is a backwards-compatible patch release with no exported API change~~ (amended 2026-12-30: it changes what Phase 4 step 2 and the MADR's Decision Drivers list). Consumers adopt it with
 ~~`go get github.com/maccavelli/go-mcp-lib@v0.2.2`~~ ~~`go get github.com/maccavelli/go-mcp-lib@v0.3.1`~~ `go get github.com/maccavelli/go-mcp-lib@v0.3.0`. No configuration or migration is required, but
 `ClientSession.Close()` now gives up with `ErrCancelled` and closes the carrier when in-flight work has not drained
 within 5 s (R2); a consumer that relied on `Close()` waiting for a slow in-flight call must wait for that call before
@@ -1014,7 +1028,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [ ] The R22 qualification of `TestLargeResultsFollowFrame` (isolated `stream-wide-64` and full 26-case parent)
   passes under `-race` with `GOMAXPROCS=2` at `-timeout=1140s` on the native Linux host, this macOS machine and the
   native Windows host.
-* [ ] `go doc -all` diff against `v0.2.1` is empty across all exported packages.
+* [ ] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30).
 * [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
 * [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
@@ -1670,3 +1684,498 @@ criterion; every release mention outside the Execution Record struck and renumbe
 entries keep the old version numbers as written. Phase 3 pass 2 rebases onto the 0032 commit; its uncommitted pass 1
 code is rebased with it, not discarded. Files added to the phase: none beyond pass 1's list (the cancel handling is in
 `internal/transporthandle/stream.go` and `replies.go`; the new test is in `mcp/close_bound_test.go`). No row is open.
+
+### Phase 3, deviation (2026-12-29, record pass 6: OC1 and OC2 ruled)
+
+Found: Phase 3 pass 2, OC1 and OC2 (below). Owner rulings (2026-12-29), verbatim: OC1 "Keep it, document and pin
+(Recommended)"; OC2 "Fix the client before v0.3.0". Decided in the MADR (record pass 6): R55 amended (OC1) and R57 to
+R61 (OC2).
+
+Applied here:
+
+* `mcp/operations.go` gains `omitLegacyRequestMeta`, a sending middleware `mcp/client.go`'s `NewClient` installs: on a
+  session whose negotiated revision is not modern it removes the three library `_meta` members from a request.
+* New tests: `TestServerShutdownCancelledStillRunning` (`mcp/shutdown_cancelled_test.go`),
+  `TestLegacySessionCarriesNoRequestMeta` and `TestEraLegacyRevisionInMetaRoutesModern`
+  (`mcp/legacy_meta_test.go`), each in `tools/test-inventory.json`.
+* Step 8's `legacy-across-exchanges` leg runs as written, through the library client.
+* Plants, each on a scratch copy:
+  * PL53 (R55): `Shutdown` discards go-sdk's close error -> `TestServerShutdownCancelledStillRunning` fails.
+  * PL54 (R57): the middleware is not installed -> the legacy legs and `legacy-across-exchanges` fail.
+  * PL55 (R58): the members are removed on every session -> `modern-unchanged` fails.
+  * PL56 (R60): all `_meta` is removed on a legacy session -> the caller-member assertions fail.
+  * PL57 (R57): only the protocol version is removed -> the legacy legs fail.
+  * PL58 (R61): the predicate requires a modern revision -> `TestEraLegacyRevisionInMetaRoutesModern` fails.
+  * PL59 (R59): once one legacy session has sent, all are legacy -> `one-client-both-eras` fails.
+* Files added to the phase: `mcp/legacy_meta_test.go`, `tools/test-inventory.json`, this record's MADR.
+
+**Case table, extended (rows 1 to 17 are pass 2's, below; row 9 is now decided).**
+
+| # | Condition | Outcome | Test |
+| --- | --- | --- | --- |
+| 9 | Cancel in flight; handler still returning when the shutdown closes go-sdk | `ErrTransport`, "connection is closing" (OC1, kept); ~~**open: OC1b, pass 3**~~ `Shutdown` waits for the record of that error (R62) | ~~none yet~~ `TestServerShutdownCancelledStillRunning` |
+| 18 | Legacy session over HTTP: a request | no library `_meta` member; caller's others kept | `TestLegacySessionCarriesNoRequestMeta/http` |
+| 19 | Legacy session over a stream (`IO`, `Stdio`, `Command` share the client path) | the same | `.../stream` |
+| 20 | Modern session | all three members, unchanged | `.../modern-unchanged` |
+| 21 | Cached legacy revision for a server that speaks modern (the session stays legacy) | as row 18 | `.../http`, `legacy-across-exchanges` |
+| 22 | One client, a legacy and a modern session, interleaved | each by its own revision | `.../one-client-both-eras` |
+| 23 | Caller sets a library member, `progressToken` or its own key | library member: as rows 18 and 20; the rest sent | `.../http`, `.../stream`, `.../modern-unchanged` |
+| 24 | During `Connect` (`server/discover`, `initialize`): no negotiated revision yet | untouched | every leg connects |
+| 25 | A notification | untouched | existing progress tests |
+| 26 | A foreign client's legacy `_meta` revision (mixed request) | routed modern, 400 `-32022`, unchanged | `TestEraLegacyRevisionInMetaRoutesModern` |
+
+### Phase 3, deviation (2026-12-29, record pass 7: OC1b ruled)
+
+Found: Phase 3 pass 3 (below). Owner ruling (2026-12-29), verbatim: "Shutdown waits for close (Recommended)". Decided
+in the MADR (row R62). Applied here:
+
+* `mcp/subscriptions.go`: `serverConnection.shutdown` waits for `c.done` after go-sdk's `Close`, ended by the existing
+  expiry path; a test-only hook `shutdownBeforeWaitRecorded` in `finish`, beside the two R31 hooks.
+* `TestServerShutdownCancelledStillRunning` also has, per era, `wait-held` and `wait-held-past-bound`, which hold the
+  record back with the hook, so they do not depend on scheduling.
+* Plant PL60 (R62): remove the wait -> the `wait-held` legs fail.
+* `TestServerShutdownCancelledStillRunning` and `TestLegacySessionCarriesNoRequestMeta` join G10's `./mcp` pattern.
+
+### Phase 3, pass 2 (2026-12-29)
+
+Resumed after a stop: the first run of this pass was paused mid-work by the owner. Run at `fb7357a` plus the
+uncommitted pass 1 and pass 2 edits, on this macOS machine only. Nothing was staged or committed. **The pass stopped on
+two cases (OC1, OC2 below)**; the gates, the remaining plants, G10 and the R22 qualification were not run.
+
+**Re-ground (go-sdk `v1.9.1`).** `go build ./...` and `go vet ./...` exit 0.
+
+1. A `2026-07-28` stream session drops the reply of a cancelled call (`internal/jsonrpc2/conn.go:486`,
+   `mcp/transport.go:724`), so R55 is needed and holds.
+2. IDs decode with `UseNumber` (`internal/jsonrpc2/messages.go:199-201`), so R50's keys are computed, not written out.
+3. go-sdk issue #1370: `case err == nil` precedes `case ctx.Err() != nil` (`mcp/transport.go:310`, `:321`). No R14 or
+   R24 leg expects a failure on a call whose reply arrived; both pass.
+4. `Request.GetID` exists (`mcp/shared.go:766-767`). R53 stands, and PL48 is now applicable.
+
+**Built by the first run of this pass:** `TrackReplies` in `Server.Connect`; `replies.go` as step 5 describes
+(`replyKey`, `observeInbound` with R55, `AwaitReplies`); the step 8 legs; `replies_server_test.go`;
+`mcp/shutdown_cancelled_test.go`. Its scratch logs show 37 plants caught; PL21, PL48 and PL49b have no result there;
+none of this is gate evidence. `tools/test-inventory.json` is not yet updated.
+
+**Tests run on resume.** `go test -run 'TestReply|TestLegacyBatch' ./internal/transporthandle` exit 0. `go test -run
+'^(TestClientClose|TestServerShutdown|TestServerPipelineStopsAfterCancel|TestConsumerDeadlineMargin|TestLargeResultsSlots|TestCancelledCall)'
+./mcp` exit 1: one failure, `TestServerShutdownAfterAbortedCall/legacy-across-exchanges` (OC2).
+
+**Case table.** An inbound call's reply entry goes none -> pending -> ended (reply written, call cancelled, or carrier
+closed). A shutdown waits until no entry is pending or its 5 s bound ends.
+
+| # | Condition | Outcome | Test |
+| --- | --- | --- | --- |
+| 1 | Notification, client response, `null` ID, or listen | no entry | `listen-excluded`, `notification-and-response` |
+| 2 | In flight, context live, completes within the bound | reply delivered, `Shutdown` nil | `grace` |
+| 3 | Reply ready, not yet written | shutdown waits; reply delivered | `reply-window-stream`, `-modern-http`; `legacy-across-exchanges` (OC2) |
+| 4 | In flight past the shutdown bound | `ErrCancelled`, carrier closed | `expiry` |
+| 5 | Context ended before an owned pipeline boundary | `ErrCancelled` at that boundary | `TestServerPipelineStopsAfterCancel` |
+| 6 | Client: reply ready and the caller's context ended | the reply wins | `TestReplyBeatsEndedContext` (0032 U36) |
+| 7 | Cancel before its call, after its reply, or with no usable ID | ends nothing, not remembered | `cancel-nothing`, `cancel-then-late-reply` |
+| 8 | Cancel in flight; handler returned before the shutdown | entry ended, `Shutdown` nil | `TestServerShutdownAfterCancelledCall` |
+| 9 | Cancel in flight; handler still returning when the shutdown closes go-sdk | **OPEN (OC1)** | none |
+| 10 | Cancel with two pending calls of one ID | ends the oldest only | `cancel-reused-id` |
+| 11 | Duplicate ID in flight | two entries; reply ends one, carrier close the other | `TestReplyDuplicateInFlight` |
+| 12 | Carrier closed or session ended with entries pending | all end; later begins are ended | `closed` |
+| 13 | HTTP exchange returns | leaves the session index | `TestReplyAwait/retired-exchange` |
+| 14 | Cancel read by a client carrier, or over HTTP | ends nothing (R56) | `cancel-nothing` |
+| 15 | Client close: bound ends before the carrier's close starts | abort, `ErrCancelled` | `TestClientCloseBoundedOnBlockedPipe`, `...OnCommandPipe` |
+| 16 | Client close: carrier's close already started | waits; the carrier's own result | `TestClientCloseIdleWaitsForCarrier` |
+| 17 | Repeated or concurrent close | one result | `TestClientCloseConcurrentIdempotent` |
+
+**OC1 (row 9), undecided.** Cancel a call, then `Shutdown` while its handler has not yet returned: `Shutdown` returns
+`ErrTransport` "connection terminated", wrapping go-sdk's "connection is closing", on both eras (29 or 30 of 30 runs in
+a scratch probe). A hook-free probe at `fb7357a` without this phase's code returns the same error in most of 300 runs,
+so it is not a regression. R55 says a later reply is "delivered or refused as go-sdk decides" but does not say what
+`Shutdown` returns; its test passes only because a `synctest.Wait` lets the handler's response path finish first.
+
+**OC2 (row 3, legacy), a premise that does not hold.** A library client on a legacy session stamps `_meta`
+`protocolVersion` on its calls (`mcp/operations.go:21-34`); the library's HTTP handler routes any such POST as modern
+(EI06, `internal/transporthandle/era_http.go`) and answers 400 "Unsupported protocol version". So step 6's fixture for
+`legacy-across-exchanges` (a library client with a seeded era cache) cannot make its warm-up call. A scratch probe
+reproduces it at `fb7357a` and at `e521376` (go-sdk `v1.8.0`): it predates this phase and the bump. It reaches a user
+whose client cached a legacy revision for an origin that now runs this library's server.
+
+### Phase 3, pass 3 (2026-12-29)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits, on this macOS machine only. Nothing was staged or committed.
+**The pass stopped at a premise that does not hold, before any product code** (stop rule; program rules).
+
+1. Recorded: the OC1 and OC2 rulings (MADR record pass 6, rows R57 to R61, R55's note; the deviation entry above).
+2. OC1's pin, written as `TestServerShutdownCancelledStillRunning` (`synctest` bubble; the handler held until
+   `Shutdown` is blocked in go-sdk's `Close`), failed intermittently: `go test -count=2000 -run
+   '^TestServerShutdownCancelledStillRunning$' ./mcp` exit 1, 7 `Shutdown returned <nil>` (5 on `2026-07-28`, 2 on
+   `legacy`). The same test on a clone of `fb7357a` without this phase's code: 5 (4 and 1).
+3. Cause: `serverConnection.shutdown` returns `s.transportFailure(c.closeErr)` (`mcp/subscriptions.go`), and go-sdk's
+   `Close` returns no error here; "connection is closing" is the connection's `writeErr`, which only `Wait` returns and
+   `serverConnection.observe` records on the `Failure` through `c.finish`. `Shutdown` does not wait for `observe`.
+   `observe` is unchanged from `fb7357a`. On a scratch copy whose `shutdown` waits for `c.done` (bounded by the same
+   context) before returning, the same 4,000 runs gave 0 `nil` results. No other test was run on that copy.
+4. The unfinished test is out of the tree (the file is as pass 2 left it). Not done: OC2's tests and client fix, the
+   legacy leg, PL21/48/49b, the inventory, R22, and every Phase 3 gate. The names R57 to R61 and the deviation entry
+   give for tests and plants are planned, not present.
+
+**OC1b (open), for the owner.** (a) Recommended: `shutdown` waits for `c.done` within its 5 s context, so `Shutdown`
+always reports `ErrTransport` in this case; a small change to `mcp/subscriptions.go`, to be run against the module's
+tests, with the pin kept strict. (b) Keep the code; R55 records that the result is `ErrTransport` or, rarely, `nil`,
+and the pin accepts both and rejects `ErrCancelled`; it then pins only that the 5 s bound is not hit. (c) Change
+`Shutdown` to return `nil` here always (discard the write refusal of a cancelled call); changes what HEAD mostly
+returns and needs care not to hide other write failures.
+
+### Phase 3, pass 4 (2026-12-29)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits. Nothing was staged or committed. **Phase 3 is not finished: the
+Linux repeat-race fails on two legs built in passes 1 to 3.** Hosts: this macOS machine, the Linux machine, the second
+Windows laptop.
+
+**Built.** `serverConnection.shutdown` waits for the record of go-sdk `Wait`'s error (R62) and the client's sending
+middleware `omitLegacyRequestMeta` omits the library `_meta` members on legacy sessions (R57 to R61). Test-only hook
+`shutdownBeforeWaitRecorded`. Tests: `TestServerShutdownCancelledStillRunning`, `mcp/legacy_meta_test.go`; the
+inventory gains 19 tests. R61's test also reads the supported list, because go-sdk's legacy handler answers the same
+400 `-32022` (PL58 was not caught without it). Two unchecked `within` results in `mcp/close_bound_test.go`, from an
+earlier pass, failed `errcheck` in the first pre-add run and are now assigned to `_`.
+
+**Red, then green.**
+
+* OC1, `go test -count=4000 -run '^TestServerShutdownCancelledStillRunning$' ./mcp` before the wait: the four
+  `wait-held` legs failed 4,000 of 4,000, the two unheld legs 7 and 5 times. After: exit 0.
+* OC2, before the middleware: the `http`, `stream` and `one-client-both-eras` legs and
+  `legacy-across-exchanges` (at its warm-up call) failed. After: exit 0 on this machine.
+
+**Plants,** scratch copies: PL07 to PL10, PL14 to PL16, PL19 to PL20, PL22 to PL36, PL38 and PL42 to PL60 each failed
+on a test assertion or, for PL08, a data race report; PL21 on the Windows laptop failed `command-pipe-windows` ("still
+blocked when the hang guard ended").
+
+**Gates.**
+
+| Check | Result |
+| --- | --- |
+| `go test ./...`, this machine | exit 0 (run outside `run-heavy`, by mistake) |
+| `go test -v ./mcp ./internal/transporthandle`, Windows | exit 0; `TestClientCloseBoundedOnCommandPipeWindows` PASS |
+| `make check-records markdownlint` | exit 0 |
+| `make pre-add-check`, this machine | first run exit 2 (the two `errcheck` lines); second run exit 0: 3,299 runtime and 639 generator tests, lint 0 issues |
+| R22, full and `stream-wide-64`, three hosts | all six exit 0, 26 of 26 subtests in each full run, no data race |
+| `-race -count=50`, `GOMAXPROCS=2`, Linux | `./internal/transporthandle` ok; `./mcp` **FAIL** |
+
+R22 and the Windows test run predate the two test-only edits (R61's assertion and the `errcheck` lines).
+
+**The failure.** In the 50-repeat run, `TestServerShutdownAfterAbortedCall/legacy-across-exchanges` failed 50 times
+(`close_bound_test.go:526`: the client got "connection terminated", first hook "awaiting-replies", want the 2 MiB
+result) and `TestClientCloseIdleWaitsForCarrier/stalled-delete` 12 times (`:863`: `Close` returned "transport error:
+close failed" wrapping the DELETE's `context deadline exceeded`, not `ErrCancelled`). Isolated, `-race -count=5`:
+5 and 1 failures on this tree, 5 and 2 on a copy without R62's wait, so R62 does not cause them. Neither leg had run
+on Linux before. Not checked: without `-race`. Unproven reading of the first: the 2 MiB reply under `-race` outlasts
+`Shutdown`'s 5 s bound (each failing run takes 6 to 7 s), which would let a wall clock decide the leg.
+
+**Not run:** `-race -count=50` on this machine; G2 to G7 and G9.
+
+### Phase 3, pass 5 (2026-12-29)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits. Owner approval, verbatim: "Pass 5: diagnose and fix
+(Recommended)". Nothing was staged or committed. **One of the two failures is fixed; the other needs a decision, so
+Phase 3 is not finished.** Pass 4's reading (the 2 MiB reply outlasting `Shutdown`'s 5 s bound) is wrong for both.
+
+**Diagnosis** (the Linux machine, `-race -count=4`, timed logging on a scratch copy).
+
+1. `stalled-delete`: go-sdk's `Close` returns the DELETE's deadline error while the session's `Wait` goroutine
+   records the same error on the `Failure`. `closeResult` reads the `Failure` at once. Read after the record:
+   `ErrCancelled` "connection terminated". Read before it: `ErrTransport` "close failed" (3 of 4 runs). Goroutine
+   order decides, not a clock; the same read is in `v0.2.1`'s `Close`.
+2. `legacy-across-exchanges`: the server wrote the whole 2 MiB reply and `Shutdown` returned `nil` with its context
+   live. The client's GET stream then ended, its reopen was answered 404 about 0.2 s later, and FA37b (record 0016)
+   failed the session while the client was still reading the POST reply (4 of 4 runs). The client's reopen backoff
+   against its own read time decides. Forced on a scratch copy without `-race`: holding the reply's body until the
+   404 is seen fails with the same error; holding the reopen until the call returns passes.
+
+**Case table, extended** (timing states; rows 1 to 26 above).
+
+| # | Condition | Outcome | Test |
+| --- | --- | --- | --- |
+| 27 | Client close: DELETE fails; `Wait`'s error recorded before the result is read | `ErrCancelled`, "connection terminated" | `stalled-delete` |
+| 28 | The same; record not yet made when go-sdk's `Close` returns | the same; the close waits (R63) | `stalled-delete-record-held` |
+| 29 | Carrier close returns no error; record pending | waits, same result | the idle close legs |
+| 30 | Drain bound aborts | no wait for the record (R14) | `TestClientCloseBoundedOnBlockedPipe` |
+| 31 | Legacy client has read a reply before the reopen's 404 | delivered; session then expires (FA37b) | `legacy-across-exchanges` (this order only) |
+| 32 | Legacy client still reading a written reply at the reopen's 404 | **OPEN (OC3)** | `legacy-across-exchanges` fails |
+
+**Built (rows 27 to 29).** `ClientSession.recordEnd` records `Wait`'s error and closes `recorded`; `closeResult` waits
+for it. Test-only hooks `clientBeforeWaitRecorded` and `clientCloseAwaitingRecord`. Leg
+`stalled-delete-record-held`. Red before the wait: "Close returned before go-sdk Wait's error was recorded" and the
+Linux failure's own error. After: every `TestClientClose` test passes on this macOS machine. The case rows were added
+after the edit, not before it.
+
+**OC3 (row 32), for the owner.** (a) Recommended: the client, on a reopen 404, refuses new requests but lets the POST
+exchanges already in flight finish reading before the session fails; amends FA37b; a client change with in-flight
+tracking, bounded by each caller's context. (b) No product change: the leg holds the reopen until the call returns,
+and R48 is narrowed to the server writing the reply; a slow legacy client can still lose a delivered reply when the
+server ends its session. (c) The library's server answers a reopen for a session it has shut down with 405, not 404,
+so the client goes idle (FA37c) and reads its reply; needs a list of ended sessions, and helps only against this
+library's server. `legacy-across-exchanges` is unchanged and fails on Linux under `-race` until this is ruled.
+
+**Gates.**
+
+| Check | Host | Result |
+| --- | --- | --- |
+| `-race -count=50`, `GOMAXPROCS=2`, `^(TestClientClose\|TestServerShutdown\|TestServerPipelineStopsAfterCancel\|TestLegacySessionCarriesNoRequestMeta\|TestReply)` | Linux | `./internal/transporthandle` ok; `./mcp` exit 1: only `legacy-across-exchanges`, 50 of 50; every other leg 50 of 50, both `stalled-delete` legs included; no data race |
+| `make pre-add-check` | this macOS machine (`run-heavy`) | exit 0: 3,300 runtime and 639 generator tests, lint 0 issues |
+| `go test -count=1 ./mcp ./internal/transporthandle` | Windows | exit 0 |
+| `make check-records markdownlint` | this macOS machine | exit 0 |
+| PL61 (R63), scratch copy, `-count=5` | this macOS machine | `stalled-delete-record-held` failed 5 of 5 ("Close returned before go-sdk Wait's error was recorded") |
+
+Not run this pass: the earlier plants, the R22 qualification, `-race -count=50` on this macOS machine.
+
+**One unexplained variant.** In the 50-repeat run, 49 `legacy-across-exchanges` failures read "connection
+terminated" and 1 read "tool call error: request failed". A further logged run of that leg alone, 100 repeats, gave
+"connection terminated" wrapping the reopen's 404 all 100 times, so the variant's error chain was not captured.
+
+### Phase 3, pass 6 (2026-12-29)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits. Owner ruling on OC3, verbatim: "Let in-flight requests finish
+(Recommended)" (MADR R64, amending 0016 FA37b). Nothing was staged or committed.
+
+**Case table, decided before any code or test of this pass** (rows 32 and before above; row 32 is closed by these).
+
+| # | Condition (legacy HTTP client; the reopen was answered 404) | Outcome | Test leg |
+| --- | --- | --- | --- |
+| 33 | No operation in flight | session fails at once, as before | `TestClientLegacyGetStreamReopen404EndsSession` |
+| 34 | Operations in flight finish OK | each gets its result; then the session fails as expired; no DELETE | `ok` |
+| 35 | An in-flight call is answered with a JSON-RPC error | the call returns that error; the others are delivered | `error-reply` |
+| 36 | An in-flight POST is dropped before its headers | that call alone fails; the others are delivered | `post-dropped` |
+| 37 | An in-flight POST is answered 404 | that call alone fails, wrapping session-missing; the others are delivered | `post-404` |
+| 38 | A new operation after the 404 (call, probe, notification) | `ErrTransport` wrapping session-missing, at once; nothing sent | `ok` |
+| 39 | The caller cancels an in-flight call | `ErrCancelled`; no cancel notice sent; the others are delivered | `cancel` |
+| 40 | An operation that never ends | no bound of its own: it ends with its caller's context or `Client.Timeout` ~~or `Close`~~, then the session fails | `cancel`, `close` |
+| 41 | `Close` while an operation is still in flight | `Close` returns within its R2 bound ~~and the call ends~~; the call ends with its caller's context; no DELETE | `close` |
+| 42 | Many operations in flight, new ones arriving as they finish | all admitted delivered, all later refused, one session failure | `concurrent` + `-race -count=50` |
+| 43 | Modern session | no GET reopen, so never expires: unchanged | existing modern tests |
+| 44 | Stream session (`transport.IO`, stdio, command) | never expires: unchanged | existing stream tests |
+| 45 | Reopen answered 401 or 403, or attempts exhausted | unchanged: fails at once (FA37a, FA37g) | existing FA37a, FA37g tests |
+| 46 | A POST answered 404 before the reopen's 404 | unchanged (FA33): the ruling is the reopen's 404 only | none (not changed) |
+
+**Built.** `Failure.Admit`, `Expire`, `Expired` and `Expiring`; the reopen's 404 waits for the admitted operations in
+`legacyGetStream.expire`; `checkedRoundTripper.afterExpiry` keeps an expiring session's POSTs and DELETE local, and a
+404 or a dropped POST then fails only its own call; the library's cancel notice is not sent; every sending
+`ClientSession` method admits itself before its classifying `defer`. Tests: `mcp/legacy_expiry_test.go` and
+`internal/transporthandle/expiry_test.go`, both in the inventory.
+
+**Red, then green.** The case table and MADR R64 were written first. `TestLegacySessionExpiryLetsInFlightFinish`
+against a build that only signals the expiry: every leg failed on an assertion. With the change: exit 0.
+`TestExpiredLegacySessionSendsNothing` was written after the code; plants PL63, PL64 and PL67 are its red.
+
+**Corrected during the pass.** Rows 40 and 41 first said `Close` ends a held call. It does not: a POST still awaiting
+its response headers ends only with its caller's context, with or without expiry (scratch copy, the `close` leg with
+no expiry: the call was still blocked when the hang guard ended). The rows and R64 are struck and corrected.
+
+**Follow-ups (not changed; outside the ruling).**
+
+* An HTTP client's `Close` that reaches its R2 bound returns `ErrCancelled` but leaves a call whose POST awaits its
+  headers blocked until that call's context ends.
+* A POST answered 404 before the reopen's 404 still fails the whole session at once (row 46, FA33), so a server
+  shutdown can still lose replies in that order; a cancel notice sent in that window can do the same.
+
+**Plants,** scratch copies on this macOS machine: PL07 to PL10, PL14 to PL16, PL19 to PL20, PL22 to PL36, PL38, PL42
+to PL68 each failed on a test assertion or, for PL08, a data race report; PL21 on the Windows laptop failed
+`command-pipe-windows` ("still blocked when the hang guard ended").
+
+**Gates.**
+
+| Check | Host | Result |
+| --- | --- | --- |
+| `-race -count=200`, `GOMAXPROCS=2`, `legacy-across-exchanges` | Linux | exit 0, 200 of 200 (1,790 s) |
+| `-race -count=50`, `GOMAXPROCS=2`, `./mcp ./internal/transporthandle`, `-skip` R22's test | Linux | **did not finish**: `./internal/transporthandle` ok; `./mcp` reached `-timeout=7000s`. No data race and no failure but the test-budget refusals as the deadline neared |
+| The same repeat, G10's pattern with the expiry and unit tests | Linux | exit 0: `./mcp` 2,291 s, `./internal/transporthandle` ok, no data race |
+| `-race -count=50`, `GOMAXPROCS=2`, G10's pattern | this macOS machine | exit 0: `./mcp` 1,999 s, `./internal/transporthandle` ok |
+| R22, full and `stream-wide-64` | Linux | exit 0, 26 of 26 subtests in the full run, no data race |
+| R22, full and `stream-wide-64` | this macOS machine, Windows | exit 0, 26 of 26 subtests in each full run, no data race |
+| `make pre-add-check` | this macOS machine (`run-heavy`) | exit 0: 3,309 runtime and 639 generator tests, lint 0 issues |
+| `go test -v -count=1 ./mcp ./internal/transporthandle` | Windows | exit 0; `TestClientCloseBoundedOnCommandPipeWindows` PASS |
+| `make check-records markdownlint` | this macOS machine | exit 0 |
+
+**Deviation from the gate as briefed.** The full `./mcp` package cannot repeat 50 times: `TestLargeResultsFollowFrame`
+alone takes 481 to 530 s a run under `-race`, about 7 hours for 50, against the queue's 7,200 s cap. The run without
+it also did not fit. G10's pattern is what this PLAN defines and what ran to completion.
+
+**The "request failed" variant of pass 5** did not recur in the 200 runs; its cause is **not established**. The leg
+now prints the whole error chain on failure.
+
+**Not run:** G2 to G7 and G9.
+
+### Phase 3, pass 7 (2026-12-30)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits. Owner rulings (2026-12-30), verbatim: "Same rule for any 404
+(Recommended)" (MADR R65, amending R64 and 0016 FA33), "Fix in pass 7 (Recommended)" (MADR R66) and "Follow-up, keep
+the trace (Recommended)" (below). Nothing was staged or committed.
+
+**Case table, decided before any code or test of this pass** (rows 46 and before above; row 46 is superseded by rows
+47 to 50; rows 40 and 41 are amended by rows 61 and 62). Legacy HTTP client unless stated; "expiry" is R64's state.
+
+| # | Condition | Outcome | Test leg |
+| --- | --- | --- | --- |
+| 47 | A call's POST answered 404 (body not a JSON-RPC error) before any other 404 | expiry starts; that call alone fails, wrapping session-missing (as row 37); no new operation is admitted; the others finish with their own outcome; then the session fails with this 404's error; no DELETE | `post-404-first`; unit `call` |
+| 48 | A notification's POST (go-sdk's own cancel notice included) answered 404 first | accepted locally (202); expiry as row 47 | unit `notification` |
+| 49 | The library's own cancel notice answered 404 first | the cancelled call has already returned `ErrCancelled`; expiry as row 47 | `notice-404`; unit `library-notice` |
+| 50 | A POST answered 404, then the reopen's 404 | one expiry; the first error is kept and the session fails with it once drained | `post-404-then-reopen` |
+| 51 | The reopen's 404 first, then a POST's 404 | as rows 34 to 37, unchanged | `post-404` |
+| 52 | Several in flight when a POST's 404 starts the expiry; one ends with a JSON-RPC error | each keeps its own outcome; the others are delivered | `post-404-first` |
+| 53 | A new operation after the first 404, whichever 404 it was | refused at once, `ErrTransport` wrapping session-missing; nothing sent | `ok`, `post-404-first`, `notice-404`; unit `call` |
+| 54 | The caller cancels during a drain, whichever 404 started it | as row 39 (the drain state does not depend on the trigger) | `cancel` |
+| 55 | A 404 whose body is a JSON-RPC error response | unchanged: handed to go-sdk, which fails that call alone with the server's error; no expiry | unit `jsonrpc-error-404` |
+| 56 | A 404 on a POST with no session ID (`initialize`), or on the protocol probe | unchanged: not an expiry | unit `no-session-id` |
+| 57 | A modern session's POST answered 404 | unchanged: handed to go-sdk; no expiry | unit `modern` |
+| 58 | The first GET answered 404; a DELETE answered 404 | unchanged and out of scope (R65): neither fails a session today | none (not changed) |
+| 59 | The drain ends after `Close` has begun | not failed as expired; the close ends the session (FA37d) | unit `closing` |
+| 60 | The drain ends with no GET stream left to fail the session (it is open, or idle after a 405) | the transport fails the session itself | `post-404-first` (GET stays open); unit `call` |
+| 61 | `Close` reaches its R2 bound with a POST awaiting response headers (legacy or modern, expiring or not) | `Close` returns `ErrCancelled` (R2); the pending call returns the session's closed error (`ErrCancelled` "connection terminated" wrapping "client close incomplete") at once; no cancel notice | `TestClientCloseEndsPendingPOST` `legacy`, `modern`; unit `headers` |
+| 62 | `Close` during the expiry's drain | `Close` wins: calls finished inside its bound are delivered; those still pending at the bound end as row 61; the session's error is the abort's; no DELETE | `close` (rewritten) |
+| 63 | `Close` with no operation in flight | unchanged (R13): `nil`, nothing cancelled | `TestClientCloseEndsPendingPOST` `idle` |
+| 64 | `Close` racing a POST whose headers just arrived, its JSON body still being read | the read is cancelled too; the call returns the session's closed error | unit `json-body` |
+| 65 | `Close` after a POST's JSON reply has been read | the reply is unaffected (go-sdk delivers or drops it) | unit `reply-read` |
+| 66 | `Close` with a call's SSE response stream still open | the stream is cancelled; the call ends as row 61, no notice | unit `sse` |
+| 67 | The caller's own context ends a pending POST (no `Close`) | unchanged FA38d: `ErrCancelled`, legacy notice sent | unit `caller-cancel` |
+| 68 | A session failed for another reason with a POST awaiting headers, no `Close` | unchanged (R66): ends with the caller's context | none (follow-up) |
+| 69 | A modern session meets any 404 | R65 does not apply (row 57); R66 applies (row 61) | rows 57, 61 |
+
+**Built.**
+
+* `internal/transporthandle/http_client.go`: `checkedRoundTripper.expire` starts or joins the one expiry and, once, a
+  drain watcher (`failWhenDrained`) that fails the session with the first error when the drain ends, unless `Close`
+  has begun. `send` (the former body of `forward`) treats a 404 on a legacy request that carries the session ID as
+  R65 says, unless its body is a JSON-RPC error response (`sessionRequest`, `errorResponse`, go-sdk's own reading).
+  `forward` runs each POST under its own context, which `Failure.EndRequests` cancels with `errRequestsEnded`; that
+  cause returns `closedError` (the session's recorded error) and is never taken for the caller's cancel. The context
+  is released when the response body closes. Pass 6's "expired and 404" branch is folded into the R65 branch.
+* `internal/transporthandle/legacy_get.go`: the reopen's 404 joins the expiry through `expire`; it fails the session
+  with the kept first error.
+* `internal/transporthandle/cancel_notice.go`: the library's notice answered 404 starts the expiry.
+* `internal/transporthandle/failure.go`: `EndRequests` and the requests context.
+* `mcp/client.go`: the drain bound's abort calls `EndRequests` after it records the abort cause.
+* Tests: `TestLegacy404StartsExpiry`, `TestClosedSessionEndsPendingPOST` (`internal/transporthandle/expiry404_test.go`),
+  `TestClientCloseEndsPendingPOST` (`mcp/close_pending_test.go`), four new or rewritten legs of
+  `TestLegacySessionExpiryLetsInFlightFinish`; the three tests are in `tools/test-inventory.json`. The fixture's held
+  calls now run under a context with no deadline, so only an event ends them (below, PL75).
+
+**Red, then green.** The case table and MADR R65 and R66 were written first; the tests were then run against a build
+with the new names as empty scaffolds (`EndRequests` a no-op, `expire` without a watcher, no 404 handling):
+
+* `TestLegacy404StartsExpiry` legs `call`, `notification`, `library-notice`, `closing` and
+  `TestClosedSessionEndsPendingPOST` legs `headers`, `json-body`, `sse` failed on their assertions ("FAIL call
+  answered 404: <nil>; want the missing session", "FAIL the pending call's end: not seen before the hang guard
+  ended"). The unchanged-behaviour legs (`jsonrpc-error-404`, `no-session-id`, `modern`, `reply-read`,
+  `caller-cancel`) passed, as they must; plants PL72, PL76 and PL77 are their red.
+* `TestClientCloseEndsPendingPOST` `legacy` and `modern` ("held call 0's outcome: still blocked when the hang guard
+  ended"); `TestLegacySessionExpiryLetsInFlightFinish` `close`, `post-404-first`, `notice-404` and
+  `post-404-then-reopen` failed. `idle` passed (row 63, unchanged).
+* After the change: `go test ./internal/transporthandle` exit 0; the new and related `./mcp` tests exit 0.
+
+**Corrected during the pass.** PL75 (no `EndRequests`) was first not caught: the held calls ran under the hang
+guard's context, so they ended at that deadline and, the session having failed, still read as the closed error. The
+fixture's calls now have no deadline; PL75 is caught. Row 47 first said `ErrTransport`; a POST's own 404 reads as the
+call's error wrapping session-missing, as row 37 already says, and the row and R65 were corrected before green.
+
+**Follow-up, kept open (owner ruling "Follow-up, keep the trace (Recommended)").** Pass 5's one "tool call error:
+request failed" in `legacy-across-exchanges` is not explained. The leg keeps printing the whole error chain. Observed
+this pass, not a conclusion: on the red build, a POST answered 404 before any reopen gave exactly that shape ("mcp:
+tool call error: request failed ... failed to connect (session ID: ...): session not found"), so the variant may have
+been R65's order (the server ended the session and answered a later POST 404 before the reopen). That reading is
+unproven.
+
+**Follow-ups (not changed; outside the rulings).**
+
+* Row 68: a session that fails for a reason other than `Close` (for example a GET answered 401) while a POST awaits
+  its headers still leaves that call to its own context until the caller's `Close` aborts.
+* G5 on this macOS machine's working tree fails on local, git-ignored generator state, not on this phase: the
+  publish journal `protocol/.mcpgen-journal.json` (2026-12-23) records an `api.json` digest older than the 0032
+  commit's, so `make generate-check` reports "publish: terminal output changed: api.json". Left in place (not this
+  pass's file); the owner may delete it or re-publish.
+
+**Plants,** scratch copies: PL07 to PL10, PL14 to PL16, PL19, PL19b, PL19c, PL20, PL22 to PL36, PL38, PL42 to PL78
+(65 plants) on this macOS machine each failed on a test assertion or, for PL08, a data race report; PL62 and PL65 are
+re-anchored to this pass's code. PL21 on the Windows laptop failed `command-pipe-windows` ("still blocked when the hang
+guard ended"). The new plants:
+
+* PL69 (R65): a POST's 404 counts only after an earlier expiry -> `post-404-first` ("the expiry after the POST's 404:
+  not seen").
+* PL70 (R65): no drain watcher -> unit `call` ("the drained session's failure: not seen").
+* PL71 (R65): the library notice's 404 ignored -> unit `library-notice`.
+* PL72 (R65): a JSON-RPC error 404 counted as the end -> unit `jsonrpc-error-404`.
+* PL73 (R65): the watcher fails a closing session -> unit `closing` ("a closing session was failed as expired").
+* PL74 (R65): `Expire` keeps the last error -> unit `call` (the session fails with the reopen's message).
+* PL75 (R66): the bound's abort does not call `EndRequests` -> `TestClientCloseEndsPendingPOST/legacy` ("held call
+  0's outcome: still blocked when the hang guard ended").
+* PL76 (R66): the POST's context is not tied to `EndRequests` -> unit `headers`.
+* PL77 (R66): an ended request taken for the caller's cancel -> unit `headers` ("FAIL pending call: context
+  canceled").
+* PL78 (R66): the cancel disarmed when `forward` returns -> unit `sse`.
+
+**Gates.**
+
+| Check | Host | Result |
+| --- | --- | --- |
+| `-race -count=50`, `GOMAXPROCS=2`, the four new tests | this macOS machine (`run-heavy`) | exit 0: `./mcp` 509 s, `./internal/transporthandle` 2 s |
+| `-race -count=50`, `GOMAXPROCS=2`, G10's `./mcp` pattern (`^(TestClientClose\|TestServerShutdown\|TestServerPipelineStopsAfterCancel\|TestLegacySessionCarriesNoRequestMeta\|TestLegacySessionExpiryLetsInFlightFinish)`, the new `./mcp` test included) | Linux | exit 0, 2,645 s, no data race |
+| `-race -count=50`, `GOMAXPROCS=2`, the whole `./internal/transporthandle` (G10's pattern and the new unit tests included) | Linux | exit 0, 1,284 s, no data race |
+| `-race -count=200`, `GOMAXPROCS=2`, `legacy-across-exchanges` | Linux | exit 0, 200 of 200 (1,928 s), no data race |
+| `go test -v -count=1 ./mcp ./internal/transporthandle` | Windows | exit 0; the three new tests and `TestClientCloseBoundedOnCommandPipeWindows` PASS |
+| G1 `make pre-add-check` | this macOS machine (`run-heavy`) | exit 0: 3,330 runtime and 639 generator tests, lint 0 issues |
+| G2 `make coverage-check` | this macOS machine | exit 0: runtime 90.1 %, generator 87.1 % |
+| G3 `make race` | this macOS machine | exit 0: 3,330 runtime and 639 generator tests under `-race` |
+| G4 `make conformance`, G7 `make gate-selftest cicd-inspect` | this macOS machine | pass (`conformance`, the self-tests, `lint-controls`, `scaffold`) |
+| G5 `make generate-check` | this macOS machine | working tree: **exit 1**, the stale ignored journal above; a clean clone of `fb7357a`: exit 0. This phase changes nothing under `protocol/`, `cmd/mcpgen/`, `schema/` or `codec/` (`git diff --stat fb7357a` over them is empty) |
+| G6 `make inventory-check` | this macOS machine | exit 0 |
+| G8 `make check-records markdownlint` | this macOS machine | exit 0 |
+| G9 `go mod tidy -diff` in `.` and `cmd/mcpgen` (`GOWORK=off`, `GOPROXY=off`) | this macOS machine | exit 0, no diff; `git diff --exit-code fb7357a` of the four module files exit 0. Against `e069dea4`, as the gate is written, `go.mod` and `go.sum` differ by the committed 0032 go-sdk bump, not by this phase |
+
+G3 was first sent to the second Windows laptop; its module cache lacked the pinned modules under `GOPROXY=off` ("go:
+module lookup disabled by GOPROXY=off"), a host state, so it was run on this macOS machine instead.
+
+**Deviation from the gate as briefed (pass 6), recorded.** Pass 6's brief asked for the full `./mcp` package at 50
+repeats; that does not fit the queue's 7,200 s cap (`TestLargeResultsFollowFrame` alone is 481 to 530 s a run under
+`-race`). The coordinator recorded it as its over-ask: the race gate is G10's own pattern at 50 repeats plus the whole
+`./internal/transporthandle` at 50, as run above.
+
+**Not run:** the R22 qualification (not in this pass's brief; pass 6's runs stand, on a tree before this pass's
+transport change). Everything else named in the brief ran.
+
+### Phase 3, pass 8 (2026-12-30)
+
+Run at `fb7357a` plus the uncommitted Phase 3 edits. Owner ruling (2026-12-30), verbatim: "Pass 8 + finish review
+(Recommended)". Nothing was staged or committed.
+
+**Built.**
+
+* One admission per operation (R64). `CallTool`, `ReadResource` and `GetPrompt` admitted and then called their
+  `*WithParams` method, which admitted again, so an expiry between the two refused an admitted call. Each now calls the
+  unexported body (`callToolWithParams`, `readResourceWithParams`, `getPromptWithParams`). The other thirteen client
+  operations admit once; `Subscribe`'s `Capabilities` call admits nothing.
+* The 5 s bound's seam: `ClientSession.drainBound`, set only by tests; zero means `shutdownLimit`. The server's and
+  `EndSubscription`'s uses of `shutdownLimit` are unchanged. A test-only `clientAdmitted` hook lands an expiry just
+  after an admission.
+* Tests in `synctest` bubbles over `httptest.NewTestServer`'s in-memory network: `TestClientCloseEndsPendingPOST`
+  and `TestLegacySessionExpiryLetsInFlightFinish` leg `close` (bound injected at 2 min, elapsed bubble time asserted);
+  new `TestClientCloseDrainBoundIsFiveSeconds` (the literal 5 s, on the constant and on an uninjected `Close`). A
+  bubble's hang guard is 10 min of its own time, as `t.Deadline` panics there.
+* New `TestAdmittedOperationOutlivesALaterExpiry` and `TestEveryClientOperationAdmitsOnce`; the three new tests are in
+  `tools/test-inventory.json`.
+* Records: `v0.3.0`'s exported documentation and behaviour changes (MADR, Decision Drivers) and Phase 4 step 2's
+  expected `go doc -all` diff. That diff was taken in scratch copies of `v0.2.1`, `HEAD` and the working tree.
+
+**Red, then green.** With only the test-only hook and the unused field: the three admission legs failed ("sent []"),
+`TestEveryClientOperationAdmitsOnce` failed for `CallTool`, `GetPrompt` and `ReadResource` ("admitted 2 times"), and
+the injected legs failed ("Close took 5s; want the injected bound, 2m0s"). The 5 s pin passed, as unchanged behaviour
+must; PL82 is its red. After the change, `go test ./mcp ./internal/transporthandle` exit 0.
+
+**Plants,** scratch copy, this macOS machine: PL07 to PL10, PL14 to PL16, PL19 to PL19c, PL20, PL22 to PL36, PL38,
+PL42 to PL83, 70 in all, each caught on a test assertion or, for PL08, a data race report. New: PL79, PL80, PL81
+(`CallTool`, `ReadResource`, `GetPrompt` admit twice again), PL82 (the bound is 4 s), PL83 (`Close` ignores the seam).
+PL21 (Windows) was not rerun; `command.go` is unchanged this pass.
+
+| Gate | Where | Result |
+| --- | --- | --- |
+| `-race -count=50`, `GOMAXPROCS=2`, the five new or changed tests | this macOS machine (`run-heavy`) | exit 0, `./mcp` 11.6 s |
+| The same | Linux (`run-on-host`) | exit 0, `./mcp` 25.4 s |
+| `make pre-add-check` | this macOS machine (`run-heavy`) | exit 0: 3,336 runtime and 639 generator tests, lint 0 issues |
+| `make check-records markdownlint` | this macOS machine | exit 0 |
+| G5, `make generate-check` | this macOS machine (`run-heavy`) | exit 0 |
+
+**Noted, not changed.** Phase 4 step 3 still names the `CHANGELOG.md` heading `## [0.3.1]`; the release is `v0.3.0`
+(R45), and `CHANGELOG.md` holds `[Unreleased]` for it.

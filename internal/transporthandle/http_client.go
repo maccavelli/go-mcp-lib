@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/maccavelli/go-mcp-lib/protocol"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -141,6 +142,66 @@ type checkedRoundTripper struct {
 	get *http.Client
 	// cancels names each abandoned request in one notice only (FA38d-1).
 	cancels cancelClaims
+	// expiry starts the one drain watcher of an expiring session (0029 R65);
+	// drainWatched, when set (tests only), closes as that watcher ends.
+	expiry       sync.Once
+	drainWatched chan struct{}
+}
+
+// errRequestsEnded is the cancel cause of a request a client close ended
+// (0029 R66), told apart from the caller's own cancel (FA38d).
+var errRequestsEnded = errors.New("transport: the client session closed")
+
+// expire starts a legacy session's expiry, or joins the one already started,
+// whichever 404 shows that the server no longer knows the session (0029 R64,
+// R65). The first error is kept and returned with the channel that closes once
+// the operations admitted before have finished. The transport then fails the
+// session itself, so its end does not depend on the GET stream.
+func (t *checkedRoundTripper) expire(err error) (drained <-chan struct{}, expired error) {
+	drained = t.failure.Expire(err)
+	t.expiry.Do(func() { go t.failWhenDrained(drained) })
+	return drained, t.failure.Expired()
+}
+
+// failWhenDrained fails an expiring session as expired once its admitted
+// operations have finished. A session that is closing by then is ended by its
+// close (FA37d), and one that has already ended needs nothing.
+func (t *checkedRoundTripper) failWhenDrained(drained <-chan struct{}) {
+	if t.drainWatched != nil {
+		defer close(t.drainWatched)
+	}
+	select {
+	case <-drained:
+	case <-t.failure.Done():
+		return
+	}
+	if t.failure.LocalClosing() {
+		return
+	}
+	_ = t.failure.Fail(t.failure.Expired())
+}
+
+// sessionRequest reports a 404 to a request of a legacy session that carries
+// the session ID: go-sdk takes it as the session's end unless its body is a
+// JSON-RPC error response (go-sdk mcp/streamable.go checkResponse; 0029 R65).
+func (t *checkedRoundTripper) sessionRequest(request *http.Request, status int) bool {
+	return status == http.StatusNotFound && t.era.Legacy() && request.Header.Get("Mcp-Session-Id") != ""
+}
+
+// errorResponse reports a JSON-RPC error response, as go-sdk decodes one.
+func errorResponse(body []byte) bool {
+	message, err := jsonrpc.DecodeMessage(body)
+	response, ok := message.(*jsonrpc.Response)
+	return err == nil && ok && response.Error != nil
+}
+
+// closedError is the result of a request a client close ended (0029 R66):
+// the session's own error, which the close has recorded.
+func (t *checkedRoundTripper) closedError(cause error) error {
+	if err := t.failure.Err(); err != nil {
+		return err
+	}
+	return &Error{Kind: ErrInterrupted, Cause: errors.Join(errRequestsEnded, cause), Message: "client session closed", OutcomeUnknown: true}
 }
 
 func readBody(body io.ReadCloser, limit int) (data []byte, returned error) {
@@ -173,6 +234,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		}
 		return nil, err
 	}
+	if expired := t.failure.Expired(); expired != nil {
+		return t.afterExpiry(request, expired)
+	}
 	legacy := t.era.Legacy()
 	if request.Method != http.MethodPost {
 		// A legacy session opens the GET server-to-client stream and ends with
@@ -183,7 +247,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		if !legacy && request.Method == http.MethodDelete {
 			// FA36: a modern connection has no session to end. The SDK sends
 			// DELETE from inside its own Close, so the answer is a local empty
-			// 2xx: recording a failure here would re-enter that Close.
+			// 2xx: recording a failure here would re-enter that Close. The
+			// carrier's own close has started (0029 R2).
+			t.failure.MarkCloseStarted()
 			if request.Body != nil {
 				_ = request.Body.Close()
 			}
@@ -198,7 +264,9 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 		}
 		// The SDK sends DELETE from inside its connection Close, so its outcome
 		// is returned without recording a connection failure: that would
-		// re-enter the closing connection.
+		// re-enter the closing connection. The carrier's own close has started:
+		// a client close's drain bound waits for the DELETE (0029 R2).
+		t.failure.MarkCloseStarted()
 		response, err := t.next.RoundTrip(request.Clone(request.Context()))
 		if err == nil && response.Body != nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, int64(t.limits.frame)))
@@ -252,6 +320,39 @@ func (t *checkedRoundTripper) RoundTrip(request *http.Request) (*http.Response, 
 	return t.forward(request, body, message.ID, own, message.Method == "server/discover")
 }
 
+// afterExpiry answers a request of an expired legacy session without sending
+// it (0029 R64): the server would answer 404, on which go-sdk fails the whole
+// connection and the operations still in flight with it. A call fails alone
+// with the expiry error; a notification, a response to a server request and
+// the DELETE are accepted locally.
+func (t *checkedRoundTripper) afterExpiry(request *http.Request, expired error) (*http.Response, error) {
+	switch request.Method {
+	case http.MethodDelete:
+		t.failure.MarkCloseStarted()
+		if request.Body != nil {
+			_ = request.Body.Close()
+		}
+		return acceptedLocally(request), nil
+	case http.MethodPost:
+		body, err := readBody(request.Body, t.limits.frame+t.raw.allowance())
+		if err != nil {
+			return nil, expired
+		}
+		var message struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if json.Unmarshal(body, &message) == nil && (message.Method == "" || len(message.ID) == 0) {
+			return acceptedLocally(request), nil
+		}
+		return nil, expired
+	}
+	if request.Body != nil {
+		_ = request.Body.Close()
+	}
+	return nil, expired
+}
+
 // legacyStream forwards a legacy session's GET stream (FA34). It never asks
 // for a replay: SSE resumption is out of scope (FA12), so Last-Event-ID is
 // dropped. Its events pass the same frame, event and legacy-era checks. An
@@ -287,8 +388,29 @@ func (t *checkedRoundTripper) legacyStream(request *http.Request) (*http.Respons
 // forward sends one checked POST. id is the message's JSON-RPC ID; own is
 // that ID only when the message is one of the client's own requests, and nil
 // for a response to a server request.
+//
+// The request runs under its own context until its response body closes, so
+// a client close can end it (0029 R66): from the send, through the headers and
+// a JSON reply's read, to the end of an SSE response stream.
 func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, own json.RawMessage, probe bool) (*http.Response, error) {
-	copy := request.Clone(request.Context())
+	ctx, cancel := context.WithCancelCause(request.Context())
+	stop := context.AfterFunc(t.failure.requestsEnded(), func() { cancel(errRequestsEnded) })
+	release := func() {
+		stop()
+		cancel(nil)
+	}
+	response, err := t.send(request, request.Clone(ctx), body, id, own, probe)
+	if err != nil || response == nil || response.Body == nil {
+		release()
+		return response, err
+	}
+	response.Body = &releasingBody{ReadCloser: response.Body, release: release}
+	return response, nil
+}
+
+// send is forward's one exchange, copy being the request under forward's
+// context.
+func (t *checkedRoundTripper) send(request, copy *http.Request, body []byte, id, own json.RawMessage, probe bool) (*http.Response, error) {
 	if body != nil {
 		copy.Body = io.NopCloser(bytes.NewReader(body))
 		copy.ContentLength = int64(len(body))
@@ -297,6 +419,11 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, ow
 	if err != nil {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
+		}
+		if ended := context.Cause(copy.Context()); errors.Is(ended, errRequestsEnded) {
+			// 0029 R66: a client close ended the request; it is not the caller's
+			// cancel, so no server is told.
+			return nil, t.closedError(err)
 		}
 		if cause := requestEnded(copy.Context()); cause != nil && !probe && id != nil {
 			// FA38d: the request's own context ended before the response
@@ -307,6 +434,11 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, ow
 			return nil, errors.Join(cause, err)
 		}
 		interrupted := &Error{Kind: ErrInterrupted, Cause: err, Message: "HTTP transport failed", OutcomeUnknown: true}
+		if t.failure.Expired() != nil {
+			// 0029 R64: an expiring session is failed once its operations have
+			// finished, so one of them dropped here fails alone.
+			return nil, interrupted
+		}
 		if probe {
 			t.era.ProbeFailed(interrupted)
 		}
@@ -314,6 +446,27 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, ow
 	}
 	if response == nil || response.Body == nil {
 		return nil, t.failure.Fail(rejection("HTTP response body missing"))
+	}
+	if !probe && t.sessionRequest(copy, response.StatusCode) {
+		// 0029 R64, R65: a 404 handed to go-sdk would fail the whole
+		// connection, and the calls still in flight with it. Whichever request's
+		// 404 comes first starts the expiry; this call alone fails, and a
+		// notification or a response is accepted locally. A JSON-RPC error
+		// response, which go-sdk delivers as this call's own error, reaches it
+		// unchanged.
+		reply, readErr := readBody(response.Body, t.limits.frame)
+		if readErr == nil && errorResponse(reply) {
+			response.Body = io.NopCloser(bytes.NewReader(reply))
+		} else {
+			if errors.Is(context.Cause(copy.Context()), errRequestsEnded) {
+				return nil, t.closedError(readErr)
+			}
+			_, expired := t.expire(&Error{Kind: sdk.ErrSessionMissing, Message: "legacy session expired: a request was answered HTTP 404"})
+			if own == nil {
+				return acceptedLocally(request), nil
+			}
+			return nil, expired
+		}
 	}
 	if !t.era.handshaking() {
 		// FA36: a modern exchange ignores Mcp-Session-Id. Removing it before
@@ -364,6 +517,10 @@ func (t *checkedRoundTripper) forward(request *http.Request, body []byte, id, ow
 	switch mediaType(response.Header.Get("Content-Type")) {
 	case "application/json":
 		body, err := readBody(response.Body, t.limits.frame)
+		if err != nil && errors.Is(context.Cause(copy.Context()), errRequestsEnded) {
+			// 0029 R66: a client close ended the read; no server is told.
+			return nil, t.closedError(err)
+		}
 		if cause := requestEnded(copy.Context()); err != nil && cause != nil && !probe && id != nil && !errors.Is(err, ErrLimit) {
 			// FA38d: the request's own context ended mid-body. Only this call
 			// ends, with that context's error, never as an interruption; a

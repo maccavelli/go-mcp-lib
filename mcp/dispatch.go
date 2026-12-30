@@ -16,6 +16,7 @@ import (
 const (
 	metaProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
 	metaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
+	metaClientInfo         = "io.modelcontextprotocol/clientInfo"
 )
 
 // legacyRequestView projects a request received on a legacy session onto the
@@ -163,6 +164,13 @@ func (s *Server) liveReceivingWith(copier paramsCopier) sdk.Middleware {
 				result, err := snapshot.wrap(checkedDispatch)(ctx, method, request)
 				if err != nil {
 					return nil, err
+				}
+				if !operation.listen && ctx.Err() != nil {
+					// 0029 R23: a cancelled operation stops at this pass
+					// boundary, before the final result check. A listen is
+					// excluded: EndSubscription ends it through this same
+					// context, and that end is its ordinary completion.
+					return nil, typed(ErrCancelled, "operation cancelled", ctx.Err())
 				}
 				if result != nil {
 					if err := finalResultCheck(method, request, result); err != nil {

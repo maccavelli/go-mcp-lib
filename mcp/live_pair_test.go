@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,11 +67,26 @@ func decodeOwned[T any](t *testing.T, body string) *T {
 	return &value
 }
 
+// bubbled holds the tests that run in a synctest bubble, where t.Deadline
+// panics and time is the bubble's own: their hang guard is bubbleGuard of it,
+// longer than any bound a test injects, and no real time.
+var bubbled sync.Map
+
+const bubbleGuard = 10 * time.Minute
+
+func inBubble(t *testing.T) {
+	bubbled.Store(t, true)
+	t.Cleanup(func() { bubbled.Delete(t) })
+}
+
 // hangGuard is how long a live wait may last before the test is declared hung.
 // It is a guard only, never a speed assertion: it ends shortly before the test
 // binary's own deadline, or after ten minutes when no deadline is set.
 func hangGuard(t *testing.T) time.Duration {
 	t.Helper()
+	if _, ok := bubbled.Load(t); ok {
+		return bubbleGuard
+	}
 	if deadline, ok := t.Deadline(); ok {
 		if remaining := time.Until(deadline) - 10*time.Second; remaining > 0 {
 			return remaining

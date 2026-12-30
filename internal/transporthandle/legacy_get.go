@@ -199,11 +199,7 @@ func (s *legacyGetStream) reopen() (*frameReader, error) {
 		release()
 		switch response.StatusCode {
 		case http.StatusNotFound:
-			// FA37b: the server no longer knows the session. As for a legacy
-			// 404 elsewhere, the session ends as expired, and the failure keeps
-			// Close from sending DELETE for it.
-			return nil, s.transport.failure.Fail(&Error{Kind: sdk.ErrSessionMissing,
-				Message: "legacy session expired: the GET stream reopen was answered HTTP 404"})
+			return nil, s.expire()
 		case http.StatusUnauthorized, http.StatusForbidden:
 			// FA37g: an authorization refusal fails the session at once.
 			return nil, s.transport.failure.Fail(unauthorizedGet("the legacy GET stream reopen", response.StatusCode))
@@ -221,6 +217,32 @@ func (s *legacyGetStream) reopen() (*frameReader, error) {
 	}
 	return nil, s.transport.failure.Fail(&Error{Kind: ErrInterrupted, Cause: s.last,
 		Message: fmt.Sprintf("legacy GET stream not reopened after %d attempts", legacyGetAttempts)})
+}
+
+// expire ends a session whose server no longer knows it (FA37b as amended,
+// 0029 R64). No new operation is admitted and those in flight finish, so their
+// replies are delivered. Then the session ends as expired, as for a legacy 404
+// elsewhere, and no DELETE is sent for it. No timer bounds the wait: an
+// operation ends with its caller's context, and the connection's end stops the
+// wait. A 404 that came first, on any request, started the same expiry, and
+// its error is the session's (R65).
+func (s *legacyGetStream) expire() error {
+	drained, expired := s.transport.expire(&Error{Kind: sdk.ErrSessionMissing,
+		Message: "legacy session expired: the GET stream reopen was answered HTTP 404"})
+	select {
+	case <-drained:
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	case <-s.done:
+		return io.EOF
+	case <-s.transport.failure.Done():
+		return s.idle()
+	}
+	// A session that is closing by now is not failed (FA37d).
+	if err := s.stopped(); err != nil {
+		return err
+	}
+	return s.transport.failure.Fail(expired)
 }
 
 // attempt sends one reopen through the application's client (FA37f), so its

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maccavelli/go-mcp-lib/codec"
@@ -121,6 +122,9 @@ func (c *serverConnection) observe() {
 }
 
 func (c *serverConnection) finish(err error) {
+	if hook := shutdownBeforeWaitRecorded.Load(); hook != nil {
+		(*hook)(c)
+	}
 	if c.failure != nil {
 		c.failure.Finish(err)
 	}
@@ -459,6 +463,7 @@ func (c *serverConnection) shutdown(ctx context.Context) {
 			break
 		}
 	}
+	c.awaitReplies(ctx)
 	// SDK Close can wait for application code. Its worker and eventual Wait
 	// remain accounted even when the caller's bounded observation returns early.
 	joined := make(chan struct{})
@@ -473,13 +478,52 @@ func (c *serverConnection) shutdown(ctx context.Context) {
 	if c.failure != nil {
 		c.failure.BeginShutdown()
 	}
+	if hook := shutdownBeforeSDKClose.Load(); hook != nil {
+		(*hook)(c)
+	}
 	if err := c.sdk.Close(); err != nil {
 		failures = append(failures, err)
+	}
+	// 0029 R62: go-sdk Wait's error reaches the Failure only through
+	// observe, which Close does not wait for. Without this wait Shutdown can
+	// return before that error is recorded. The bound ends the wait through
+	// joined, not ctx.Done, so stop cannot forestall an AfterFunc that the
+	// context is still starting.
+	select {
+	case <-c.done:
+	case <-joined:
 	}
 	if !stop() {
 		<-joined
 		failures = append(failures, ctx.Err())
 	}
+}
+
+// shutdownAwaitingReplies and shutdownBeforeSDKClose, when set (tests only),
+// are told that a connection's shutdown found replies still pending and
+// waits for them, and that it is about to call the SDK's Close, so tests
+// order a held reply against the shutdown without a clock (0029 R31).
+// shutdownBeforeWaitRecorded is told that the connection is about to record
+// the SDK Wait's error, so tests hold that record back (0029 R62). Nil in
+// production.
+var (
+	shutdownAwaitingReplies    atomic.Pointer[func(*serverConnection)]
+	shutdownBeforeSDKClose     atomic.Pointer[func(*serverConnection)]
+	shutdownBeforeWaitRecorded atomic.Pointer[func(*serverConnection)]
+)
+
+// awaitReplies waits, on the shutdown's own context, until no reply-ledger
+// entry is pending on this connection: its own ledger and, on HTTP, the
+// ledgers of the live exchanges indexed under its session ID (0029 R30, R49).
+// An entry ends when its reply was written, the client cancelled its call, or
+// its carrier closed. On the context's end the shutdown goes on as before
+// (R16).
+func (c *serverConnection) awaitReplies(ctx context.Context) {
+	var told func()
+	if hook := shutdownAwaitingReplies.Load(); hook != nil {
+		told = func() { (*hook)(c) }
+	}
+	c.failure.AwaitReplies(ctx, c.sdk.ID(), told)
 }
 
 // Shutdown quiesces this server and attempts every live connection's cleanup.

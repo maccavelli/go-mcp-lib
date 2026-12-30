@@ -51,6 +51,12 @@ type frameReader struct {
 	// delivered reports a complete SSE event with at least one field: a
 	// comment-only block is not one (FA37j).
 	delivered bool
+	// carrier marks the reader of a stream carrier (transport.IO, Stdio,
+	// Command): its Close is the carrier's own close (0029 R2).
+	carrier bool
+	// last is the envelope of the latest message an SSE event carried, read
+	// by the outbound check to mark a written reply (0029 R48).
+	last      *envelope
 	ctx       context.Context
 	pending   []byte
 	terminal  error
@@ -101,6 +107,11 @@ func newSizedFrameReader(ctx context.Context, source io.ReadCloser, bounds limit
 }
 
 func (r *frameReader) Close() error {
+	if r.carrier {
+		// Set before the source closes, which may take a child's whole stop
+		// sequence: a client close's drain bound then waits for it (0029 R2).
+		r.failure.MarkCloseStarted()
+	}
 	r.closeOnce.Do(func() { r.closeErr = r.source.Close() })
 	return r.closeErr
 }
@@ -217,6 +228,12 @@ func (r *frameReader) frame() ([]byte, error) {
 			return nil, err
 		}
 		r.raw.record(message, line)
+		if r.failure != nil && r.failure.tracking() {
+			// A server carrier: the admitted call's entry exists before go-sdk
+			// can read the call, and a cancel ends the entry of the call it
+			// names (0029 R49, R55).
+			r.failure.observeInbound(message)
+		}
 		return append(line, '\n'), nil
 	}
 	var output, data []byte
@@ -241,6 +258,7 @@ func (r *frameReader) frame() ([]byte, error) {
 				if err != nil {
 					return nil, err
 				}
+				r.last = message
 				r.raw.record(message, data)
 				if message.Method == "" {
 					r.complete = true
@@ -517,6 +535,12 @@ func (w *frameWriter) write(body []byte) (int, error) {
 			return offset, &Error{Kind: ErrInterrupted, Cause: io.ErrShortWrite, Message: "short frame write", OutcomeUnknown: true}
 		}
 		w.pending = nil
+		if message.Method == "" {
+			// A response, an oversize reply included, is written: its entry in
+			// the reply ledger ends (0029 R31). Requests and notifications
+			// never mark.
+			w.failure.markReply(message.ID)
+		}
 	}
 	return len(body), nil
 }

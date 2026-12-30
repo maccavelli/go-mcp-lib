@@ -18,20 +18,62 @@ import (
 	"github.com/maccavelli/go-mcp-lib/transport"
 )
 
+// consumerMargin is the time consumerDeadline reserves before the test
+// binary's deadline: more than two shutdownLimit bounds, so a client close and
+// a server close can both reach their bounds and return before go test's
+// timeout fires (0029 R17). A test with this much or less left fails at once.
+const consumerMargin = 15 * time.Second
+
+// consumerBudget is consumerDeadline's pure arithmetic over absolute times
+// (0029 R17, R25): the live budget is the time to the deadline less
+// consumerMargin; with consumerMargin or less left it is an error, never a
+// shorter budget; with no deadline (ok false) it is ten minutes.
+func consumerBudget(now, deadline time.Time, ok bool) (time.Duration, error) {
+	if !ok {
+		return 10 * time.Minute, nil
+	}
+	remaining := deadline.Sub(now)
+	if remaining <= consumerMargin {
+		return 0, fmt.Errorf("%s left before the test deadline; at least %s required", remaining, consumerMargin)
+	}
+	return remaining - consumerMargin, nil
+}
+
 // consumerDeadline bounds one consumer test's live work; it is a hang guard
-// derived from the test binary's deadline, never a speed assertion.
+// derived from the test binary's deadline, never a speed assertion. A test
+// that starts with consumerMargin or less left fails with one FAIL line
+// before any live work (0029 R25).
 func consumerDeadline(t *testing.T) context.Context {
 	t.Helper()
-	limit := 10 * time.Minute
-	if deadline, ok := t.Deadline(); ok {
-		limit = time.Until(deadline) - 5*time.Second
-		if limit <= 0 {
-			limit = time.Until(deadline)
-		}
+	deadline, ok := t.Deadline()
+	limit, err := consumerBudget(time.Now(), deadline, ok)
+	if err != nil {
+		t.Fatalf("FAIL consumer budget: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	t.Cleanup(cancel)
 	return ctx
+}
+
+// TestConsumerDeadlineMargin pins consumerBudget over absolute times; no leg
+// reads the clock (0029 R17, R25).
+func TestConsumerDeadlineMargin(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	for _, left := range []time.Duration{16 * time.Second, 60 * time.Second, 1140 * time.Second} {
+		limit, err := consumerBudget(now, now.Add(left), true)
+		if err != nil || limit != left-15*time.Second {
+			t.Errorf("FAIL budget with %s left: limit %s, error %v; want %s and no error", left, limit, err, left-15*time.Second)
+		}
+	}
+	for _, left := range []time.Duration{15 * time.Second, 10 * time.Second, 0} {
+		limit, err := consumerBudget(now, now.Add(left), true)
+		if err == nil || limit != 0 || !strings.Contains(err.Error(), left.String()+" left") {
+			t.Errorf("FAIL budget with %s left: limit %s, error %v; want an error naming %s left", left, limit, err, left)
+		}
+	}
+	if limit, err := consumerBudget(now, time.Time{}, false); err != nil || limit != 10*time.Minute {
+		t.Errorf("FAIL no-deadline budget: limit %s, error %v; want 10m0s and no error", limit, err)
+	}
 }
 
 func consumerServer(t *testing.T, options *mcp.ServerOptions) *mcp.Server {
