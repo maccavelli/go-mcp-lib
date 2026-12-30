@@ -1023,7 +1023,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [x] This PLAN approved by the owner (2026-12-27; see the Execution Record's "Owner approval" entry).
 * [ ] Every decided row has its named test or check green; R20 recorded out of scope.
 * [ ] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree.
-* [ ] 10-run before-fix and after-fix benchmark medians recorded in the Execution Record under the noise rule.
+* [x] 10-run before-fix and after-fix benchmark medians recorded in the Execution Record under the noise rule.
 * [ ] G10 repeat-race passed on this macOS machine and the native Linux host for all new lifecycle tests.
 * [ ] The R22 qualification of `TestLargeResultsFollowFrame` (isolated `stream-wide-64` and full 26-case parent)
   passes under `-race` with `GOMAXPROCS=2` at `-timeout=1140s` on the native Linux host, this macOS machine and the
@@ -2179,3 +2179,53 @@ PL21 (Windows) was not rerun; `command.go` is unchanged this pass.
 
 **Noted, not changed.** Phase 4 step 3 still names the `CHANGELOG.md` heading `## [0.3.1]`; the release is `v0.3.0`
 (R45), and `CHANGELOG.md` holds `[Unreleased]` for it.
+
+### Phase 4, pass 1 (2026-12-30)
+
+Run at `987f967` plus this pass's `CHANGELOG.md` edit, on this macOS machine only (`run-heavy`). Owner ruling
+(2026-12-27), verbatim: "include completing P 3-5, then ship it v0.3.0". Nothing was pushed or tagged.
+
+**Owner ruling (2026-12-30), during the pass,** verbatim: "New record, inside v0.3.0 (Recommended)".
+`0036-MADR-add-stdio-streams-initialized-hook-and-notify-tools-changed.md`, drafted while this pass ran, adds three
+additive APIs that ship in `v0.3.0`. So step 3's dated `## [0.3.0]` heading is not written here: the entries sit under
+`## [Unreleased]`, stated to ship as `v0.3.0`, and the section is dated at the release step, after that record lands.
+This pass's commit is therefore not candidate C, and step 2's expected diff is today's; 0036 adds its own differences.
+
+**Step 1, benchmarks.** The Phase 1 command, exit 0; `scripts/bench_medians.py` exit 0 on each log separately, 10
+samples each, no `NOISY` line. Before is the Phase 1 pass 2 log (`3afe946`, 2026-12-27), after is this pass.
+
+| Benchmark | ns/op before -> after (spread) | B/op before -> after | allocs/op before -> after |
+| :--- | :--- | :--- | :--- |
+| `BenchmarkStreamFrameRoundTrip1MiB` | 13,994,385.5 -> 6,246,309.5 (-55.4%; 3.1%) | 21,262,632.5 -> 12,086,427 (-43.2%) | 303 -> 175 |
+| `BenchmarkStreamFrameRoundTrip20MiB` | 276,095,078.5 -> 125,748,927 (-54.5%; 3.6%) | 547,402,880 -> 316,656,437.5 (-42.2%) | 348 -> 204.5 |
+| `BenchmarkStreamLargeImageCall` | 424,266,034.5 -> 390,696,368 (-7.9%; 2.4%) | 725,848,454.5 -> 597,202,496 (-17.7%) | 4,037 -> 3,696.5 |
+
+The framing benchmarks show Phase 2's change. The end-to-end figure also spans the go-sdk move (0032) and Phase 3, so
+it is not the framing's share alone.
+
+**Step 2, API.** `go doc -all` of the four exported packages (`codec`, `mcp`, `protocol`, `transport`) in scratch
+clones of `v0.2.1` and `HEAD`: `git diff --no-index` shows exactly three hunks, all in `./mcp`, those step 2 names.
+PL11 (a `PlantPL11` method on `*ClientSession`, in a scratch clone): caught, one new hunk printing
+`func (s *ClientSession) PlantPL11()`.
+
+**Step 3, `CHANGELOG.md`.** One `[Unreleased]` section for 0029, 0032, 0034 and 0035, with the medians above.
+`README.md` has no status line and is unchanged; 0035 Phase 2 (push, zip read, hand-off) follows the tag.
+
+**Step 4.** Draft release notes written outside the repository, provisional until 0036 lands.
+
+**Step 5, gates.**
+
+| Gate | Result |
+| --- | --- |
+| G1 `make pre-add-check`; `make test` | exit 0; exit 0 |
+| G2 `make coverage-check` | first run exit 2, `TestRepairA11ActualProduct`: "source inventory changed during qualification", as the 0036 records were being written into the tree; run again, exit 0 |
+| G3 `make race`; G4 `make conformance`; G5 `make generate-check` | exit 0 |
+| G6 `make inventory-check`; G7 `make gate-selftest`, `make cicd-inspect` | exit 0 |
+| G8 `make check-records`, `make markdownlint` | run on the staged index before the commit |
+| G9 `go mod tidy -diff` in `.` and `cmd/mcpgen` | exit 0, no diff. The four module files are unchanged since `ce833c0`; against `e069dea4`, as the gate is written, `go.mod` and `go.sum` differ by 0032's go-sdk bump |
+
+`git diff --name-only e069dea4 HEAD` outside `docs/`: 91 files, each from a commit of 0029, 0032, 0034 or 0035; the
+repository has no changelog check.
+
+**For Phase 5.** The Windows leg of the pre-push run uses the second Windows laptop: the first lacks the pinned linter
+and Revive, and the generator tests need modules under `GOPROXY=off` (0035, Execution Record).

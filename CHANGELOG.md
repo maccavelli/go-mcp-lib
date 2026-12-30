@@ -16,10 +16,19 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
-These entries ship as `v0.3.0`. The decision record for the go-sdk move is
-[0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](docs/decisions/0032-MADR-move-the-go-sdk-pin-to-1-9-1.md).
-`v0.3.0` adds two exported declarations, `ClientOptions.ListenFailed` and
-`ListenFailure`.
+These entries ship as `v0.3.0`. The decision records for them are
+[0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md](docs/decisions/0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md)
+(stream framing, bounded close, shutdown and session expiry),
+[0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](docs/decisions/0032-MADR-move-the-go-sdk-pin-to-1-9-1.md)
+(go-sdk `v1.9.1`),
+[0034-MADR-fix-windows-test-defects-before-v0-3-0.md](docs/decisions/0034-MADR-fix-windows-test-defects-before-v0-3-0.md)
+(Windows test and script defects) and
+[0035-MADR-add-a-root-licence.md](docs/decisions/0035-MADR-add-a-root-licence.md)
+(the licence). The go-sdk move adds two exported declarations,
+`ClientOptions.ListenFailed` and `ListenFailure`.
+The changes of record 0029 add, remove and change no exported declaration of
+`v0.2.1`; `go doc` prints `ClientSession.Close` as `Close() error` with a new
+doc comment, and its type is unchanged.
 
 ### Added
 
@@ -53,6 +62,61 @@ These entries ship as `v0.3.0`. The decision record for the go-sdk move is
 - `protocol.Annotations` gains go-sdk's priority methods (an explicit `0`
   priority can be sent); `protocol.ResourceContents` keeps empty text on the
   wire.
+- `ClientSession.Close()` waits at most 5 s for in-flight work to drain. It
+  then aborts the carrier and returns `mcp.ErrCancelled` wrapping
+  `context.DeadlineExceeded`, instead of waiting indefinitely; this includes
+  `transport.Command` children. A consumer that relied on `Close()` waiting for
+  a slow call must wait for that call before closing. The bound covers the
+  drain only: once the carrier's own close has started, `Close()` waits for it
+  and returns its result as `v0.2.1` did, so an idle close can take longer
+  than 5 s (for a `transport.Command` child that ignores stdin EOF, up to two
+  `WaitDelay` grace periods plus kill, about 10 s at the default; for a legacy
+  HTTP session, up to 5 s of `DELETE`). One `Close()` takes about 15 s at
+  worst.
+- When that bound ends an HTTP `Close()`, every request still pending in the
+  transport is cancelled: each such call returns the session's closed error at
+  once, with no cancel notice and no retry.
+- A server stops the result passes of a cancelled call at the next pass
+  boundary.
+- On a legacy session (a negotiated revision before `2026-07-28`), over HTTP
+  and stream carriers, a client's requests carry none of
+  `io.modelcontextprotocol/protocolVersion`, `clientCapabilities` or
+  `clientInfo` in `_meta`, including values the caller set; the caller's other
+  `_meta` members are sent as before. A library server on such a session gives
+  its handlers the view it gives every legacy client. Modern sessions are
+  unchanged.
+- A legacy HTTP client session whose server answers 404 to a request of the
+  session, a GET stream reopen included, admits no new operation (it fails at
+  once with `mcp.ErrTransport` and sends nothing), lets the operations already
+  in flight finish with their own outcome, and then fails as expired with the
+  first 404's error, sending no `DELETE`. A 404 whose body is a JSON-RPC error
+  response stays that call's own error. Modern and stream sessions are
+  unchanged.
+
+### Fixed
+
+- A reply finished during `ServerSession.Shutdown`'s 5 s grace window now
+  reaches the client instead of being refused, on stream transports and on
+  modern and legacy streamable HTTP.
+- `ServerSession.Shutdown` and `ClientSession.Close()` return only after the
+  SDK connection's error is recorded, so their result no longer depends on
+  goroutine order.
+- `TestLargeResultsFollowFrame` no longer collides with `go test -timeout`: it
+  keeps a 15 s margin, fails at once on a shorter budget and caps
+  `GOMAXPROCS`, closing issue #2.
+- Maintainers: the repository's tests and preflight scripts are repaired for
+  native Windows, and a `Makefile` with CRLF line endings is refused by name.
+
+### Performance
+
+- Stream framing reads and writes in bulk and scans the outbound value cap
+  once. Measured with the repository's benchmarks (median of 10 runs on one
+  macOS host, before and after): a stream frame round trip went from 13.99 ms
+  to 6.25 ms at 1 MiB (21,262,633 B and 303 allocations to 12,086,427 B and
+  175) and from 276.1 ms to 125.7 ms at 20 MiB (547,402,880 B and 348
+  allocations to 316,656,438 B and 204.5). A `tools/call` returning a 5 MiB
+  image, end to end, went from 424.3 ms to 390.7 ms (725,848,455 B and 4,037
+  allocations to 597,202,496 B and 3,696.5).
 
 ## [0.2.1] - 2026-12-23
 
