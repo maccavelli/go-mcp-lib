@@ -1612,6 +1612,10 @@
         "test": "TestMemoConcurrentDuringRegistration"
       },
       {
+        "package": "github.com/maccavelli/go-mcp-lib/protocol",
+        "test": "TestLicenseAndNotice"
+      },
+      {
         "package": "github.com/maccavelli/go-mcp-lib/mcp",
         "test": "TestConsumerDeadlineMargin"
       },

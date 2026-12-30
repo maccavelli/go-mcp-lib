@@ -1,0 +1,16 @@
+go-mcp-lib
+Copyright 2026 The go-mcp-lib authors.
+
+This product is licensed under the Apache License, Version 2.0; see LICENSE.
+
+It contains material from the sources below, each under its own terms.
+
+- The Model Context Protocol specification schema, revision 2026-07-28:
+  schema/inputs/2026-07-28/schema.json, its copy protocol/schema.json, and the
+  Go code generated from it in protocol/. Terms: schema/inputs/2026-07-28/LICENSE.notice
+  (a transition from the MIT License to the Apache License, Version 2.0).
+- JSON-Schema-Test-Suite: internal/validation/testdata/draft2020-12/ and
+  internal/validation/testdata/formats/. MIT License, Copyright (c) 2012 Julian
+  Berman; the text is in each directory's LICENSE.
+- The MCP conformance requirements: tools/fixtures/conformance-requirements-2026-07-28.yaml.
+  Terms: tools/fixtures/conformance-LICENSE.

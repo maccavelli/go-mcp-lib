@@ -23,6 +23,8 @@ These entries ship as `v0.3.0`. The decision record for the go-sdk move is
 
 ### Added
 
+- `LICENSE` (Apache License 2.0) and `NOTICE` at the repository root. Releases
+  before this one carry no licence file; use this release or a later one.
 - `ClientOptions.ListenFailed` reports, with a `ListenFailure`, a background
   `subscriptions/listen` stream (the list-changed listen `Connect` opens, or a
   `Subscribe` stream) that ended with an error while the session still wanted
