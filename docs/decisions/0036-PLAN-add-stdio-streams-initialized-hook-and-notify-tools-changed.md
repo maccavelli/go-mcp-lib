@@ -284,3 +284,34 @@ the records and markdownlint gates; nothing is pushed or tagged.
 4. `make check-records markdownlint`: exit 0.
 
 Exit criterion met: no drift, no open row, order with 0029 recorded.
+
+**Host runs, 2026-12-30 (owner's standing rule).** Verbatim: "We do too many full host runs. We need to do a full
+host run per phase before a push, not at every pass. A phase can take many passes to clear review that is when we
+need to run full host runs not every pass." For this PLAN a pass gates on this macOS machine only: pre-add,
+`make test`, the G10 repeat-race, the plants, records and markdownlint, G5 and the tidy check. The native Linux and
+native Windows runs happen once, in 0029 Phase 5's pre-push run, which covers this record. Phase 1 pass 1's Linux
+repeat-race was cancelled unfinished under this rule; its Windows run had already finished (below).
+
+**Phase 1 pass 1, 2026-12-30: built in a scratch clone, stopped before the commit.** The three APIs, their 22
+top-level tests and the inventory entries are built in a scratch clone of `2d91d05`; nothing is in the tree. Red:
+every test printed `FAIL` against the stubs except those a stub satisfies by construction (`RejectsInput`,
+`Limits/invalid`, `NoSessions`, `EmptyRegistry`, `Concurrent`), which their plants prove. Green on this macOS
+machine; `go vet` clean for darwin and windows. Plants: 26 of 27 caught. Four decisions are open, put to the owner
+in one prompt; Phase 1 does not commit until they are ruled and recorded here:
+
+* D1. PS9 survives: every write reaches the native stream through go-sdk's write semaphore and `frameWriter`'s gate,
+  so `TestStdioStreamsConcurrentFrames` cannot see the inner mutex go (`-race -count=20` passes with it removed). A
+  direct concurrent-write test on one native stream catches it on every run (tried in scratch).
+* D2. Scope: IH8's per-connection gate state is two fields on `serverConnection` in `mcp/subscriptions.go`, a file
+  this PLAN's Phase 1 Scope does not list.
+* D3. Native Windows: `Shutdown` after closing a pending read returns "transport error: connection terminated"
+  (three ST legs assert nil). The Windows native stream returns the cancelled `ReadFile` error where unix returns
+  `os.ErrClosed`; pre-existing for `transport.Stdio`, inherited by `StdioStreams`. No row decides `Shutdown`'s
+  error.
+* D4. IH6 on a 2026-07-28 stream: the triggering request is a call, not a notification. Built: the panic is
+  recovered with a `DiagnosticHandlerPanic` event and the request is still served.
+
+Findings that need no ruling: a stream ends the connection on `notifications/initialized` before `initialize` (the
+era policy), so IH3's premature leg asserts that the connection ends and the hook does not run; `tools/list` returns
+an object's members in varying order between calls with or without this record, so
+`TestNotifyToolsChangedListUnchanged` compares canonically (follow-up candidate).
