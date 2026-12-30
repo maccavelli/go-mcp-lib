@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 date: 2026-12-30
 associated-madr: "0036-MADR-add-stdio-streams-initialized-hook-and-notify-tools-changed.md"
 ---
@@ -255,9 +255,32 @@ forward in `v0.3.1` under an amendment of this record.
 
 ## Execution Record
 
-Not started.
+~~Not started.~~
 
 **Record pass 2, 2026-12-30 (not a phase).** The MADR's open rows were ruled (verbatim in its record pass 2) and the
 MADR is `accepted`. Applied here: Prerequisites; Phase 0 steps 2 and 3; Phase 1 steps 4, 6 and 8; plants PI7–PI9,
 PN7 and PN8; the Row-to-test map (IH8, NT0, NT7, X7); Verification's plant count; Rollout. This PLAN stays `proposed`
 until the owner approves it.
+
+**Approval, 2026-12-30.** The owner approved this PLAN and its build, verbatim: "Approve, build now (Recommended)".
+Status `in-progress`. The coordinator's brief for the build commits each phase with `git commit --no-edit` behind
+the records and markdownlint gates; nothing is pushed or tagged.
+
+**Phase 0, 2026-12-30 (`main` at `217d520`).**
+
+1. Re-ground. Every site in the Grounding Reference and the MADR's grounding tables re-read at `217d520` and go-sdk
+   `v1.9.1`: no drift. `git log 987f967..217d520` touches only `CHANGELOG.md` (`4efb643`) and this pair (`217d520`);
+   none of the cited source lines moved. Checked line by line: `transport/transport.go:20-39`, `:81-89`;
+   `internal/transporthandle/stdio.go:11-70` (`:22`, `:26`); `stdio_unix.go:29-65`, `:67-121`, `:126-142` (`:40`,
+   `:58`, `:68-69`, `:132-139`); `stdio_windows.go:35-53`, `:55-57`, `:100-131`; `io.go:36-60`;
+   `mcp/server.go:33-79`, `:169-180`, `:195-216`; `mcp/tools.go:201-226`, `:229-261`; `mcp/dispatch.go:101-110`,
+   `:261-295`; go-sdk `mcp/server.go:380-385`, `:764`, `:771-790`, `:792-828`, `:1601-1629`, `:1653-1675`,
+   `:2246-2254`, `:2265-2274`, `:2291-2296`; go-sdk `mcp/shared.go:638-695` (`validateRequestMeta`: a notification
+   never selects the new protocol). No row's premise changed.
+2. Open rows: none. IH8, NT0, NT7 and X7 are ruled in the MADR's record pass 2.
+3. 0029 Phase 4: pass 1 committed as `4efb643` (after-fix medians, API diff, `CHANGELOG.md` `[Unreleased]`); X7 (a)
+   holds, so this PLAN's Phase 1 lands after it. The `CHANGELOG.md` section is `[Unreleased]` ("These entries ship as
+   `v0.3.0`"), not `[0.3.0]`; Phase 2 step 4 edits that section, which is the one the PLAN means.
+4. `make check-records markdownlint`: exit 0.
+
+Exit criterion met: no drift, no open row, order with 0029 recorded.
