@@ -1,11 +1,14 @@
 package consumers
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -586,4 +589,98 @@ func TestConsumerMagicToolsProbeDown(t *testing.T) {
 	if isError(result) || !sameJSON(t, structured(t, result), []byte(`{"servers":{"native":"ok","legacy":"down"},"foreign_schema":["legacy.raw_schema"]}`)) {
 		t.Errorf("FAIL health after a downstream died: %s", wire(t, result))
 	}
+}
+
+// 0036 X6: magictools' stdio shape. The process has moved os.Stdout and serves
+// over the streams it kept; the handshake starts the boot once, and the boot
+// ends by telling the client to re-read the tool list, without changing it.
+func TestConsumerMagicToolsSessionHooks(t *testing.T) {
+	ctx := deadline(t)
+	pipe := func() (*os.File, *os.File) {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = writer.Close()
+			_ = reader.Close()
+		})
+		return reader, writer
+	}
+	realStdin, client := pipe()
+	replies, realStdout := pipe()
+	stray, moved := pipe()
+	previous := os.Stdout
+	os.Stdout = moved
+	t.Cleanup(func() { os.Stdout = previous })
+
+	var boot sync.Once
+	var server *mcp.Server
+	server, err := mcp.NewServer(&mcp.ServerOptions{
+		Implementation: &p.Implementation{Name: "magictools", Version: "1"},
+		Initialized: func(context.Context, *mcp.ServerSession) {
+			boot.Do(func() { go server.NotifyToolsChanged() })
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = mcp.AddTool(server, &mcp.ToolRegistration{Name: "sync_servers", Description: "one of the proxy's own tools"},
+		func(context.Context, *mcp.ToolRequest, struct{}) (*p.CallToolResult, any, error) {
+			return mcp.TextResult("ok"), nil, nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := transport.StdioStreams(realStdin, realStdout, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := server.Connect(ctx, handle)
+	if err != nil {
+		t.Fatalf("FAIL X6 connect: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	lines := func(file *os.File) <-chan string {
+		out := make(chan string, 16)
+		go func() {
+			defer close(out)
+			for scanner := bufio.NewScanner(file); scanner.Scan(); {
+				select {
+				case out <- scanner.Text():
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return out
+	}
+	frames, strays := lines(replies), lines(stray)
+	send := func(line string) {
+		if _, err := io.WriteString(client, line+"\n"); err != nil {
+			t.Fatalf("FAIL X6 write: %v", err)
+		}
+	}
+	await := func(what, want string) {
+		for {
+			select {
+			case line, open := <-frames:
+				if !open {
+					t.Fatalf("FAIL X6 the stream ended before %s", what)
+				}
+				if strings.Contains(line, want) {
+					return
+				}
+			case line := <-strays:
+				t.Fatalf("FAIL X6 a frame went to the moved os.Stdout: %s", line)
+			case <-ctx.Done():
+				t.Fatalf("FAIL X6 %s never arrived", what)
+			}
+		}
+	}
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"legacy","version":"1"}}}`)
+	await("the initialize reply", `"id":1`)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	await("notifications/tools/list_changed", `"notifications/tools/list_changed"`)
 }

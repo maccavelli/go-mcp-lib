@@ -66,6 +66,11 @@ reader/writer, child-process and Streamable HTTP client handles; the server side
 assembles an HTTP handler from the runtime. The public handle has no SDK
 extraction method. An HTTP 5xx answer is classified `ErrTransport`.
 
+`transport.Stdio` serves over the process's standard streams.
+`transport.StdioStreams(in, out, limits)` is the same transport over two caller-supplied files, for a process
+that has moved the `os.Stdout` variable: `in` is closed at termination, `out` is left open with its descriptor
+state restored, and closing the session unblocks a read pending on `in`.
+
 `transport.Command(cmd, limits)` runs an MCP server as a child process over its
 standard streams; the transport owns `cmd.Stdin` and `cmd.Stdout`, which must be
 unset. A child that cannot start fails `Connect` with `transport.ErrExec`.
@@ -97,7 +102,11 @@ legacy `initialize` with an error naming its versions. `ClientSession.Probe`
 checks liveness in the session's era: `server/discover` on a modern session,
 ping on a legacy one. There is no public `Ping` on either session type.
 `ServerOptions.DeclareTools`, `DeclarePrompts` and `DeclareResources` declare
-a capability before registration so its list method answers an empty set. The
+a capability before registration so its list method answers an empty set.
+`ServerOptions.Initialized` runs once per session when the handshake is done: at
+`notifications/initialized` on a legacy session, and before the first request of a 2026-07-28 stream connection
+(never on stateless modern HTTP). `Server.NotifyToolsChanged` sends the tool list-changed notification to
+legacy sessions and modern listens that asked for tool changes, without changing the list; with no tool registered it does nothing. The
 go-sdk v1.6.1 legacy peer is retained as `.txt` fixtures under
 `internal/contracttest/legacypeer/` for cross-era tests.
 

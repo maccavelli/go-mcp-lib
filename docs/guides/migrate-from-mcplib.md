@@ -16,6 +16,9 @@ it.
 | `WithStackTrace` | `ServerOptions.Diagnostics` | `Diagnostic.Cause` holds the recovered panic value; log it there. |
 | `WithSerializedCalls` | none | Guard the handler with your own mutex. |
 | `NewStdioPipeline`, `NewEOFDetector`, `NewAutoFlusher`, `NopReadCloser`, `NopWriteCloser` | `transport.Stdio()` | Frames, flushes and closes stdin itself. |
+| `NewStdioPipeline` over a saved stdout (the `os.Stdout` variable moved to `os.Stderr`) | `transport.StdioStreams(os.Stdin, realStdout, nil)` | Frames go to the given file only; stdout stays open after the session. |
+| go-sdk `ServerOptions.InitializedHandler` | `mcp.ServerOptions.Initialized` | Also runs before the first request of a 2026-07-28 stream connection. Start long work in a goroutine. |
+| adding and removing a dummy tool to signal a tool list change | `Server.NotifyToolsChanged()` | Lists and admits no phantom tool; does nothing while no tool is registered. |
 | `IsExpectedShutdownErr` | `stdio.ExpectedShutdown` (fleet) | Decides with `errors.Is`; never matches message text. |
 | `IsOrchestratorOwned` | `orchestrator.Owned` (fleet) | True only when `MCP_ORCHESTRATOR_OWNED` is exactly `"true"`. |
 | `ClassifySuccess`, `InjectSignal`, `OrchestratorSignal` | `orchestrator.Classify`, `Inject`, `Signal` (fleet) | The signal goes in result `_meta` under `orchestrator.MetaKey`, not as an extra text block. |

@@ -1822,6 +1822,10 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
         "test": "TestStdioStreamsCloseError"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/contracttest/consumers",
+        "test": "TestConsumerMagicToolsSessionHooks"
       }
     ],
     "generator": [

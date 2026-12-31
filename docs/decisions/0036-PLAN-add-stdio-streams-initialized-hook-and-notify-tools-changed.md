@@ -159,17 +159,18 @@ Exit criterion: no blocker; every decided ST, IH and NT row has its test; every 
    (`mcplib.NewStdioPipeline` maps to `transport.StdioStreams`; go-sdk's `InitializedHandler` to
    `ServerOptions.Initialized`; a dummy add and remove to `NotifyToolsChanged`).
 3. **API diff.** In scratch clones of `v0.2.1` and the candidate, run `go doc -all` for every exported package outside
-   `internal/` and `cmd/`; `git diff --no-index` shows 0029's three hunks and exactly this record's three (MADR X1).
-   Plant PX1: one extra exported function in a scratch copy shows a seventh hunk.
+   `internal/` and `cmd/`; `git diff --no-index` shows 0029's three hunks and exactly this record's ~~three~~ four (MADR X1).
+   Plant PX1: one extra exported function in a scratch copy shows a ~~seventh~~ eighth hunk.
+   *(Phase 2, pass 1, 2026-12-31; owner, verbatim: "Accept 7, amend records (Recommended)": the seventh hunk is the doc comment of `DiagnosticHandlerPanic` in `./mcp`, fixed in Phase 1, pass 4; no declaration changed.)*
 4. **CHANGELOG.** After 0029 Phase 4's `CHANGELOG.md` edit is committed (never alongside it): in `[0.3.0]`, link this
    MADR, change "adds two exported declarations" to five and name them, and add three `### Added` entries (one per
    API, each naming its row IDs). Read the section back in full.
 5. **0029 hand-off (MADR X7 as ruled).** Write, for the owner, the dated deviation text 0029's PLAN needs: Phase 4
-   step 2 expects six hunks; step 5's scope check skips this record's commits by SHA (as 0024 V35); steps 2, 3 and 5
+   step 2 expects ~~six~~ seven hunks *(Phase 2, pass 1, 2026-12-31; owner, verbatim: "Accept 7, amend records (Recommended)": the seventh hunk is the doc comment of `DiagnosticHandlerPanic` in `./mcp`, fixed in Phase 1, pass 4; no declaration changed.)*; step 5's scope check skips this record's commits by SHA (as 0024 V35); steps 2, 3 and 5
    re-run once at the final candidate. This PLAN does not edit 0029's records.
 6. Run G1–G9. Stage by path for the owner's commit.
 
-Exit criterion: the consumer leg caught PS1 and PN1; PX1 caught; the diff shows exactly the six hunks; `CHANGELOG.md`
+Exit criterion: the consumer leg caught PS1 and PN1; PX1 caught; the diff shows exactly the ~~six~~ seven hunks *(Phase 2, pass 1, 2026-12-31; owner, verbatim: "Accept 7, amend records (Recommended)": the seventh hunk is the doc comment of `DiagnosticHandlerPanic` in `./mcp`, fixed in Phase 1, pass 4; no declaration changed.)*; `CHANGELOG.md`
 read back; G1–G9 exit 0; the 0029 deviation text handed to the owner.
 
 ### Plants
@@ -200,7 +201,7 @@ read back; G1–G9 exit 0; the 0029 deviation text handed to the owner.
 | PN4 | NT9 | Registry lock not taken | `TestNotifyToolsChangedConcurrent` under G10: race report |
 | PN5 | NT6 | Indexes the first go-sdk session without checking for none | `TestNotifyToolsChangedNoSessions`: panic |
 | PN6 | NT8 | Iterates sessions itself and stops at the first closed one, which is first | `TestNotifyToolsChangedClosedSession`: the open session gets nothing |
-| PX1 | X1 | One extra exported function | Phase 2 step 3 diff: a seventh hunk |
+| PX1 | X1 | One extra exported function | Phase 2 step 3 diff: a ~~seventh~~ eighth hunk *(Phase 2, pass 1, 2026-12-31)* |
 | PI7 | IH8 | The once-gate removed, so a concurrent first request is dispatched while the hook runs | `TestInitializedHookModernFirstRequest`: a request's handler mark precedes the hook's return mark |
 | PI8 | IH8 | The hook called on every modern request | `TestInitializedHookModernFirstRequest`: called twice on one connection |
 | PI9 | IH8 | The hook wired into the stateless modern HTTP handler | `TestInitializedHookModernFirstRequest`: the HTTP leg sees a call |
@@ -242,13 +243,13 @@ PN7 and PN8.)*
 | NT9 | `TestNotifyToolsChangedConcurrent` (G10) | 1 |
 | X1 | Phase 2 step 3 diff | 2 |
 | X6 | `TestConsumerMagicToolsSessionHooks` | 2 |
-| X7 | Phase 2 steps 3 and 5: the six-hunk diff at the final candidate and the 0029 deviation text handed to the owner | 2 |
+| X7 | Phase 2 steps 3 and 5: the ~~six-hunk~~ seven-hunk diff at the final candidate and the 0029 deviation text handed to the owner | 2 |
 
 ## Verification
 
 * Phase 1: G1–G10 exit 0; ~~22~~ ~~27~~ 31 plants caught *(2026-12-30: PI7–PI9, PN7 and PN8 added; pass 2: PI10
   and PS11, PS11 on native Windows; pass 4: PI11 and PI12)*; every red step's `FAIL` lines recorded.
-* Phase 2: the consumer leg red on PS1 and PN1, then green; PX1 caught; the diff has exactly six hunks; G1–G9 exit 0.
+* Phase 2: the consumer leg red on PS1 and PN1, then green; PX1 caught; the diff has exactly ~~six~~ seven hunks *(Phase 2, pass 1, 2026-12-31; owner, verbatim: "Accept 7, amend records (Recommended)": the seventh hunk is the doc comment of `DiagnosticHandlerPanic` in `./mcp`, fixed in Phase 1, pass 4; no declaration changed.)*; G1–G9 exit 0.
 * At 0029's candidate C: 0029 Phase 5's three-leg `make preflight` (macOS, native Linux, native Windows) and Linux
   repeat-race include this record's tests (MADR X5).
 
@@ -432,3 +433,51 @@ native Windows that this pass was to show is **not** met.~~ Logs under `gates-p1
 *2026-12-31:* Revive v1.17.1 (built with go1.27.5, the version pinned in `tools/documentation-lint.json`) was then
 installed on that Windows host's Go bin directory, which the gate's PATH fallback reads. Rerun on the same host:
 `make test` exit 0 and `make pre-add-check` exit 0. The exit 0 on native Windows is met. Logs under `gates-p1f/`.
+
+**Phase 2, pass 1 (2026-12-31): built in a scratch clone of `db5e025`; ~~stopped before the commit on one open
+decision (the API diff has seven hunks, not six)~~ the seven-hunk diff ruled; staged for review.** Phase 2 was drafted against `d4a6061`, before Phase 1's last
+passes. Its four files (`internal/contracttest/consumers/magictools_test.go`, `docs/architecture.md`,
+`docs/guides/migrate-from-mcplib.md`, `tools/test-inventory.json`) were ported onto `db5e025` by applying the draft's
+diff: every hunk applied cleanly, the inventory's at an offset of four lines. Re-ground at `db5e025`:
+`func StdioStreams(in, out *os.File, limits *Limits) (Handle, error)` (`transport/transport.go:68`),
+`ServerOptions.Initialized func(context.Context, *ServerSession)` (`mcp/server.go:108`),
+`func (s *Server) NotifyToolsChanged()` (`mcp/tools.go:278`) and the acquisition of `out` in `stdioTransport.Connect`
+(`internal/transporthandle/stdio.go:38`) are as the draft used them; 0029 Phase 4 steps 2, 3 and 5 read as at its
+pass 1. No premise changed.
+
+1. `TestConsumerMagicToolsSessionHooks` (MADR X6): a server over `StdioStreams` with the `os.Stdout` variable moved to
+   a pipe, an `Initialized` hook that starts the boot once through a `sync.Once`, and `NotifyToolsChanged` as the
+   boot's last step, read by a legacy client. Green 10 of 10 (`-count=10`). Red on scratch copies: plant PS1 failed it
+   with "FAIL X6 a frame went to the moved os.Stdout" (the `initialize` reply arrived on the moved pipe); plant PN1
+   failed it with "FAIL X6 notifications/tools/list_changed never arrived" (at the test's deadline). The test joins
+   `tools/test-inventory.json`.
+2. Docs: `docs/architecture.md` (the three names) and `docs/guides/migrate-from-mcplib.md` (three rows).
+3. API diff, `v0.2.1` against the candidate, `go doc -all` of the four exported packages: **seven hunks**. Six are
+   those step 3 names: 0029's `ClientOptions.ListenFailed`, `type ListenFailure` and `ClientSession.Close`'s doc,
+   and this record's `func StdioStreams` (`./transport`), `ServerOptions.Initialized` and
+   `func (s *Server) NotifyToolsChanged()` (`./mcp`). The seventh, in `./mcp`, is the doc comment of the constant
+   `DiagnosticHandlerPanic`, changed in Phase 1, pass 4 by the owner's ruling (its text now covers a panicking
+   `Initialized` hook; no declaration changed). The draft's run gave six because it predates pass 4. MADR rows X1 and
+   X7, step 3, this phase's exit criterion and the 0029 hand-off text below all say six. Plant PX1 (one extra exported
+   function) showed an eighth hunk, printing `func ZZPlant()`. ~~**Open, for the owner:** whether the expected diff is
+   amended to seven hunks (the seventh a doc-comment change of an existing constant), with MADR X1 and X7 amended to
+   match.~~ Ruled 2026-12-31, owner, verbatim: "Accept 7, amend records (Recommended)". MADR X1, X7 and Confirmation, and this
+   PLAN's step 3, step 5, the plants table, the Row-to-test map, the exit criterion and Verification now say seven.
+4. `CHANGELOG.md`: unchanged by this pass. Its `[Unreleased]` section (the one Phase 0 found step 4 means) already
+   carries this record's entries from Phase 1, pass 2: the MADR link, the count of five added declarations naming them,
+   three `### Added` entries with their row IDs, and the Windows `Stdio` entry under `### Changed`. Read back in full.
+5. The text 0029's PLAN needs, for the owner; this PLAN does not edit 0029's records. ~~Its hunk count stands only if
+   the owner accepts the seventh hunk (step 3):~~ It stands: the owner ruled "Accept 7, amend records (Recommended)":
+
+   > **Deviation (<date>): record 0036 ships inside `v0.3.0`** (0036 MADR X2, X7; owner: "New record, inside v0.3.0
+   > (Recommended)", "Let Phase 4 finish, then rerun (Recommended)"). At the final candidate C, Phase 4 steps 2, 3 and
+   > 5 re-run once. Step 2 expects seven hunks, not three: 0036 adds `func StdioStreams` in `./transport`, and
+   > `ServerOptions.Initialized` and `func (s *Server) NotifyToolsChanged()` in `./mcp`, and changes the doc comment of
+   > `DiagnosticHandlerPanic` in `./mcp`. Step 3 keeps 0036's `CHANGELOG.md` entries (its three `### Added` entries, the
+   > Windows `Stdio` entry under `### Changed`, and the count of five added declarations). Step 5's scope check skips
+   > 0036's commits by SHA, as 0024 V35 did: `217d520`, `2d91d05`, `d4a6061`, `db5e025` and 0036's Phase 2 commit.
+
+Gates on this macOS machine (the owner's host-run rule): `make test` exit 0 (3381 runtime tests, one more than
+Phase 1's, and 639 generator tests), `make pre-add-check` exit 0, `make check-records` exit 0 and
+`make markdownlint` exit 0. The native Linux and native Windows runs happen once, in 0029 Phase 5's pre-push run.
+Logs under `gates-p2/` in the pass's scratch build directory. Not committed: a code review comes next.
