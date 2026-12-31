@@ -856,7 +856,10 @@ decoder, and the #1370 re-ground recorded;
    empty~~. *Amended 2026-12-30 (Phase 3, pass 8; MADR, Decision Drivers):* `git diff --no-index` shows exactly three
    hunks, all in `./mcp`, and nothing else: the `ClientOptions.ListenFailed` field and `type ListenFailure` (both 0032,
    U21), and `ClientSession.Close`, whose doc comment states the drain bound and whose signature prints `Close() error`
-   for `Close() (returnedErr error)`.
+   for `Close() (returnedErr error)`. *Amended 2026-12-31 (deviation "record 0036 ships inside `v0.3.0`"):* at the
+   final candidate the diff shows exactly seven hunks: those three, and 0036's `func StdioStreams` in `./transport`,
+   `ServerOptions.Initialized`, `func (s *Server) NotifyToolsChanged()` and the doc comment of
+   `DiagnosticHandlerPanic` in `./mcp`.
    Plant PL11: one dummy exported method on `*ClientSession` in a scratch copy makes the diff report it.
 3. Update `CHANGELOG.md` with ~~`## [0.2.2] - <date>`~~ ~~`## [0.3.1] - <date>`~~ `## [0.3.0] - <date>` *(2026-12-30: `[0.3.1]` was a stale typo; the release is `v0.3.0`.)* (matching the expected commit date, subject to 0024 V41 if the
    certified commit lands on a different day), linking
@@ -878,7 +881,8 @@ decoder, and the #1370 re-ground recorded;
    The ~~`[0.2.3]`~~ `[0.3.2]` section belongs to the second PLAN.
 4. Draft release notes to ~~`<scratch>/v0.2.2-notes.txt`~~ ~~`<scratch>/v0.3.1-notes.txt`~~ `<scratch>/v0.3.0-notes.txt` (uncommitted) for the owner's review.
 5. Run Gates G1–G9 and verify `git diff --name-only e069dea4` names only Scope files and records. Stage by path for
-   owner commit (candidate C).
+   owner commit (candidate C). *Amended 2026-12-31 (deviation "record 0036 ships inside `v0.3.0`"):* the scope check
+   skips record 0036's commits by SHA (`217d520`, `2d91d05`, `d4a6061`, `db5e025`, `abf323d`), as 0024 V35 did.
 
 Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff ~~empty~~ as step 2 says (2026-12-30); `CHANGELOG.md` read back in full,
 its `### Changed` entry stating the drain-only bound and the idle-close worst case; G1–G9 exit 0.
@@ -1028,7 +1032,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [ ] The R22 qualification of `TestLargeResultsFollowFrame` (isolated `stream-wide-64` and full 26-case parent)
   passes under `-race` with `GOMAXPROCS=2` at `-timeout=1140s` on the native Linux host, this macOS machine and the
   native Windows host.
-* [ ] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30).
+* [x] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30; seven hunks at C, Phase 4 pass 2, 2026-12-31).
 * [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
 * [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
@@ -2229,3 +2233,43 @@ repository has no changelog check.
 
 **For Phase 5.** The Windows leg of the pre-push run uses the second Windows laptop: the first lacks the pinned linter
 and Revive, and the generator tests need modules under `GOPROXY=off` (0035, Execution Record).
+
+### Deviation (2026-12-31): record 0036 ships inside `v0.3.0`
+
+Text handed over by `0036-PLAN-add-stdio-streams-initialized-hook-and-notify-tools-changed.md` (Phase 2, step 5),
+recorded here as written (0036 MADR X2, X7; owner: "New record, inside v0.3.0 (Recommended)", "Let Phase 4 finish,
+then rerun (Recommended)", "Accept 7, amend records (Recommended)"). At the final candidate C, Phase 4 steps 2, 3 and
+5 re-run once. Step 2 expects seven hunks, not three: 0036 adds `func StdioStreams` in `./transport`, and
+`ServerOptions.Initialized` and `func (s *Server) NotifyToolsChanged()` in `./mcp`, and changes the doc comment of
+`DiagnosticHandlerPanic` in `./mcp`. Step 3 keeps 0036's `CHANGELOG.md` entries (its three `### Added` entries, the
+Windows `Stdio` entry under `### Changed`, and the count of five added declarations). Step 5's scope check skips
+0036's commits by SHA, as 0024 V35 did: `217d520`, `2d91d05`, `d4a6061`, `db5e025` and 0036's Phase 2 commit,
+`abf323d`. Steps 2 and 5 carry dated notes pointing here.
+
+### Phase 4, pass 2 (2026-12-31): steps 2, 3 and 5 at the final candidate
+
+Run at `abf323d` (0036 Phase 2 on top of 0036 Phase 1, this PLAN's Phase 4 pass 1, and 0035) plus this pass's
+`CHANGELOG.md` and record edits, on this macOS machine, under the deviation above. This pass's commit is candidate C;
+it changes no Go source, so steps 2 and 5 read the same Go tree as C. Nothing was pushed or tagged.
+
+**Step 2, API.** `go doc -all` of the four exported packages (`codec`, `mcp`, `protocol`, `transport`) in scratch
+clones of `v0.2.1` and the candidate: `git diff --no-index` exit 1 with exactly seven hunks, six in `./mcp`
+(`DiagnosticHandlerPanic`'s doc comment, `ClientOptions.ListenFailed`, `ClientSession.Close`, `type ListenFailure`,
+`func (s *Server) NotifyToolsChanged()`, `ServerOptions.Initialized`) and one in `./transport`
+(`func StdioStreams(in, out *os.File, limits *Limits) (Handle, error)`); `codec` and `protocol` unchanged. PL11 (a
+`PlantPL11` method on `*ClientSession`, in a scratch clone): caught, an eighth hunk printing
+`func (s *ClientSession) PlantPL11()`.
+
+**Step 3, `CHANGELOG.md`.** `## [Unreleased]` becomes empty, and its entries move under `## [0.3.0] - 2026-12-31`,
+opening "The decision records for this release are" (the records of 0029, 0032, 0034, 0035 and 0036). The section
+keeps the count of five added declarations, the statement that 0029's own changes add, remove and change no exported
+declaration of `v0.2.1`, 0036's three `### Added` entries and the Windows `Stdio` entry, `### Changed` with the
+drain-only bound and the idle-close worst case, `### Fixed` (issue #2) and `### Performance` (the pass 1 medians).
+Read back in full. The repository has no changelog check (no target in `Makefile` or `scripts/make_tasks.py`, no
+script under `scripts/`); `make check-records` and `make markdownlint` run on the commit's index.
+
+**Step 5, scope.** Of the 22 commits in `e069dea4..abf323d`, the five of 0036 are skipped by SHA; each of the 17
+kept commits touches a record of 0029, 0032, 0034 or 0035 or changes only `docs/`. Files outside `docs/` from the kept
+commits: 91, the same set as pass 1. Without the skip list the check fails on `db5e025` and `abf323d` (0036's two
+commits outside `docs/`), its negative control. G1–G7 at C run inside Phase 5's three `make preflight` legs (the
+Gates table); G8 on the commit's index; G9 in Phase 5's pre-push run.

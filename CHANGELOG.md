@@ -16,7 +16,9 @@ Until the removal below it also held `github.com/maccavelli/go-mcp-lib/fleet`
 
 ## [Unreleased]
 
-These entries ship as `v0.3.0`. The decision records for them are
+## [0.3.0] - 2026-12-31
+
+The decision records for this release are
 [0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md](docs/decisions/0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md)
 (stream framing, bounded close, shutdown and session expiry),
 [0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](docs/decisions/0032-MADR-move-the-go-sdk-pin-to-1-9-1.md)
