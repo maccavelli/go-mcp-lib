@@ -882,9 +882,10 @@ decoder, and the #1370 re-ground recorded;
 4. Draft release notes to ~~`<scratch>/v0.2.2-notes.txt`~~ ~~`<scratch>/v0.3.1-notes.txt`~~ `<scratch>/v0.3.0-notes.txt` (uncommitted) for the owner's review.
 5. Run Gates G1–G9 and verify `git diff --name-only e069dea4` names only Scope files and records. Stage by path for
    owner commit (candidate C). *Amended 2026-12-31 (deviation "record 0036 ships inside `v0.3.0`"):* the scope check
-   skips record 0036's commits by SHA (~~`217d520`, `2d91d05`, `d4a6061`, `db5e025`, `abf323d`~~ `2ad9020`, `5cdfa00`,
-   `fc51c7c`, `1b7d5f0`, `7b90f0a`), as 0024 V35 did. *(2026-12-31: SHAs after the history rewrite; see "History
-   rewrite (2026-12-31)" in the Execution Record.)*
+   skips record 0036's commits by SHA (~~`217d520`, `2d91d05`, `d4a6061`, `db5e025`, `abf323d`~~ ~~`2ad9020`,
+   `5cdfa00`, `fc51c7c`, `1b7d5f0`, `7b90f0a`~~ `9799688`, `114edbe`, `cdcc6fd`, `0a24274`, `6d2ff70`), as 0024 V35
+   did. *(2026-12-31: SHAs after the history rewrite; see "History rewrite (2026-12-31)" in the Execution Record.
+   Re-cited the same day after the second rewrite; see "History rewrite 2 (2026-12-31)".)*
 
 Exit criterion: after-fix medians recorded; PL11 caught; `go doc -all` diff ~~empty~~ as step 2 says (2026-12-30); `CHANGELOG.md` read back in full,
 its `### Changed` entry stating the drain-only bound and the idle-close worst case; G1–G9 exit 0.
@@ -2245,15 +2246,17 @@ then rerun (Recommended)", "Accept 7, amend records (Recommended)"). At the fina
 `ServerOptions.Initialized` and `func (s *Server) NotifyToolsChanged()` in `./mcp`, and changes the doc comment of
 `DiagnosticHandlerPanic` in `./mcp`. Step 3 keeps 0036's `CHANGELOG.md` entries (its three `### Added` entries, the
 Windows `Stdio` entry under `### Changed`, and the count of five added declarations). Step 5's scope check skips
-0036's commits by SHA, as 0024 V35 did: ~~`217d520`, `2d91d05`, `d4a6061`, `db5e025`~~ `2ad9020`, `5cdfa00`,
-`fc51c7c`, `1b7d5f0` and 0036's Phase 2 commit, ~~`abf323d`~~ `7b90f0a` *(2026-12-31: SHAs after the history rewrite
-below)*. Steps 2 and 5 carry dated notes pointing here.
+0036's commits by SHA, as 0024 V35 did: ~~`217d520`, `2d91d05`, `d4a6061`, `db5e025`~~ ~~`2ad9020`, `5cdfa00`,
+`fc51c7c`, `1b7d5f0`~~ `9799688`, `114edbe`, `cdcc6fd`, `0a24274` and 0036's Phase 2 commit, ~~`abf323d`~~
+~~`7b90f0a`~~ `6d2ff70` *(2026-12-31: SHAs after the history rewrite below, then after history rewrite 2)*. Steps 2
+and 5 carry dated notes pointing here.
 
 ### Phase 4, pass 2 (2026-12-31): steps 2, 3 and 5 at the final candidate
 
-Run at ~~`abf323d`~~ `7b90f0a` (0036 Phase 2 on top of 0036 Phase 1, this PLAN's Phase 4 pass 1, and 0035) plus this
+Run at ~~`abf323d`~~ ~~`7b90f0a`~~ `6d2ff70` (0036 Phase 2 on top of 0036 Phase 1, this PLAN's Phase 4 pass 1, and 0035) plus this
 pass's `CHANGELOG.md` and record edits, on this macOS machine, under the deviation above. This pass's commit
-(~~`faf1af2`~~ `fe2cad6`) was candidate C until the history rewrite below, whose commit is candidate C now;
+(~~`faf1af2`~~ ~~`fe2cad6`~~ `2957537`) was candidate C until the history rewrite below, whose commit is candidate C now
+*(2026-12-31: after history rewrite 2, the last commit of this Execution Record is candidate C)*;
 it changes no Go source, so steps 2 and 5 read the same Go tree as C. Nothing was pushed or tagged.
 
 **Step 2, API.** `go doc -all` of the four exported packages (`codec`, `mcp`, `protocol`, `transport`) in scratch
@@ -2272,10 +2275,10 @@ drain-only bound and the idle-close worst case, `### Fixed` (issue #2) and `### 
 Read back in full. The repository has no changelog check (no target in `Makefile` or `scripts/make_tasks.py`, no
 script under `scripts/`); `make check-records` and `make markdownlint` run on the commit's index.
 
-**Step 5, scope.** Of the 22 commits in `e069dea4..abf323d` (now `e069dea4..7b90f0a`), the five of 0036 are skipped
+**Step 5, scope.** Of the 22 commits in `e069dea4..abf323d` (now `e069dea4..6d2ff70`), the five of 0036 are skipped
 by SHA; each of the 17 kept commits touches a record of 0029, 0032, 0034 or 0035 or changes only `docs/`. Files
 outside `docs/` from the kept commits: 91, the same set as pass 1. Without the skip list the check fails on ~~`db5e025`
-and `abf323d`~~ `1b7d5f0` and `7b90f0a` (0036's two commits outside `docs/`), its negative control. G1–G7 at C run
+and `abf323d`~~ ~~`1b7d5f0` and `7b90f0a`~~ `0a24274` and `6d2ff70` (0036's two commits outside `docs/`), its negative control. G1–G7 at C run
 inside Phase 5's three `make preflight` legs (the Gates table); G8 on the commit's index; G9 in Phase 5's pre-push run.
 
 ### History rewrite (2026-12-31): a host name redacted from 0034's PLAN, candidate C re-made
@@ -2315,3 +2318,37 @@ only this PLAN, so step 2's API diff and the Go tree are those of pass 2.
 Windows laptop for this repository (Revive `v1.17.1` from `tools/documentation-lint.json` into its Go bin directory,
 and its Go module cache filled for the root and `cmd/mcpgen` modules so `GOPROXY=off` builds pass; owner ruling of
 2026-12-31, its host name left out here); (2) Phase 5 steps 1 and 2 at candidate C.
+
+### History rewrite 2 (2026-12-31): a Windows laptop alias redacted from 0034's PLAN, candidate C re-made
+
+After the first rewrite, line 278 of `0034-PLAN-fix-windows-test-defects-before-v0-3-0.md`, added by unpushed
+`fa97aab`, still named the first Windows laptop by its ssh alias in a `run-on-host --host` example. The disclosure
+guard does not flag that alias, and the first ruling covered only the Linux host. Owner ruling (2026-12-31), verbatim:
+"Redact it now (Recommended)". Before the fix, the lines every unpushed commit (`0b3f473..210d02d`) adds were scanned
+for each fleet host's ssh alias (the Linux host and both Windows laptops) and for each one's configured host name: line
+278 was the only hit. The same scan over the pre-rewrite range `0b3f473..faf1af2`, the control, also finds the first
+rewrite's three Linux lines. One `git commit --fixup=fa97aab --no-edit` replaced the alias with `<windows-laptop>` on
+that line only (no later commit touches that file), then `git rebase --autosquash 0b3f473` with no `-i`. Nothing was
+pushed.
+
+Proof: `git diff 210d02d 8f08985` changes that one line, the alias to `<windows-laptop>`, and nothing else; each of the
+21 old and new commit pairs has the same subject and differs at most by that line; `git log -S` over `0b3f473..8f08985`
+finds no commit for any fleet host alias (over `0b3f473..210d02d`, the control, it finds `fa97aab`); the scan above
+finds nothing over `0b3f473..8f08985`; the guard's dry run over `0b3f473..8f08985` exits 0.
+
+Old to new (the nine commits up to `539cd25` are unchanged):
+
+| Old | New | Old | New |
+| --- | --- | --- | --- |
+| `fa97aab` | `4142d6b` | `5cdfa00` | `114edbe` |
+| `10d9f37` | `8891c1f` | `fc51c7c` | `cdcc6fd` |
+| `065f26c` | `e2fbdeb` | `1b7d5f0` | `0a24274` |
+| `c78071a` | `fb27d08` | `7b90f0a` | `6d2ff70` |
+| `6c3d091` | `7c10556` | `fe2cad6` | `2957537` |
+| `2ad9020` | `9799688` | `210d02d` | `8f08985` |
+
+Read older citations, the first rewrite's section included, through both tables. Step 5's skip list, the 0036
+deviation and the pass 2 entry above carry the new SHAs. Step 5 re-run over `e069dea4..8f08985` with the new skip
+list: 24 commits, 5 skipped, 19 kept, every kept one in scope, 91 files outside `docs/`; without the skip list it
+fails on `0a24274` and `6d2ff70`. This section's commit changes only this PLAN, so step 2's API diff and the Go tree
+are those of pass 2.
