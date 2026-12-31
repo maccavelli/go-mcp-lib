@@ -2352,3 +2352,56 @@ deviation and the pass 2 entry above carry the new SHAs. Step 5 re-run over `e06
 list: 24 commits, 5 skipped, 19 kept, every kept one in scope, 91 files outside `docs/`; without the skip list it
 fails on `0a24274` and `6d2ff70`. This section's commit changes only this PLAN, so step 2's API diff and the Go tree
 are those of pass 2.
+
+### Phase 5, steps 1 and 2 (2026-12-31): the full host run
+
+Run at `53f965b`: history rewrite 2's record (`bbd58b4`) plus 0022's route fix (`53f965b`, "pass --no-wsl for the
+native Linux preflight role", `0022-MADR-make-wsl-linux-preflight-role-non-required.md` W16), which changes
+`scripts/cicd_runtime.py`, `scripts/test_cicd_contract.py` and 0022's records. `git diff --stat 6d2ff70 53f965b` names
+no Go file, so the Go tree is Phase 4 pass 2's. One heavy run per host at a time; no WSL target; no exit 75 and no ssh
+drop. Nothing was pushed or tagged. This section's commit is candidate C.
+
+**Step 1, `make preflight`,** unwrapped from this macOS machine: exit 0, `pass preflight: 38 results`, wall 3,641 s, a
+receipt for `53f965b`. Each leg ran setup, vet, the tests of both modules (3,381 runtime and 639 generator tests), the
+same under `-race` with `CGO_ENABLED=1`, and the `single-cpu` leaf; each passed.
+
+| Leg | Where it ran | Result |
+| --- | --- | --- |
+| `darwin-session` | this macOS machine (606 s in its queue) | pass, 1,747 s; also pre-add (gofmt, lint and documentation lint, 0 issues each), coverage, generated, inventory, records, markdown, the gate self-tests, `lint-controls` and conformance |
+| `linux-standalone` | the native Linux host; `pick-host`'s only candidate, no WSL target offered (W16's `--no-wsl`) | pass, 3,634 s |
+| `windows-native` | the first Windows laptop, native, chosen by `pick-host` over the second | pass, 2,781 s |
+
+R24, quoted from the Windows leg's runtime `-race` log: `--- PASS: TestClientCloseBoundedOnCommandPipeWindows
+(12.09s)`.
+
+**Step 2, G10's Linux pre-push leg,** on the native Linux host (`run-on-host --need linux --no-wsl --race`),
+`GOMAXPROCS=2 go test -race -count=50 -timeout=7000s`, one run after the other:
+
+1. `./mcp ./transport` with `-run` over this PLAN's `./mcp` pattern as amended through pass 7
+   (`TestClientClose`, `TestServerShutdown`, `TestServerPipelineStopsAfterCancel`,
+   `TestLegacySessionCarriesNoRequestMeta`, `TestLegacySessionExpiryLetsInFlightFinish`), pass 8's
+   `TestAdmittedOperationOutlivesALaterExpiry` and `TestEveryClientOperationAdmitsOnce`, and 0036's G10 pattern
+   (`TestStdioStreams`, `TestInitializedHook`, `TestNotifyToolsChanged`): exit 0, `./mcp` 2,439.9 s, `./transport`
+   1,424.3 s, no data race.
+2. The whole `./internal/transporthandle`, as pass 7 ran it (this PLAN's `^TestReply(Ledger|Key)` and 0036's
+   native stream tests included): exit 0, 1,396.6 s, no data race.
+
+**Step 2, the R22 qualification** at C on the three hosts, re-run on each because no host's Phase 3 run (pass 6) was at
+C's Go sources: `GOMAXPROCS=2 go test -race -count=1 -timeout 1140s -v ./mcp/`, the full `'^TestLargeResultsFollowFrame$'`
+and the isolated `'^TestLargeResultsFollowFrame$/^stream-wide-64$'`, one at a time per host. All six exit 0, 26 of 26
+subtests in each full run, no `WARNING: DATA RACE`.
+
+| Host | Full run (package) | `stream-wide-64` in the full run | Isolated `stream-wide-64` | Slowest subtests of the full run |
+| --- | --- | --- | --- | --- |
+| the native Linux host (`run-on-host --need linux --no-wsl --race`) | 501.6 s | 105.79 s | 103.26 s | `http-json-wide-64` 111.94 s, `stream-wide-64` 105.79 s, `http-json-blob-64` 40.37 s; fastest 24.75 s |
+| this macOS machine (`run-heavy`) | 237.7 s | 53.01 s | 51.87 s | `stream-wide-64` 53.01 s, `http-json-wide-64` 51.37 s, `http-sse-blob-16` 17.35 s; fastest 12.74 s |
+| the first Windows laptop, native (`run-on-host --need windows --race`) | 406.6 s | 88.87 s | 89.77 s | `stream-wide-64` 88.87 s, `http-json-wide-64` 87.29 s, `http-sse-blob-64` 30.56 s; fastest 21.73 s |
+
+Against Phase 0's pre-fix Linux baseline (`ok ... 431.837s`, `stream-wide-64` 101.92 s, `http-json-wide-64`
+84.48 s), the Linux full run is 69.8 s longer and `http-json-wide-64` 27.5 s longer; every run stays far inside the
+1,140 s bound. The per-subtest timings of all six runs are in the scratch logs.
+
+**Not run here.** Step 3 (`make vuln-evidence`) and step 4's `make verify-receipt` and disclosure guard: the receipt
+and the evidence are valid for 3,600 s each and bound to the exact commit (`tools/cicd-profile.json`), and the
+receipt above names `53f965b`, not this section's commit, so a fresh `make preflight` and `make vuln-evidence` at C
+precede the tag and the push. G9 (`go mod tidy -diff`) was not run in this pass.
