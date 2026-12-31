@@ -731,8 +731,12 @@ class TestLC11FleetRunners(unittest.TestCase):
         for role, need in (("linux-standalone", "linux"), ("windows-native", "windows")):
             self.assertIn(str(runners / "run-on-host"), argv[role])
             self.assertEqual(argv[role][argv[role].index("--need") + 1], need)
-            self.assertIn("--race", argv[role], f"FAIL {role} race lane can land on WSL")
+            self.assertIn("--race", argv[role], f"FAIL {role} has no race admission")
             self.assertNotIn("--distro", argv[role])
+        # A WSL distro holds race admission, so only --no-wsl pins the native Linux role to native Linux.
+        self.assertIn("--no-wsl", argv["linux-standalone"], "FAIL linux-standalone can land on WSL")
+        for role in ("darwin-session", "windows-native", "wsl-linux"):
+            self.assertNotIn("--no-wsl", argv[role], f"FAIL {role} gained --no-wsl")
         wsl = argv["wsl-linux"]
         self.assertEqual(wsl[wsl.index("--distro") + 1], "FixtureDistro")
         self.assertNotIn("--race", wsl, "FAIL WSL admitted to race")

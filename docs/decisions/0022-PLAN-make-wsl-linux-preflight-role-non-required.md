@@ -217,3 +217,21 @@ Step 2, receipt re-read independently (`.git/go-mcp-cicd/receipts/c070de7b033076
 Step 3: 0020 closed out in its own records (MADR rows S18 and S33 annotated "Closed 2026-12-15"; PLAN "State, 2026-12-15"). 0020 stays `in-progress`: Phase 3's CI run record is open and is not closed here.
 
 Step 4: every exit criterion holds and 0020's annotations were read back; W12 is applied to four places by the owner's resolution. Status `implemented` (the records checker's word for complete; `complete` is not an accepted PLAN status). The owner commits.
+
+## Amendment, 2026-12-31: --no-wsl on the native Linux role
+
+Executes MADR row W16 under the owner's ruling of 2026-12-31, "Fix route() to
+pass --no-wsl (Recommended)". Scope: `scripts/cicd_runtime.py` (`route()`),
+`scripts/test_cicd_contract.py`, this pair and its `docs/README.md` rows.
+
+* Red first: with the new assertions and the old `route()`,
+  `TestLC11FleetRunners` exit 1, `FAIL linux-standalone can land on WSL`
+  (4 tests, 1 failure).
+* Build: `route()` appends `--no-wsl` for a non-WSL role with `need` linux; the
+  comment that credited `--race` with avoiding WSL is replaced. Same tests exit 0.
+* Run-once plant, on a scratch clone (the repository has no plants file for
+  scripts): control exit 0; the `--no-wsl` append removed, exit 1.
+* Route proof: `pick-host --need linux --race --no-wsl --dry-run` exit 0, the
+  only target and choice is the native Linux host.
+* The full `make preflight` is the next host run, after review; not part of this
+  pass.

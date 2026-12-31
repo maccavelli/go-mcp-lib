@@ -181,9 +181,12 @@ def route(role: dict, command: list[str], *, label: str, max_wait: int, runner_d
         if not distro:
             raise ValueError("WSL role requires a distribution from the private fleet inventory")
         argv += ["--distro", distro]
-    elif role["race"]:
-        # The job runs the race lane, which also keeps the run off WSL distros.
-        argv.append("--race")
+    else:
+        if role["race"]:
+            argv.append("--race")
+        if role["need"] == "linux":
+            # A WSL distro can hold race admission, so --race does not keep a native Linux run off it (0022 W16).
+            argv.append("--no-wsl")
     return argv + ["--max-wait", str(max_wait), "--label", label, "--", *command]
 
 
