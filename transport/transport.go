@@ -6,6 +6,7 @@ import (
 	"github.com/maccavelli/go-mcp-lib/internal/transporthandle"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 )
 
@@ -36,6 +37,40 @@ func StdioWithLimits(limits *Limits) (Handle, error) {
 		options = *limits
 	}
 	return transporthandle.StdioWithLimits(options)
+}
+
+// StdioStreams is StdioWithLimits over caller-supplied files, for a process
+// that has moved the os.Stdout variable (so stray prints cannot corrupt the
+// protocol stream) and keeps the real streams: frames go to out only, whatever
+// os.Stdout holds when the handle connects.
+//
+// Both files are required and must be distinct; a nil file, or one file for
+// both directions, is a construction error and no handle. Limits are
+// resolved as StdioWithLimits resolves them: nil selects the defaults, the
+// value is copied at construction, and an invalid value returns its error.
+//
+// Ownership is Stdio's. The files are acquired when the handle connects, and
+// a file that cannot be acquired then (one already closed) fails that
+// connection; when out fails, in has already been taken and is closed. While
+// connected the protocol has exclusive use of both. At termination in is
+// closed and out is not: its descriptor state is restored (on darwin and
+// linux, its O_NONBLOCK bit) and the caller may write to it again.
+//
+// Closing the session unblocks a read pending on in, even when in is a
+// blocking descriptor such as a process's inherited stdin, and no goroutine
+// stays blocked on it. A write to out whose reader has gone fails with a
+// broken-pipe error and ends the session, never a SIGPIPE exit: the transport
+// writes through a duplicate descriptor. Frames are written whole, one at a
+// time, from every goroutine.
+//
+// An io.Reader or io.Writer pair belongs to IO, whose Close methods must
+// unblock pending IO themselves.
+func StdioStreams(in, out *os.File, limits *Limits) (Handle, error) {
+	var options Limits
+	if limits != nil {
+		options = *limits
+	}
+	return transporthandle.StdioStreams(in, out, options)
 }
 
 // Limits are explicit positive limits; nil fields select bounded defaults.

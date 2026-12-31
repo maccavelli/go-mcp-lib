@@ -36,3 +36,12 @@ func prepareNativeDescriptor(t *testing.T, file *os.File) {
 		t.Fatalf("blocking descriptor setup: %v %v", err, stateErr)
 	}
 }
+
+// nativeCallPending reports a transfer under way: it holds the stream's mutex.
+func nativeCallPending(stream *nativeStream) bool {
+	if stream.mu.TryLock() {
+		stream.mu.Unlock()
+		return false
+	}
+	return true
+}

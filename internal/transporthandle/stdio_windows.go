@@ -91,6 +91,11 @@ func (s *nativeStream) transfer(body []byte, writing bool) (int, error) {
 			err = io.EOF
 		}
 	}
+	// A transfer that fails once Close has begun was cancelled by it: report
+	// os.ErrClosed, as unix does, so the session ends as a local close.
+	if err != nil && s.closed.Load() {
+		err = os.ErrClosed
+	}
 	return int(n), err
 }
 

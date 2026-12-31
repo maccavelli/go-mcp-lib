@@ -217,7 +217,7 @@ func AddTool[In, Out any](s *Server, reg *ToolRegistration, handler ToolHandler[
 	// All declaration failures are checked above, so the SDK registration
 	// cannot panic on them.
 	s.sdk.AddTool(tool, dispatch)
-	entry := registration{kind: "tool", name: name, input: input, call: bridge}
+	entry := registration{kind: "tool", name: name, input: input, call: bridge, tool: tool, dispatch: dispatch}
 	if output != nil {
 		entry.output = output.compiled
 		s.output.store(name, output.compiled)
@@ -258,6 +258,44 @@ func (s *Server) RemoveTools(names ...string) {
 		// calls back into this server under its own lock.
 		s.sdk.RemoveTools(removed...)
 	}
+}
+
+// NotifyToolsChanged tells clients to re-read the tool list, as AddTool and
+// RemoveTools do, without changing it: legacy sessions receive
+// notifications/tools/list_changed, and 2026-07-28 clients receive it on each
+// open subscriptions/listen that asked for tool changes (a client with no such
+// listen receives nothing). The tools capability is unchanged; the
+// notification is sent with or without ServerOptions.DeclareTools.
+//
+// It re-registers one current tool with the SDK unchanged, under the registry
+// lock, so the SDK's own fan-out runs; tools/list content and order do not
+// change, and no other name is ever listed or admitted. The send is
+// asynchronous and reports no delivery: calls close together, and any AddTool
+// or RemoveTools among them, produce one notification per session, and a
+// session that is closing as it fires is skipped. With no session, or after
+// Shutdown, nothing is sent. With no tool registered there is nothing to
+// re-read: the call does nothing. A nil server is a no-op.
+func (s *Server) NotifyToolsChanged() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var chosen *registration
+	for _, entry := range s.registered {
+		if entry.kind == "tool" && (chosen == nil || entry.name < chosen.name) {
+			chosen = &entry
+		}
+	}
+	if chosen == nil {
+		return
+	}
+	if s.reregistered != nil {
+		s.reregistered(chosen.tool.Name)
+	}
+	// The SDK treats a re-added tool as a change and debounces the send; it
+	// never calls back into this server under its own lock.
+	s.sdk.AddTool(chosen.tool, chosen.dispatch)
 }
 
 // deterministicJSON encodes structured output like codec.Marshal, with map

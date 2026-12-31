@@ -22,10 +22,14 @@ These entries ship as `v0.3.0`. The decision records for them are
 [0032-MADR-move-the-go-sdk-pin-to-1-9-1.md](docs/decisions/0032-MADR-move-the-go-sdk-pin-to-1-9-1.md)
 (go-sdk `v1.9.1`),
 [0034-MADR-fix-windows-test-defects-before-v0-3-0.md](docs/decisions/0034-MADR-fix-windows-test-defects-before-v0-3-0.md)
-(Windows test and script defects) and
+(Windows test and script defects),
 [0035-MADR-add-a-root-licence.md](docs/decisions/0035-MADR-add-a-root-licence.md)
-(the licence). The go-sdk move adds two exported declarations,
-`ClientOptions.ListenFailed` and `ListenFailure`.
+(the licence) and
+[0036-MADR-add-stdio-streams-initialized-hook-and-notify-tools-changed.md](docs/decisions/0036-MADR-add-stdio-streams-initialized-hook-and-notify-tools-changed.md)
+(caller-stream stdio, an initialized hook and `NotifyToolsChanged`).
+`v0.3.0` adds five exported declarations: `ClientOptions.ListenFailed` and
+`ListenFailure` from the go-sdk move, and `transport.StdioStreams`,
+`ServerOptions.Initialized` and `Server.NotifyToolsChanged` from record 0036.
 The changes of record 0029 add, remove and change no exported declaration of
 `v0.2.1`; `go doc` prints `ClientSession.Close` as `Close() error` with a new
 doc comment, and its type is unchanged.
@@ -38,8 +42,20 @@ doc comment, and its type is unchanged.
   `subscriptions/listen` stream (the list-changed listen `Connect` opens, or a
   `Subscribe` stream) that ended with an error while the session still wanted
   it. `Close` and `Unsubscribe` are not reported.
+- `transport.StdioStreams` serves stdio over caller-supplied files, with
+  `transport.Stdio`'s ownership and close contract, for a process that has
+  moved `os.Stdout` (record 0036, rows ST1 to ST14).
+- `ServerOptions.Initialized` runs once per session when the handshake is
+  done; on a 2026-07-28 stream connection, before its first request (rows IH1
+  to IH10).
+- `Server.NotifyToolsChanged` tells clients to re-read the tool list without
+  changing it (rows NT0 to NT11).
 
 ### Changed
+
+- On Windows, closing a `transport.Stdio` session with a read or write pending
+  now reports a clean local close, as on darwin and linux: `Shutdown` returns
+  nil instead of `mcp: transport error: connection terminated`.
 
 - go-sdk moves to `v1.9.1`. go-mcp-lib sets none of go-sdk's compatibility
   flags; a consumer may still set one in its own process.

@@ -13,7 +13,9 @@ import (
 	legacyjson "encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,6 +78,34 @@ type ServerOptions struct {
 	// panic (FA07). It runs on the request's goroutine and must return
 	// promptly; nil drops the events. Nothing it receives reaches the client.
 	Diagnostics func(context.Context, Diagnostic)
+
+	// Initialized runs once per session when the client has finished the
+	// handshake, for per-session setup such as caches or a deferred boot.
+	//
+	// On a 2025-11-25-or-earlier session (stream or HTTP) it runs when
+	// notifications/initialized is accepted: after the session is marked
+	// initialized, never for a duplicate or for one that arrives before
+	// initialize, and never for a request on that session whose _meta declares
+	// 2026-07-28. A 2026-07-28 session sends no such notification: on a stream
+	// connection (Connect over a stream transport) it runs once, before the
+	// connection's first request is dispatched, and concurrent first requests
+	// wait until it returns. The stateless 2026-07-28 HTTP handler has no
+	// session and never calls it.
+	//
+	// It runs on the session's receive path: messages read after the
+	// notification (or the held first requests) are not dispatched until it
+	// returns, while other sessions are unaffected. A call a client sends
+	// between the initialize reply and notifications/initialized may run
+	// before or during it. Return promptly and start long work, such as a
+	// boot, in a goroutine. It must not call Wait, Close or Shutdown on its own
+	// session synchronously; it may start them in a goroutine.
+	//
+	// A panic is recovered: a DiagnosticHandlerPanic event reaches
+	// Diagnostics, the session stays initialized and serves later requests,
+	// and the hook is not called again for it. ctx carries the triggering
+	// message's values and is not for work that outlives the hook. Nil sets no
+	// hook.
+	Initialized func(context.Context, *ServerSession)
 }
 
 // validate rejects impossible configurations at construction, before
@@ -164,6 +194,10 @@ type Server struct {
 	lifecycleMu sync.Mutex
 	connections map[*sdk.ServerSession]*serverConnection
 	closing     bool
+
+	// reregistered, when set by a test, is told the name of each tool
+	// NotifyToolsChanged registers with go-sdk (0036 NT0).
+	reregistered func(name string)
 }
 
 type registration struct {
@@ -177,6 +211,10 @@ type registration struct {
 	// registration it was admitted to, with that registration's output
 	// schema, whatever the SDK finds under the name later.
 	call sdk.ToolHandler
+	// tool and dispatch are a tool's SDK registration, kept so
+	// NotifyToolsChanged can re-register it unchanged (0036 NT2).
+	tool     *sdk.Tool
+	dispatch sdk.ToolHandler
 }
 
 // NewServer validates options and constructs the owned handle. It
@@ -241,13 +279,29 @@ func NewServer(opts *ServerOptions) (*Server, error) {
 		}
 		sdkOpts.UnsubscribeHandler = func(context.Context, *sdk.UnsubscribeRequest) error { return nil }
 	}
-	s := &Server{
+	var s *Server
+	if owned.Initialized != nil {
+		// IH1, IH3: go-sdk calls this once per legacy session, after marking
+		// it initialized, and never for a duplicate or premature notification.
+		sdkOpts.InitializedHandler = func(ctx context.Context, request *sdk.InitializedRequest) {
+			if request == nil || request.Session == nil {
+				return
+			}
+			s.runInitialized(ctx, s.connectionFor(request.Session, transporthandle.FromContext(ctx)))
+		}
+	}
+	s = &Server{
 		sdk:        sdk.NewServer(impl, sdkOpts),
 		opts:       owned,
 		registered: make(map[string]registration),
 		output:     newOutputValidator(),
 	}
 	s.sdk.AddReceivingMiddleware(s.liveReceiving())
+	if owned.Initialized != nil {
+		// Outside liveReceiving, so the hook runs before a held first request
+		// reaches any layer (IH8).
+		s.sdk.AddReceivingMiddleware(s.initializedGate())
+	}
 	// Added last, so it is outermost: the version error reaches the wire
 	// unwrapped, with its data.
 	s.sdk.AddReceivingMiddleware(s.modernOnlyInitialize())
@@ -292,7 +346,116 @@ func (s *Server) Connect(ctx context.Context, transport Transport) (*ServerSessi
 	if err != nil {
 		return nil, transportFailure(failure, operationError(ctx, ErrTransport, "server connect failed", err))
 	}
-	return s.connectionForLocked(session, failure).view(), nil
+	// A request reaches the receiving path through connectionFor, which waits
+	// for lifecycleMu: the mark is in place before any request sees it.
+	connection := s.connectionForLocked(session, failure)
+	connection.stream = true
+	return connection.view(), nil
+}
+
+// runInitialized calls ServerOptions.Initialized at most once per connection;
+// a concurrent caller waits until that call returns. A panic is recovered
+// into a DiagnosticHandlerPanic event (IH6).
+func (s *Server) runInitialized(ctx context.Context, connection *serverConnection) {
+	connection.mu.Lock()
+	if started := connection.initialized; started != nil {
+		connection.mu.Unlock()
+		<-started
+		return
+	}
+	done := make(chan struct{})
+	connection.initialized = done
+	connection.mu.Unlock()
+	defer close(done)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			diagnose(ctx, s.opts.Diagnostics, Diagnostic{Event: DiagnosticHandlerPanic, Detail: "initialized hook panicked", Cause: panicCause(recovered)})
+		}
+	}()
+	s.opts.Initialized(ctx, connection.view())
+}
+
+// initializedGate runs the hook before the first 2026-07-28 request of a
+// stream connection is dispatched (IH8, owner 2026-12-30: "Fire on the first
+// request"). Such a session sends no notifications/initialized. A stateless
+// modern HTTP request has no stream connection and passes untouched. A
+// connection whose initialize negotiated an older revision is decided by that
+// revision, not by a request's _meta: its hook waits for
+// notifications/initialized (IH3; owner 2026-12-30: "Pass 4: gate on session
+// version (Recommended)").
+func (s *Server) initializedGate() sdk.Middleware {
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			if method == "initialize" {
+				result, err := next(ctx, method, request)
+				s.recordNegotiated(request, result, err)
+				return result, err
+			}
+			if session, ok := modernCall(method, request); ok {
+				s.lifecycleMu.Lock()
+				connection := s.connections[session]
+				s.lifecycleMu.Unlock()
+				if connection != nil && connection.stream {
+					connection.mu.Lock()
+					legacy := connection.legacy
+					connection.mu.Unlock()
+					if !legacy {
+						s.runInitialized(ctx, connection)
+					}
+				}
+			}
+			return next(ctx, method, request)
+		}
+	}
+}
+
+// recordNegotiated marks the connection of an initialize that negotiated a
+// 2025-11-25-or-earlier revision. go-sdk handles initialize before it reads
+// the connection's next message, so the mark precedes every later request.
+// The negotiated revision is the result's, not the one the client requested.
+func (s *Server) recordNegotiated(request sdk.Request, result sdk.Result, err error) {
+	initialized, ok := result.(*sdk.InitializeResult)
+	if err != nil || !ok || initialized == nil || transporthandle.IsModernRevision(initialized.ProtocolVersion) {
+		return
+	}
+	session, ok := request.GetSession().(*sdk.ServerSession)
+	if !ok || session == nil {
+		return
+	}
+	s.lifecycleMu.Lock()
+	connection := s.connections[session]
+	s.lifecycleMu.Unlock()
+	if connection == nil {
+		return
+	}
+	connection.mu.Lock()
+	connection.legacy = true
+	connection.mu.Unlock()
+}
+
+// modernCall reports a call that declares a 2026-07-28 or later revision
+// in its _meta, and its go-sdk session. Notifications never select the new
+// protocol.
+func modernCall(method string, request sdk.Request) (*sdk.ServerSession, bool) {
+	if request == nil || strings.HasPrefix(method, "notifications/") {
+		return nil, false
+	}
+	session, ok := request.GetSession().(*sdk.ServerSession)
+	if !ok || session == nil {
+		return nil, false
+	}
+	// go-sdk decodes every params value as a pointer, but Params is also
+	// satisfied by a value type that embeds *sdk.ParamsBase; IsNil panics on
+	// a non-pointer, and this runs outside liveReceiving's recover.
+	params := request.GetParams()
+	if params == nil {
+		return nil, false
+	}
+	if value := reflect.ValueOf(params); value.Kind() == reflect.Pointer && value.IsNil() {
+		return nil, false
+	}
+	version, _ := params.GetMeta()[metaProtocolVersion].(string)
+	return session, transporthandle.IsModernRevision(version)
 }
 
 // Run serves one connection until it closes or the caller cancels it.

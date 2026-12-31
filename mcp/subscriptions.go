@@ -39,6 +39,15 @@ type serverConnection struct {
 	closeOnce  sync.Once
 	closed     chan struct{}
 	closeErr   error
+	// stream marks a connection Server.Connect made over a stream transport.
+	// initialized, under mu, is set when ServerOptions.Initialized starts and
+	// closed when it returns: one call per connection, and concurrent callers
+	// wait on the channel until it returns (0036 IH1, IH8). legacy, under mu,
+	// is set when initialize negotiated a 2025-11-25-or-earlier revision: such
+	// a session's hook waits for notifications/initialized (0036 IH3).
+	stream      bool
+	initialized chan struct{}
+	legacy      bool
 }
 
 type serverOperation struct {

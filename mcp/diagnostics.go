@@ -23,7 +23,10 @@ const (
 	// sanitized isError result.
 	DiagnosticToolPanic = "tool-panic"
 	// DiagnosticHandlerPanic: a prompt, resource or completion handler, or
-	// middleware, panicked. The client received a sanitized -32603 error.
+	// middleware, panicked, and the client received a sanitized -32603 error;
+	// or ServerOptions.Initialized panicked, and the client received nothing
+	// for it: the session stays initialized, and a request that triggered the
+	// hook is still served.
 	DiagnosticHandlerPanic = "handler-panic"
 	// DiagnosticForeignSchema: a peer's tool declares an inputSchema or
 	// outputSchema that does not conform to the protocol schema. The tool is

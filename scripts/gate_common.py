@@ -37,6 +37,8 @@ SINGLE_CPU_TIMEOUT = 300
 # Native Windows runs npm and npx through their JavaScript entry points (npm_entry). Tests patch this flag;
 # pathlib's own flavour still follows os.name.
 WINDOWS = os.name == "nt"
+# The OS names a test-inventory entry's "platforms" list may use (0036 X8): platform.system() in lower case.
+PLATFORMS = frozenset({"darwin", "linux", "windows"})
 
 
 def npm_entry(name: str = "npm") -> Path | None:
@@ -454,14 +456,30 @@ def failed_test_diagnostics(stream: str) -> list[str]:
 
 
 def required_inventory(repository: Path, name: str) -> set[tuple[str, str]]:
-    """Reviewed expectations are independent of observed test results."""
+    """Reviewed expectations are independent of observed test results.
+
+    An entry is required on every OS unless its "platforms" list names the ones (PLATFORMS) that build it.
+    """
     document = json.loads((repository / "tools/test-inventory.json").read_text())
     if document.get("version") != 1:
         raise ValueError("unsupported test inventory")
     rows = document["modules"][name]
-    required = {(row["package"], row["test"]) for row in rows}
-    if not required or len(required) != len(rows):
+    listed = {(row["package"], row["test"]) for row in rows}
+    if not listed or len(listed) != len(rows):
         raise ValueError("empty or duplicate expected tests")
+    system = platform.system().lower()
+    required = set()
+    for row in rows:
+        key = (row["package"], row["test"])
+        if "platforms" not in row:
+            required.add(key)
+            continue
+        names = row["platforms"]
+        if not (isinstance(names, list) and names
+                and all(isinstance(value, str) and value in PLATFORMS for value in names)):
+            raise ValueError(f"malformed platforms for {row['test']}: {names!r}")
+        if system in names:
+            required.add(key)
     return required
 
 

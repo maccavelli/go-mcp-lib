@@ -28,6 +28,20 @@ In, by phase:
   edit is committed), `tools/test-inventory.json`.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
 
+*(Phase 1, pass 2 (2026-12-30): added to Phase 1's scope, owner "Add the file to scope (Recommended)",
+`mcp/subscriptions.go` (two fields on `serverConnection`); and by the other rulings of that day
+`internal/transporthandle/stdio_windows.go` (row ST14), the new test file
+`internal/transporthandle/stdio_concurrent_test.go`, one helper in each of `stdio_state_unix_test.go` and
+`stdio_state_windows_test.go`, and the `[Unreleased]` entries of `CHANGELOG.md` (Phase 2 step 4, brought
+forward).)*
+
+*(Phase 1, pass 4 (2026-12-30): added to Phase 1's scope by the owner's ruling "Pass 4: gate on session version
+(Recommended)", the doc comment of `DiagnosticHandlerPanic` in `mcp/diagnostics.go` (no declaration changes) and one
+more field on `serverConnection` in `mcp/subscriptions.go`.)*
+
+*(Phase 1, pass 5 (2026-12-31): added to Phase 1's scope by the owner's ruling "Add a platforms field
+(Recommended)" (MADR row X8), `scripts/gate_common.py` (`required_inventory`) and `scripts/test_gate.py`.)*
+
 Out: any change to an existing exported declaration; `go.mod` and `go.sum` of both modules; go-sdk; 0029's records
 (the owner or 0029's executor amends them, MADR X7); `.github/workflows/verify.yml`; generated files; tags and pushes;
 the follow-up of MADR ST5 (shared open file descriptions in `Stdio`).
@@ -170,7 +184,9 @@ read back; G1–G9 exit 0; the 0029 deviation text handed to the owner.
 | PS6 | ST7 | `Close` skips the `O_NONBLOCK` restore | `stdio_streams_unix_test.go`: flag differs from its value before `Connect` |
 | PS7 | ST8 | `in` read through the plain `*os.File`, not a native stream | `TestStdioStreamsCloseUnblocksRead`: `hangGuard` `FAIL` |
 | PS8 | ST9 | `EPIPE` mapped to a nil error | `TestStdioStreamsWriterError`: session does not end, `hangGuard` `FAIL` |
-| PS9 | ST10 | The native stream's mutex removed | `TestStdioStreamsConcurrentFrames` under G10: race report or an unparsable line |
+| PS9 | ST10 | The native stream's mutex removed | ~~`TestStdioStreamsConcurrentFrames` under G10: race report or an unparsable line~~ *(Phase 1, pass 2)* `TestStdioStreamsNativeConcurrentWrites` under `-race -count=50`: interleaved bodies |
+| PS11 | ST14 | The Windows mapping to `os.ErrClosed` removed (native Windows) | `TestStdioStreamsCloseError`: the cancelled operation's error; the three ST legs: `Shutdown` returns a transport error |
+| PI10 | IH6 | On a 2026-07-28 session a panicking hook fails the triggering request | `TestInitializedHookPanics`: the triggering request is not served |
 | PS10 | ST13 | Limits kept by pointer, not copied | `TestStdioStreamsLimits`: a later change to the caller's value takes effect |
 | PI1 | IH3 | Hook called from an owned middleware before `next` | `TestInitializedHookOncePerSession`: duplicate and premature legs fire |
 | PI2 | IH4 | Hook called in a new goroutine | `TestInitializedHookPrecedesLaterRequests`: a later request's mark precedes the hook's return |
@@ -190,6 +206,8 @@ read back; G1–G9 exit 0; the 0029 deviation text handed to the owner.
 | PI9 | IH8 | The hook wired into the stateless modern HTTP handler | `TestInitializedHookModernFirstRequest`: the HTTP leg sees a call |
 | PN7 | NT7 | Re-registers the first registration without checking for none | `TestNotifyToolsChangedEmptyRegistry`: panic |
 | PN8 | NT0 | Signals by adding and removing a reserved dummy tool in go-sdk | `TestNotifyToolsChangedListUnchanged`: the seam records a name outside the registry |
+| PI11 | IH3 | *(Phase 1, pass 4)* The early gate ignores the negotiated legacy revision (`legacy := false`) | `TestInitializedHookOncePerSession`: both `legacy-session-modern-meta` legs run the hook before `notifications/initialized` |
+| PI12 | IH3 | *(Phase 1, pass 4)* The legacy mark decided from the requested revision (`InitializeParams().ProtocolVersion`), not the negotiated one | `TestInitializedHookOncePerSession`: the `legacy-session-modern-meta-2026-07-28` leg fails, the 2025-11-25 leg passes |
 
 ~~NT7's test and plant are added here when the row is ruled; IH8's likewise.~~ *(2026-12-30: added above, PI7–PI9,
 PN7 and PN8.)*
@@ -204,7 +222,8 @@ PN7 and PN8.)*
 | ST7 | `TestStdioStreamsOwnership`; the unix flag test in `stdio_streams_unix_test.go` | 1 |
 | ST8 | `TestStdioStreamsCloseUnblocksRead` | 1 |
 | ST9 | `TestStdioStreamsWriterError` | 1 |
-| ST10 | `TestStdioStreamsConcurrentFrames` (G10) | 1 |
+| ST10 | `TestStdioStreamsConcurrentFrames`, `TestStdioStreamsNativeConcurrentWrites` (G10, with `./internal/transporthandle`) | 1 |
+| ST14 | `TestStdioStreamsCloseError`; the three ST legs that assert `Shutdown` returns nil | 1 |
 | ST12 | Windows leg of the ST tests (0029 Phase 5 `make preflight`) | 1, then 0029 Phase 5 |
 | ST13 | `TestStdioStreamsLimits` | 1 |
 | IH1, IH3, IH7 | `TestInitializedHookOncePerSession` | 1 |
@@ -227,8 +246,8 @@ PN7 and PN8.)*
 
 ## Verification
 
-* Phase 1: G1–G10 exit 0; ~~22~~ 27 plants caught *(2026-12-30: PI7–PI9, PN7 and PN8 added)*; every red step's
-  `FAIL` lines recorded.
+* Phase 1: G1–G10 exit 0; ~~22~~ ~~27~~ 31 plants caught *(2026-12-30: PI7–PI9, PN7 and PN8 added; pass 2: PI10
+  and PS11, PS11 on native Windows; pass 4: PI11 and PI12)*; every red step's `FAIL` lines recorded.
 * Phase 2: the consumer leg red on PS1 and PN1, then green; PX1 caught; the diff has exactly six hunks; G1–G9 exit 0.
 * At 0029's candidate C: 0029 Phase 5's three-leg `make preflight` (macOS, native Linux, native Windows) and Linux
   repeat-race include this record's tests (MADR X5).
@@ -315,3 +334,101 @@ Findings that need no ruling: a stream ends the connection on `notifications/ini
 era policy), so IH3's premature leg asserts that the connection ends and the hook does not run; `tools/list` returns
 an object's members in varying order between calls with or without this record, so
 `TestNotifyToolsChangedListUnchanged` compares canonically (follow-up candidate).
+
+**Phase 1, pass 2 (2026-12-30): the four decisions ruled and built; ~~Phase 1 committed~~ stopped before the commit
+on one lint finding (pass 3).** The owner, verbatim:
+
+* D1: "Add the direct test (Recommended)". D2: "Add the file to scope (Recommended)".
+* D3: "Map to os.ErrClosed on Windows (Recommended)" (MADR row ST14).
+* D4: "Log it, still serve the request (Recommended)" (MADR row IH6; built that way in pass 1).
+
+Built. `TestStdioStreamsNativeConcurrentWrites` writes three 1 MiB bodies at once through one native stream.
+`TestStdioStreamsCloseError` closes a stream with a read, then a write, pending and requires `os.ErrClosed` on
+every OS; the Windows native stream maps a transfer's failure after `Close` began to `os.ErrClosed`. Every caller
+and test in the repository was searched for the old Windows result ("connection terminated" and the
+native stream's errors): none matched it on a stdio path (the one assertion of that text is the HTTP `DELETE`
+bound's, `mcp/close_bound_test.go`). `ST14` in the test text means row ST14.
+
+Red first, native Windows without the mapping (plant PS11): `TestStdioStreamsCloseError/read` and `/write` failed
+with "The I/O operation has been aborted because of either a thread exit or an application request.", and
+`TestStdioStreamsRoundTrip`, `TestStdioStreamsOwnership` and `TestStdioStreamsCloseUnblocksRead` failed with
+"mcp: transport error: connection terminated". With the mapping: all pass (the four tests, one run, native
+Windows; the only other-host run of this pass, per the owner's host-run rule).
+
+Plants: 28 of 28 caught on this macOS machine (PS1–PS10, PI1–PI10, PN1–PN8), and the Windows plant PS11 caught on
+native Windows. The logs are in the pass's scratch build directory, outside the repository:
+
+* 26 plants without `-race`: `plants-p2-norace.txt` (one log each under `plants-p2/`).
+* PS9 and PN4 under `-race`: `gates-p1/raceplants.log`, `gates-p1/plants-race/PS9.log` (the direct test failed in all
+  50 of 50 runs) and `gates-p1/plants-race/PN4.log`. PI10 is new in this pass.
+* PS11 (the Windows mapping removed): `p2-win-red.log` (red), `p2-win-green.log` (with the mapping).
+
+Follow-up, not ruled: the doc comment of `DiagnosticHandlerPanic` (`mcp/diagnostics.go`) says the client received
+`-32603`, which is not so for a panicking `Initialized` hook. *(Fixed in Phase 1, pass 4.)*
+
+**Phase 1, pass 3 (2026-12-30): the lint finding fixed; ~~Phase 1 committed~~ stopped before the commit on the delta
+review (pass 4).** The owner, verbatim: "Pass 3: fix, then
+Phase 2 (Recommended)". Pass 2 stopped because `make test` and pre-add failed on errcheck in
+`mcp/initialized_hook_test.go`: `TestInitializedHookWaitInGoroutine` received the hook goroutine's `Wait` error and
+dropped it. The test now fails when `Wait` returns an error. Seen to fail on a copy whose goroutine reports
+`context.Canceled` (`gates-p1c/plant-ih9.log`). Gates on this macOS machine: `make test`, pre-add, records and
+markdownlint (logs under `gates-p1c/`).
+
+**Phase 1, pass 4 (2026-12-30): the early hook gate decided from the negotiated revision; stopped before the commit
+for a delta review.** The delta review of pass 3 found that IH8's early gate (`modernCall` in `mcp/server.go`) chose
+from a request's own `_meta` revision, so on a 2025-11-25 stream session a call declaring 2026-07-28 before
+`notifications/initialized` ran the hook (contradicting IH3 and the doc comment). The owner, verbatim: "Pass 4: gate
+on session version (Recommended)". Built:
+
+1. The gate records, from `initialize`'s result, that a stream connection negotiated 2025-11-25 or earlier (one field
+   on `serverConnection`), and never calls the hook early for such a connection. The negotiated revision is the
+   result's: go-sdk negotiates an `initialize` that requests 2026-07-28 down to 2025-11-25 while `InitializeParams()`
+   keeps the requested one, so a check on `InitializeParams()` would still let that session through (plant PI12).
+   go-sdk handles `initialize` before reading the connection's next message, so the mark precedes every later request.
+   MADR row IH3 carries the dated note.
+2. Red first: `TestInitializedHookOncePerSession` gained two `legacy-session-modern-meta` legs (`initialize`
+   requesting 2025-11-25, and requesting 2026-07-28). Before the fix both printed "FAIL IH3 a call with a 2026-07-28
+   _meta on a 2025-11-25 session ran the hook before notifications/initialized: [hook tool]"; after it, all six
+   `TestInitializedHook*` tests pass (`gates-p1d/red.log`, `gates-p1d/green.log`).
+3. `reflect.ValueOf(params).IsNil()`: every params type go-sdk `v1.9.1` decodes is a pointer (each `isParams` has a
+   pointer receiver), but `Params` is also satisfied by a value struct that embeds `*sdk.ParamsBase`; a scratch probe
+   showed `IsNil` panics on it ("call of reflect.Value.IsNil on struct Value"). The check now tests
+   `Kind() == reflect.Pointer` first. No wire path delivers such a value to the gate (it sits outside every owned
+   middleware), so no test was added.
+4. The `DiagnosticHandlerPanic` doc comment now also covers a panicking `Initialized` hook (no reply for it; the
+   triggering request, if any, is still served).
+
+Plants: PI11 (the legacy mark ignored) and PI12 (the mark decided from the requested revision) caught; the 28
+earlier macOS plants re-run and caught, 26 on this macOS machine and PS9 and PN4 under `-race` on a Linux fleet host.
+G10 (`-race -count=50`, `GOMAXPROCS=2`, the hook, stream and notify tests) re-run after passes 3 and 4: exit 0 on a
+native Windows fleet host. Gates on this macOS machine: `make test` (3380 runtime and 639 generator tests), pre-add,
+records and markdownlint, each exit 0. Logs under `gates-p1d/` in the pass's scratch build directory.
+
+Finding, not ruled (from pass 1, outside this pass): `make test` and pre-add on a native Windows fleet host exit 2
+with "TestStdioStreamsOutputFlagRestored: missing required passing test". `tools/test-inventory.json` requires that
+`darwin || linux` test on every OS, and the inventory has no platform field; the existing Windows-only
+`TestClientCloseBoundedOnCommandPipeWindows` is kept out of it. 0029 Phase 5's native Windows `make preflight` would
+fail the same way. That host also lacks the pinned linter, which fails pre-add and `TestRepairA11ActualProduct` there.
+
+**Phase 1, pass 5 (2026-12-31): the test inventory takes a per-OS `platforms` list.** The pass 4 delta review
+approved pass 4 and confirmed its open finding. The owner, verbatim: "Add a platforms field (Recommended)" (MADR
+row X8). Built:
+
+1. Red first: `TestRepairA02GateAccounting.test_required_case_platforms` failed on the unchanged checker for the
+   Windows case (the `darwin`/`linux` entry was still required) and for all five malformed values, which were
+   accepted (`gates-p1e/red.log`). The native Windows red of `make test` is pass 4's exit 2, above.
+2. `required_inventory` requires an entry with `platforms` only on the named OSes, read from `platform.system()`,
+   and refuses an empty, unknown or non-list value on every OS. `TestStdioStreamsOutputFlagRestored` carries
+   `["darwin", "linux"]`. The inventory is edited by hand; no generator or schema reads its entries.
+
+Follow-up, not ruled: the Windows-only `TestClientCloseBoundedOnCommandPipeWindows` (0029 R24) is still outside
+the inventory; it can now be listed with `["windows"]`. It is 0029's test, not this record's.
+
+Gates: on this macOS machine `make test`, pre-add, records and markdownlint exit 0. On a native Windows fleet
+host `make test` and pre-add exit 2: "missing required passing test" is gone and the runtime module passes (3380
+tests), but `TestRepairA11ActualProduct` (generator) fails because that host has no Revive v1.17.1. ~~The exit 0 on
+native Windows that this pass was to show is **not** met.~~ Logs under `gates-p1e/`.
+
+*2026-12-31:* Revive v1.17.1 (built with go1.27.5, the version pinned in `tools/documentation-lint.json`) was then
+installed on that Windows host's Go bin directory, which the gate's PATH fallback reads. Rerun on the same host:
+`make test` exit 0 and `make pre-add-check` exit 0. The exit 0 on native Windows is met. Logs under `gates-p1f/`.

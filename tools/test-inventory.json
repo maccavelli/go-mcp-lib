@@ -1722,6 +1722,106 @@
       {
         "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
         "test": "TestReplyDuplicateInFlight"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsRoundTrip"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsRejectsInput"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsClosedFile"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsOwnership"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsCloseUnblocksRead"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsWriterError"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsConcurrentFrames"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/transport",
+        "test": "TestStdioStreamsLimits"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStdioStreamsOutputFlagRestored",
+        "platforms": [
+          "darwin",
+          "linux"
+        ]
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookOncePerSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookPrecedesLaterRequests"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookBlocks"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookPanics"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookWaitInGoroutine"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestInitializedHookModernFirstRequest"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedLegacy"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedModern"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedListUnchanged"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedNoSessions"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedEmptyRegistry"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedClosedSession"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/mcp",
+        "test": "TestNotifyToolsChangedConcurrent"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStdioStreamsNativeConcurrentWrites"
+      },
+      {
+        "package": "github.com/maccavelli/go-mcp-lib/internal/transporthandle",
+        "test": "TestStdioStreamsCloseError"
       }
     ],
     "generator": [

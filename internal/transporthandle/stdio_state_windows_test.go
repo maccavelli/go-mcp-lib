@@ -23,3 +23,11 @@ func nativeDescriptorState(t *testing.T, file *os.File) int {
 }
 
 func prepareNativeDescriptor(_ *testing.T, _ *os.File) {}
+
+// nativeCallPending reports a transfer past the closed check: Close must
+// cancel it, however near the kernel call it is.
+func nativeCallPending(stream *nativeStream) bool {
+	stream.state.Lock()
+	defer stream.state.Unlock()
+	return stream.active != nil
+}

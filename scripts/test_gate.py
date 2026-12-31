@@ -165,6 +165,32 @@ class TestRepairA02GateAccounting(unittest.TestCase):
         self.assertTrue(any("missing required passing test" in error for error in errors))
         print("CONTROL missing-required-case: FAIL missing required passing test")
 
+    def test_required_case_platforms(self):
+        """0036 X8: an entry with platforms is required only on those OSes; a malformed value is refused."""
+        anywhere = {"package": "fixture/p", "test": "TestAnywhere"}
+        unix = {"package": "fixture/p", "test": "TestUnix", "platforms": ["darwin", "linux"]}
+        everywhere = {("fixture/p", "TestAnywhere")}
+        with tempfile.TemporaryDirectory(prefix="mcp-test-inventory-platforms-") as temporary:
+            root = Path(temporary)
+            (root / "tools").mkdir()
+
+            def required(rows, system):
+                (root / "tools/test-inventory.json").write_text(
+                    json.dumps({"version": 1, "modules": {"runtime": rows}}))
+                with patch.object(common.platform, "system", return_value=system):
+                    return common.required_inventory(root, "runtime")
+
+            both = everywhere | {("fixture/p", "TestUnix")}
+            for system, want in (("Windows", everywhere), ("Linux", both), ("Darwin", both)):
+                with self.subTest(system=system):
+                    self.assertEqual(required([anywhere, unix], system), want,
+                                     f"FAIL X8 required cases on {system}")
+            for case, value in (("unknown-name", ["linux", "macos"]), ("empty", []), ("not-a-list", "linux"),
+                                ("not-a-string", [1]), ("null", None)):
+                with self.subTest(case=case), self.assertRaisesRegex(
+                        ValueError, "platforms", msg=f"FAIL X8 {case} platforms accepted"):
+                    required([anywhere, dict(unix, platforms=value)], "Linux")
+
     def test_timeout_retains_partial_output(self):
         result = common.run([sys.executable, "-u", "-c", "import time; print('partial'); time.sleep(30)"], ROOT, timeout=0.2)
         self.assertEqual(result.returncode, 124)
