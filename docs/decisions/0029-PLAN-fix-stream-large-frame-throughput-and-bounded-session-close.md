@@ -1031,10 +1031,11 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [ ] Every decided row has its named test or check green; R20 recorded out of scope.
 * [ ] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree.
 * [x] 10-run before-fix and after-fix benchmark medians recorded in the Execution Record under the noise rule.
-* [ ] G10 repeat-race passed on this macOS machine and the native Linux host for all new lifecycle tests.
-* [ ] The R22 qualification of `TestLargeResultsFollowFrame` (isolated `stream-wide-64` and full 26-case parent)
+* [x] G10 repeat-race passed on this macOS machine and the native Linux host for all new lifecycle tests (Linux at
+  `53f965b`: "Phase 5, steps 1 and 2"; this macOS machine: "Phase 3, pass 6", "pass 7" and "pass 8").
+* [x] The R22 qualification of `TestLargeResultsFollowFrame` (isolated `stream-wide-64` and full 26-case parent)
   passes under `-race` with `GOMAXPROCS=2` at `-timeout=1140s` on the native Linux host, this macOS machine and the
-  native Windows host.
+  native Windows host (at `53f965b`: "Phase 5, steps 1 and 2").
 * [x] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30; seven hunks at C, Phase 4 pass 2, 2026-12-31).
 * [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
 * [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
@@ -2405,3 +2406,9 @@ Against Phase 0's pre-fix Linux baseline (`ok ... 431.837s`, `stream-wide-64` 10
 and the evidence are valid for 3,600 s each and bound to the exact commit (`tools/cicd-profile.json`), and the
 receipt above names `53f965b`, not this section's commit, so a fresh `make preflight` and `make vuln-evidence` at C
 precede the tag and the push. G9 (`go mod tidy -diff`) was not run in this pass.
+
+*2026-12-31, after steps 1 and 2.* G9, `go mod tidy -diff` at `ad752c0` on this macOS machine: exit 0, no output.
+Owner ruling (2026-12-31), "Finish records, then timed preflight (Recommended)": a fresh `make preflight` and
+`make vuln-evidence` run at the commit that adds this entry, which changes records only and is the candidate C to
+certify. They are timed so that the owner pushes within the hour, as the receipt is bound to one commit and expires
+after 3,600 s. Steps 3 and 4 are still open.
