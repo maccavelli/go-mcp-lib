@@ -1,12 +1,30 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-31
 decision-makers: repository owner
-consulted: "this repository at 0d57bb1 (main, the v0.3.0 candidate; v0.3.0's release under 0029 Phase 5 in progress); go-sdk v1.9.1 at the pin; Go 1.27.5 standard library; mcp-server-magictools 0057-MADR-tool-call-learning-intelligence.md row D38 and its internal/intelligence/self_correct.go at its HEAD; the S4 re-ground of mcp-server-magictools 0053-MADR-move-the-magictools-runtime-onto-go-mcp-lib.md (finding C2); owner ruling of 2026-12-31"
-informed: "mcp-server-magictools (0057 D38 and 0053 S4 adopt the accessor in their own change); 0029-PLAN-optimise-owned-validation-passes.md (it holds the v0.3.1 label today, row WC30); 0030 and 0031 (they hold v0.4.0, row WC30)"
+consulted: "this repository at 0d57bb1 (main, the v0.3.0 candidate; v0.3.0's release under 0029 Phase 5 in progress); go-sdk v1.9.1 at the pin; Go 1.27.5 standard library; mcp-server-magictools 0057-MADR-tool-call-learning-intelligence.md row D38 and its internal/intelligence/self_correct.go at its HEAD; the S4 re-ground of mcp-server-magictools 0053-MADR-move-the-magictools-runtime-onto-go-mcp-lib.md (finding C2); owner ruling of 2026-12-31; record pass 2: the MCP schema.ts of revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25 in the upstream specification repository (web, for WC2) and the owner's rulings of 2026-12-31 on WC1, WC2, WC14, WC30 and WC31"
+informed: "mcp-server-magictools (0057 D38 and 0053 S4 adopt the accessor in their own change; its 0053 row R30 and gate G8 pin v0.4.0); 0029-PLAN-optimise-owned-validation-passes.md (keeps v0.3.1, row WC30); 0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md and 0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md and their PLANs (their release moves from v0.4.0 to v0.5.0, row WC30)"
 ---
 
 # Add a public accessor for the JSON-RPC error code of a peer's error, released after v0.3.0
+
+## Amendment 2026-12-31: record pass 2, the owner's rulings
+
+The owner ruled the five open rows on 2026-12-31, verbatim:
+
+* WC1: "func WireCode(err) (int64, bool) (Recommended)".
+* WC2: "All standard + MCP codes".
+* WC14: "Skip locally made ones (Recommended)".
+* WC30: "v0.4.0 per precedent (Recommended)".
+* WC31: "One timed preflight (Recommended)".
+
+Each is recorded below as a decided row with its outcome, its test and, in the PLAN, its plant. WC30 supersedes the
+version label of the earlier ruling on magictools 0053 S4 finding C2 ("accessor in v0.3.1"): the accessor ships in
+`v0.4.0`. `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md`,
+`0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md` and their PLANs move from `v0.4.0` to `v0.5.0` in
+dated release notes; `0029-PLAN-optimise-owned-validation-passes.md` keeps `v0.3.1`. WC2 adds nine named constants
+(the "Named codes" table under the state table) and rows WC36 and WC37. WC14 fixes the stand-in rule and the
+inventory test that guards it. No row is open, so the record is `accepted`.
 
 ## Context and Problem Statement
 
@@ -83,8 +101,8 @@ An outbound reply over the limit is replaced with `-32603` by the *sending* side
 * Additive only: no existing exported declaration or behaviour changes; every existing test passes unchanged.
 * No go-sdk type reachable from the new name (magictools may not import go-sdk; `TestOwnedPublicAPI`'s audit).
 * Minimal surface, stdlib style: the smallest API that answers magictools D38; no peer text exposed.
-* Never classify by message (the rule of magictools 0053 R24, widened in its S4): the accessor reads no `Message` or
-  `Data` to decide anything.
+* Never classify by message (the rule of magictools 0053 R24, widened in its S4): the accessor reads no `Message` ~~or
+  `Data`~~ to decide anything, and no `Data` beyond WC14's process-private marker (WC26, record pass 2).
 * Every decided row pinned by a test seen to fail on a plant; tests decide by events, never by elapsed time.
 * Local first: this macOS machine per pass; the native Linux host and the native Windows laptop once, before the push;
   never WSL.
@@ -98,25 +116,28 @@ An outbound reply over the limit is replaced with `-32603` by the *sending* side
 
 ## Decision Outcome
 
-Proposed: "W-A", because it is one pure function over any chain, reaches a bare `*jsonrpc.Error` as well as one under a
-`TypedError`, adds one declaration, and exposes no go-sdk type. W-B needs every site that returns a bare
+~~Proposed:~~ Chosen option (owner, 2026-12-31, row WC1): "W-A", because it is one pure function over any chain,
+reaches a bare `*jsonrpc.Error` as well as one under a `TypedError`, adds one declaration (WC2's nine constants are a
+separate ruling), and exposes no go-sdk type. W-B needs every site that returns a bare
 `*jsonrpc.Error` (`dispatch.go:257`, `:321-323`; `server.go:164`) rewrapped, or a second adaptor type. W-C misses bare
 errors and leaves the caller to choose among nested `TypedError`s. W-D exposes go-sdk's type through `mcp`, which the
 public-API audit and magictools' no-go-sdk rule forbid.
 
-This record is `proposed`: rows WC1, WC2, WC14, WC30 and WC31 are open.
+~~This record is `proposed`: rows WC1, WC2, WC14, WC30 and WC31 are open.~~ Record pass 2 (2026-12-31): all five
+are ruled (the amendment above); no row is open, and the record is `accepted`. The accessor ships with nine named
+codes (WC2), skips locally made stand-ins (WC14), and is released as `v0.4.0` (WC30) under one timed preflight (WC31).
 
 ### State table
 
-Status `decided` rows name the pinning test (PLAN Phases 1 and 2); `open` rows list options, recommended first, each
-with its cost.
+Status `decided` rows name the pinning test (PLAN Phases 1 and 2); ~~`open` rows list options, recommended first,
+each with its cost~~ a row ruled in record pass 2 quotes the ruling and keeps its struck options.
 
 #### The API
 
 | Row | Input or state | Status | Outcome | Test |
 | :--- | :--- | :--- | :--- | :--- |
-| WC1 | The API shape | **open** | (a) **Recommended:** W-A, `func WireCode(err error) (code int64, ok bool)`. Cost: one exported function. (b) W-B, an owned `WireError` struct found with `errors.As`. Cost: a new type, a change to `TypedError.As`, and every bare-`*jsonrpc.Error` site rewrapped. (c) W-C, a method on `TypedError`. Cost: bare errors are missed; nested `TypedError`s are the caller's problem | `TestWireCodeChain` (every leg) |
-| WC2 | Named constants for the codes | **open** | (a) **Recommended:** none. The doc comment lists the codes the library itself sends (`-32601`, `-32602`, `-32603`, `-32021`, `-32022`) and the caller compares integers. Cost: each consumer names its own constant (magictools D38 needs one). (b) Five untyped constants in `mcp` for those codes (`CodeMethodNotFound`, `CodeInvalidParams`, `CodeInternalError`, `CodeMissingClientCapability`, `CodeUnsupportedProtocolVersion`). Cost: five more exported declarations and API-diff hunks, and names frozen by the tag. (c) Every JSON-RPC standard code (`-32700`, `-32600` to `-32603`) and MCP's `-32020` to `-32022`. Cost: eight declarations, some the library never sends | under (b) or (c): `TestWireCodeConstants` (each constant equals the code the library sends) |
+| WC1 | The API shape | ~~**open**~~ decided 2026-12-31 | Owner: "func WireCode(err) (int64, bool) (Recommended)". W-A: `func WireCode(err error) (code int64, ok bool)` in package `mcp`. It walks the chain as `errors.As` does (WC8 to WC13) and returns the first code found after WC14's skip; it exposes no go-sdk type and no message or data (WC3, WC25). ~~(a) **Recommended:** W-A, `func WireCode(err error) (code int64, ok bool)`. Cost: one exported function. (b) W-B, an owned `WireError` struct found with `errors.As`. Cost: a new type, a change to `TypedError.As`, and every bare-`*jsonrpc.Error` site rewrapped. (c) W-C, a method on `TypedError`. Cost: bare errors are missed; nested `TypedError`s are the caller's problem~~ | `TestWireCodeChain` (every leg); `TestOwnedPublicAPI` (plant PW11) |
+| WC2 | Named constants for the codes | ~~**open**~~ decided 2026-12-31 | Owner: "All standard + MCP codes". Nine untyped integer constants in package `mcp`, one per code that JSON-RPC 2.0 defines as standard or that an MCP schema revision the library supports defines: the five standard codes and MCP's `-32020`, `-32021`, `-32022` and `-32042` (the "Named codes" table below, with names and sources). Each is registered in `TestOwnedPublicAPI` and appears in the API diff (WC27). Codes outside that set stay out (WC37). ~~(a) **Recommended:** none. The doc comment lists the codes the library itself sends (`-32601`, `-32602`, `-32603`, `-32021`, `-32022`) and the caller compares integers. Cost: each consumer names its own constant (magictools D38 needs one). (b) Five untyped constants in `mcp` for those codes (`CodeMethodNotFound`, `CodeInvalidParams`, `CodeInternalError`, `CodeMissingClientCapability`, `CodeUnsupportedProtocolVersion`). Cost: five more exported declarations and API-diff hunks, and names frozen by the tag. (c) Every JSON-RPC standard code (`-32700`, `-32600` to `-32603`) and MCP's `-32020` to `-32022`. Cost: eight declarations, some the library never sends~~ | `TestWireCodeConstants` (legs `schema-value`, `sdk-value`, `internal-value`; plant PW15); `TestOwnedPublicAPI` (plant PW16) |
 | WC3 | Message and data | decided | Not exposed: the code only. Peer text stays out of the API (the sanitised public message is `TypedError.Error()`'s), and data, when a consumer needs it, is a later additive record | WC27's API diff (one function, no struct) |
 | WC4 | A peer's code `0` (a valid JSON-RPC integer) | decided | `(0, true)`; `ok`, not the code, says whether one was found | `TestWireCodeChain` leg `zero-code` |
 
@@ -138,7 +159,7 @@ with its cost.
 
 | Row | Input or state | Status | Outcome | Test |
 | :--- | :--- | :--- | :--- | :--- |
-| WC14 | A local stand-in (the stand-in table) versus a reply the peer sent | **open** | (a) **Recommended:** report only codes that crossed, or will cross, the wire: skip each stand-in and go on walking. Recognise them by identity or a private marker, never by message (WC26): the two `interruptionMark` replies, the `rejectedByTransport` value, the probe-timeout reply (given the same kind of private marker in `probe.go`), and go-sdk's `ErrRejected` by its code `-32005`, which go-sdk uses only as a local signal, so a peer's own `-32005` is not reported. A source-inventory test fails when a new `jsonrpc.Error` literal appears in `internal/transporthandle` outside the reviewed list. Cost: an internal predicate, one marker in `probe.go`, the inventory test, and every future stand-in must be marked. (b) Report any code in the chain; the doc comment tells callers to test `ErrTransport`, `ErrCancelled` and `ErrResourceLimit` first. Cost: a cut HTTP stream reads as the peer's `-32603` to a caller that skips the check, and the contract exposes library internals. (c) Any code, but `(0, false)` whenever the kind is `ErrTransport`, `ErrCancelled` or `ErrResourceLimit`. Cost: drops real peer replies that carry those kinds by default (a peer's `server/discover` refusal under `Connect`'s `ErrTransport`, `client.go:245`; a legacy `Probe`'s ping refusal, `:412`) | under (a): `TestWireCodeStandIns` (one leg per stand-in, each `(0, false)`; a 4xx leg where the peer's code precedes `ErrRejected` reports the peer's code) and `TestWireCodeStandInInventory` |
+| WC14 | A local stand-in (the stand-in table) versus a reply the peer sent | ~~**open**~~ decided 2026-12-31 | Owner: "Skip locally made ones (Recommended)". `WireCode` reports only codes that crossed, or will cross, the wire: it skips each stand-in and walks on, so a chain holding only stand-ins gives `(0, false)`. Recognition is by identity or a private marker, never by message (WC26): the `-32603` reply for a cut HTTP response stream and for a request whose own context ended mid-stream (their private `interruptionMark`); the `-32005` `rejectedByTransport` value (its identity); the `-32603` probe-timeout reply, which gains the same kind of private marker in `probe.go`; and go-sdk's `ErrRejected`, recognised by its code `-32005`, because go-sdk exports no handle to its unexported sentinel and its own `WireError.Is` compares codes, so a peer's own `-32005` is not reported either. An internal predicate in `internal/transporthandle` holds the rule. `TestWireCodeStandInInventory` parses the non-test Go files of `mcp/` and `internal/transporthandle/` with `go/parser` and fails, naming file and line, on any construction of a wire-shaped error not in its reviewed list. The forms at `0d57bb1` are three: a `jsonrpc.Error` composite literal (e.g. `probe.go:142`, `rawresult.go:181`, `dispatch.go:322`), a map literal with a `"code"` key (`rawresult.go:227`, `:248`; `era_http.go:79`), and an `rpcRejection` literal (`era_http.go:100-162`, `http_server.go:140-159`). Each reviewed entry is marked either a stand-in (skipped by the predicate) or a reply sent to the peer, so a new unmarked stand-in fails before it ships; a further form found by the PLAN's Phase 0 inventory joins the test before Phase 1. ~~(a) **Recommended:** report only codes that crossed, or will cross, the wire: skip each stand-in and go on walking. Recognise them by identity or a private marker, never by message (WC26): the two `interruptionMark` replies, the `rejectedByTransport` value, the probe-timeout reply (given the same kind of private marker in `probe.go`), and go-sdk's `ErrRejected` by its code `-32005`, which go-sdk uses only as a local signal, so a peer's own `-32005` is not reported. A source-inventory test fails when a new `jsonrpc.Error` literal appears in `internal/transporthandle` outside the reviewed list. Cost: an internal predicate, one marker in `probe.go`, the inventory test, and every future stand-in must be marked. (b) Report any code in the chain; the doc comment tells callers to test `ErrTransport`, `ErrCancelled` and `ErrResourceLimit` first. Cost: a cut HTTP stream reads as the peer's `-32603` to a caller that skips the check, and the contract exposes library internals. (c) Any code, but `(0, false)` whenever the kind is `ErrTransport`, `ErrCancelled` or `ErrResourceLimit`. Cost: drops real peer replies that carry those kinds by default (a peer's `server/discover` refusal under `Connect`'s `ErrTransport`, `client.go:245`; a legacy `Probe`'s ping refusal, `:412`)~~ | `TestWireCodeStandIns` (one leg per stand-in, each `(0, false)`; leg `peer-own-32005`, `(0, false)`; a 4xx leg where the peer's code precedes `ErrRejected` reports the peer's code; plant PW8) and `TestWireCodeStandInInventory` (plants PW14, PW14b) |
 | WC15 | A peer's error reply, client side, on every carrier (`InMemoryTransport`, `transport.IO`, modern HTTP, legacy HTTP) | decided | The peer's code, for each code the library's server sends: `-32602` (a `tools/call` failing the request schema, an unknown tool, `ResourceError`), `-32601` (a list method without its capability), `-32021` (a missing client capability), `-32603` (a panicking prompt handler; a reply the peer replaced because it was over the limit), across `CallTool`, `GetPrompt`, `ReadResource`, a list method and `Subscribe` | `TestWireCodeFromPeer` (carrier by code matrix) |
 | WC16 | A peer's reply delivered with an HTTP error status | decided | A 5xx whose body is the JSON-RPC reply: the peer's code (`http_client.go:477-493`). A 4xx with a JSON-RPC body: the peer's code, which go-sdk places before `ErrRejected` | `TestWireCodeFromPeer` legs `http-5xx-reply`, `http-4xx-reply` |
 | WC17 | `Connect` refused by the peer | decided | The peer's code: `-32021` for a refused `server/discover`, `-32022` for a modern-only server's answer to a legacy `initialize` | `TestWireCodeFromPeer` legs `connect-discover-refused`, `connect-unsupported-version` |
@@ -154,26 +175,60 @@ with its cost.
 | Row | Input or state | Status | Outcome | Test |
 | :--- | :--- | :--- | :--- | :--- |
 | WC24 | Concurrency | decided | A pure function: no state, no lock, safe from any goroutine on a shared error | `TestWireCodeConcurrent` (`-race -count=50`, `GOMAXPROCS=2`) |
-| WC25 | No go-sdk type reachable | decided | The new name is registered in `TestOwnedPublicAPI`; its signature names only `error`, `int64` and `bool` | `TestOwnedPublicAPI` |
-| WC26 | No decision by message | decided | The accessor never reads `Message` or `Data` to decide, so a peer reply whose message matches a stand-in's text is still reported | `TestWireCodeFromPeer` legs `peer-message-like-probe-timeout`, `peer-message-like-interruption` |
-| WC27 | API compatibility against `v0.3.0` | decided | Additive: `go doc -all` of `codec`, `mcp`, `protocol` and `transport` between `v0.3.0` and the candidate shows exactly WC1's and WC2's additions (one hunk under WC1 (a) and WC2 (a)) and nothing else | PLAN Phase 3's diff; plant PX1 |
+| WC25 | No go-sdk type reachable | decided | ~~The new name is registered~~ The new names (`WireCode` and WC2's nine constants, record pass 2) are registered in `TestOwnedPublicAPI`; ~~its~~ the function's signature names only `error`, `int64` and `bool`, and the constants are untyped integer constants | `TestOwnedPublicAPI` |
+| WC26 | No decision by message | decided | The accessor never reads `Message` ~~or `Data`~~ to decide, so a peer reply whose message matches a stand-in's text is still reported. Record pass 2 (WC14): the one read of `Data` is WC14's comparison with the process-private random `interruptionMark` (`rawresult.go:232-240`) and the probe reply's marker of the same kind, values a peer cannot reproduce; no other `Data` content decides anything | `TestWireCodeFromPeer` legs `peer-message-like-probe-timeout`, `peer-message-like-interruption` |
+| WC27 | API compatibility against `v0.3.0` | decided | Additive: `go doc -all` of `codec`, `mcp`, `protocol` and `transport` between `v0.3.0` and the candidate shows exactly WC1's and WC2's additions ~~(one hunk under WC1 (a) and WC2 (a))~~ (record pass 2: `WireCode` and the nine constants with their doc comments, every added line belonging to one of those ten declarations; the hunk count is recorded, not predicted) and nothing else: no removed or changed line | PLAN Phase 3's diff; plant PX1 |
 | WC28 | Dependencies | decided | None added: `go.mod` and `go.sum` of both modules unchanged from `v0.3.0` | G9 |
 | WC29 | Consumer contract | decided | `internal/contracttest/consumers/magictools_test.go` gains D38's shape: a peer's `-32602` is classified through `WireCode` with no go-sdk import, and a `-32603` is not | `TestConsumerMagicToolsWireCode` |
-| WC30 | The release version | **open** | (a) **Recommended:** `v0.3.1`, as ruled. `0029-PLAN-optimise-owned-validation-passes.md`, which holds `v0.3.1` for a patch with no API change, moves to `v0.3.2` in a dated note; `CHANGELOG.md` says this patch adds one export, which its pre-1.0 rule allows. Cost: departs from 0032 U31's precedent ("A new exported declaration, so the release is minor"), and `go get -u=patch` brings in new API. (b) `v0.4.0`, following 0032 U31; 0030 and 0031, which hold `v0.4.0`, move to `v0.5.0` in dated notes. Cost: changes the ruling's version label and two accepted records' release. (c) One `v0.3.1` shared with the optimise PLAN. Cost: that PLAN's "no exported API change" criterion (its R44) no longer holds, and the accessor waits for its phases | PLAN Phase 4: the tag, `CHANGELOG.md` heading and proxy check name the ruled version |
-| WC31 | How the release is certified, given the one-hour, one-commit receipt | **open** | (a) **Recommended:** one timed `make preflight` (the full three-host run) at the final commit C, which already holds every record edit; the Linux repeat-race of WC24 before it, on the same Go tree; `make vuln-evidence` right after; the pushes inside the hour; the release's Execution Record entry lands in the next docs commit. Cost: that entry trails the tag by one commit. (b) 0029's pattern: a full host run, its record committed, then a second timed `make preflight` and `make vuln-evidence` at that records commit. Cost: a second three-host run of about an hour. (c) As (a), with the results written into the annotated tag's message instead of a later commit. Cost: the evidence lives outside the tree's records | PLAN Phase 4 |
+| WC30 | The release version | ~~**open**~~ decided 2026-12-31 | Owner: "v0.4.0 per precedent (Recommended)". The release is `v0.4.0`: a new exported declaration is a minor bump (`0032-MADR-move-the-go-sdk-pin-to-1-9-1.md` U21 and U31). `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` and `0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md`, which held `v0.4.0`, move to `v0.5.0` in dated release notes in those records and their PLANs and in their `docs/README.md` rows (this record pass). `0029-PLAN-optimise-owned-validation-passes.md` keeps `v0.3.1`. Cross-repository pointer only: mcp-server-magictools `0053-MADR-move-the-magictools-runtime-onto-go-mcp-lib.md` row R30 and gate G8 pin `v0.4.0`. ~~(a) **Recommended:** `v0.3.1`, as ruled. `0029-PLAN-optimise-owned-validation-passes.md`, which holds `v0.3.1` for a patch with no API change, moves to `v0.3.2` in a dated note; `CHANGELOG.md` says this patch adds one export, which its pre-1.0 rule allows. Cost: departs from 0032 U31's precedent ("A new exported declaration, so the release is minor"), and `go get -u=patch` brings in new API. (b) `v0.4.0`, following 0032 U31; 0030 and 0031, which hold `v0.4.0`, move to `v0.5.0` in dated notes. Cost: changes the ruling's version label and two accepted records' release. (c) One `v0.3.1` shared with the optimise PLAN. Cost: that PLAN's "no exported API change" criterion (its R44) no longer holds, and the accessor waits for its phases~~ | PLAN Phase 4: the tag, `CHANGELOG.md` heading (`[0.4.0]`) and proxy check name `v0.4.0` |
+| WC31 | How the release is certified, given the one-hour, one-commit receipt | ~~**open**~~ decided 2026-12-31 | Owner: "One timed preflight (Recommended)". One three-host `make preflight` at the final commit C, which already holds every record edit; the Linux repeat-race of WC24 before it, on the same Go tree; `make vuln-evidence` right after; the pushes inside the hour. The release results land in the next docs commit, one commit after the tag. ~~(a) **Recommended:** one timed `make preflight` (the full three-host run) at the final commit C, which already holds every record edit; the Linux repeat-race of WC24 before it, on the same Go tree; `make vuln-evidence` right after; the pushes inside the hour; the release's Execution Record entry lands in the next docs commit. Cost: that entry trails the tag by one commit. (b) 0029's pattern: a full host run, its record committed, then a second timed `make preflight` and `make vuln-evidence` at that records commit. Cost: a second three-host run of about an hour. (c) As (a), with the results written into the annotated tag's message instead of a later commit. Cost: the evidence lives outside the tree's records~~ | PLAN Phase 4 |
 | WC32 | The release steps | decided | As 0029 Phase 5: `make verify-receipt` fed the `main` and tag ref lines in one file; the disclosure guard over the outgoing commits; the owner's per-turn word for the tag, the `main` push and the tag push; `verify` green on C with its macOS jobs run; the tag peels to C on `origin`; the version resolves on the public proxy with no `Retracted` field and `@latest` names it | PLAN Phase 4 |
-| WC33 | `CHANGELOG.md` | decided | A dated section for the ruled version, linking this record, stating the added declaration(s) and that no existing declaration changes, with one `### Added` entry naming the rows | PLAN Phase 3, read back in full |
+| WC33 | `CHANGELOG.md` | decided | A dated section for the ruled version (`[0.4.0]`, WC30), linking this record, stating the added declaration(s) (`WireCode` and WC2's nine constants) and that no existing declaration changes, with one `### Added` entry naming the rows | PLAN Phase 3, read back in full |
 | WC34 | Hosts | decided | A pass gates on this macOS machine; the native Linux host and the native Windows laptop run once, in the pre-push run; no WSL | PLAN Phase 4 |
 | WC35 | magictools' adoption | out of scope | magictools' own change under its 0053 S4 and 0057 D38 replaces `*jsonrpc.Error` with `mcp.WireCode` | — |
+| WC36 | A code-bearing error definition in the vendored schema with no named constant (a later schema revision adds a code) | decided 2026-12-31 (record pass 2, from WC2) | Caught before release: `TestWireCodeConstants` reads every error definition of `schema/inputs/2026-07-28/schema.json` whose `code` is a `const` and fails, naming the definition, when no constant of the "Named codes" table carries that code | `TestWireCodeConstants` leg `schema-complete` (plant PW17) |
+| WC37 | Codes that are neither JSON-RPC 2.0 standard codes nor defined by a supported MCP revision: go-sdk's `-32001` (`ErrUnknown`), `-32004` (`ErrConnClosing`) and `-32005` (`ErrRejected`) | out of scope (record pass 2, from WC2) | No constants. They lie in JSON-RPC 2.0's `-32000` to `-32099` range, reserved for implementation-defined server errors; go-sdk calls `-32001` and `-32004` "not part of the json specification, but compliant extensions specific to this implementation" and `-32005` a transport signal (go-sdk `internal/jsonrpc2/wire.go:28-48`); no MCP `schema.ts` of 2024-11-05, 2025-03-26, 2025-06-18 or 2025-11-25, nor the vendored 2026-07-28 schema, defines them. go-sdk removes `-32004` before go-mcp-lib sees it (WC19), and `-32005` is a stand-in (WC14). go-sdk's deprecated `CodeResourceNotFound` variable equals `-32602` (SEP-2164; go-sdk `mcp/shared.go:434-441`), so it needs no constant of its own | — |
+
+#### Named codes (row WC2)
+
+Untyped integer constants in package `mcp`. The names follow go-sdk's exported constants, so a consumer's migration
+from `jsonrpc.CodeInvalidParams` is a package rename, except `-32021`, which takes the vendored schema's singular
+definition name (`MissingRequiredClientCapabilityError`, against go-sdk's plural
+`CodeMissingRequiredClientCapabilities`). Each doc comment names its source definition. The library's supported
+revisions are go-sdk's list, 2026-07-28 down to 2024-11-05 (go-sdk `mcp/shared.go:51-65`, used at
+`internal/transporthandle/era.go:84`, `:99` and `mcp/server.go:140`).
+
+| Constant | Code | Defined by | Evidence |
+| :--- | :--- | :--- | :--- |
+| `CodeParseError` | `-32700` | JSON-RPC 2.0, section 5.1; MCP `ParseError` | `schema/inputs/2026-07-28/schema.json:2313-2317`; `PARSE_ERROR` in every earlier `schema.ts`; go-sdk `jsonrpc/jsonrpc.go:49` |
+| `CodeInvalidRequest` | `-32600` | JSON-RPC 2.0, section 5.1; MCP `InvalidRequestError` | `schema.json:1407-1411`; `INVALID_REQUEST`; go-sdk `jsonrpc/jsonrpc.go:51` |
+| `CodeMethodNotFound` | `-32601` | JSON-RPC 2.0, section 5.1; MCP `MethodNotFoundError` | `schema.json:2068-2072`; `METHOD_NOT_FOUND`; go-sdk `jsonrpc/jsonrpc.go:53` |
+| `CodeInvalidParams` | `-32602` | JSON-RPC 2.0, section 5.1; MCP `InvalidParamsError` | `schema.json:1385-1389`; `INVALID_PARAMS`; go-sdk `jsonrpc/jsonrpc.go:55` |
+| `CodeInternalError` | `-32603` | JSON-RPC 2.0, section 5.1; MCP `InternalError` | `schema.json:1363-1367`; `INTERNAL_ERROR`; go-sdk `jsonrpc/jsonrpc.go:57` |
+| `CodeHeaderMismatch` | `-32020` | MCP 2026-07-28 `HeaderMismatchError` | `schema.json:1133-1144`; `internal/transporthandle/era.go:22-23`; go-sdk `mcp/shared.go:419-421` |
+| `CodeMissingRequiredClientCapability` | `-32021` | MCP 2026-07-28 `MissingRequiredClientCapabilityError` | `schema.json:2090-2101`; `era.go:24-25`; go-sdk `mcp/shared.go:422-424` |
+| `CodeUnsupportedProtocolVersion` | `-32022` | MCP 2026-07-28 `UnsupportedProtocolVersionError` | `schema.json:3813-3824`; `era.go:26-27`; go-sdk `mcp/shared.go:425-427` |
+| `CodeURLElicitationRequired` | `-32042` | MCP 2025-11-25 `URLElicitationRequiredError` (`URL_ELICITATION_REQUIRED`, tagged `@internal` in `schema.ts`; absent from the vendored 2026-07-28 schema) | 2025-11-25 `schema.ts` in the upstream specification repository; go-sdk `mcp/shared.go:428-431` and `docs/client.md:445-446`; a client with an elicitation handler advertises URL elicitation (`mcp/fulfillment.go:22-23`), so a peer may send it |
+
+The 2024-11-05, 2025-03-26 and 2025-06-18 `schema.ts` export only the five standard codes; 2025-11-25 adds
+`-32042`; the vendored 2026-07-28 schema adds `-32020` to `-32022` and does not carry `-32042`. `schema.json` above
+is the vendored `schema/inputs/2026-07-28/schema.json`; `protocol/schema.json` holds the same standard-code lines.
 
 ## Consequences
 
 * Good, because magictools can classify by code without importing go-sdk, closing 0053 S4's finding C2.
 * Good, because the contract is one pure function over the existing chains; no chain changes shape (WC8 to WC13).
-* Neutral, because the ruled version label conflicts with both the optimise PLAN's `v0.3.1` and 0032 U31's precedent
-  (WC30); either way one other record's release label moves.
-* Bad, under WC14 (a), because every future locally made wire-shaped error must carry a marker, guarded by the
-  inventory test.
+* ~~Neutral, because the ruled version label conflicts with both the optimise PLAN's `v0.3.1` and 0032 U31's precedent
+  (WC30); either way one other record's release label moves.~~
+* Neutral, because 0030 and 0031 move from `v0.4.0` to `v0.5.0` (WC30, record pass 2); the optimise PLAN keeps
+  `v0.3.1`.
+* Good, because consumers compare against named codes (WC2) instead of integers or go-sdk's constants.
+* Bad, because nine constant names are frozen by the tag, and `CodeURLElicitationRequired` names a code that only the
+  2025-11-25 revision defines (WC2's table).
+* Bad, ~~under WC14 (a),~~ because every future locally made wire-shaped error must carry a marker, guarded by the
+  inventory test (WC14).
+* Bad, because a peer's own `-32005` is not reported: go-sdk's `ErrRejected` can only be recognised by that code
+  (WC14).
 * Bad, because a code is not the whole story: the same `-32602` covers a schema failure, an unknown tool and an
   unknown resource, and `WireCode` does not tell them apart (WC3).
 
@@ -181,7 +236,7 @@ with its cost.
 
 Every decided row's test exists, fails on its plant in a scratch clone (PLAN plants), and passes at the candidate;
 the `go doc -all` diff against `v0.3.0` shows exactly WC27's hunks; the three-host `make preflight` and the Linux
-repeat-race pass at the certified commit; the ruled tag resolves on the public proxy.
+repeat-race pass at the certified commit; the ruled tag (`v0.4.0`) resolves on the public proxy.
 
 ## Pros and Cons of the Options
 

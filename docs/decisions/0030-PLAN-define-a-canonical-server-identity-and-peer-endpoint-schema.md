@@ -8,7 +8,9 @@ associated-madr: "0030-MADR-define-a-canonical-server-identity-and-peer-endpoint
 
 Associated MADR: [0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md](0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md)
 
-*Release note, 2026-12-27: the go-sdk v1.9.1 bump ships first as `v0.3.0` and record 0029's releases become `v0.3.1` and `v0.3.2`, so this plan's release moves to `v0.4.0`; the `v0.3.0` and `v0.2.3` numbers below are superseded.*
+*Release note, 2026-12-27: the go-sdk v1.9.1 bump ships first as `v0.3.0` and record 0029's releases become `v0.3.1` and `v0.3.2`, so this plan's release moves to ~~`v0.4.0`~~ `v0.5.0`; the `v0.3.0` and `v0.2.3` numbers below are superseded.*
+
+*Release note, 2026-12-31: `0037-MADR-add-a-json-rpc-error-code-accessor.md` adds an exported accessor, released as `v0.4.0` under the owner's ruling on its row WC30 ("v0.4.0 per precedent (Recommended)"), so this plan's release moves from `v0.4.0` to `v0.5.0`.*
 
 *Amendment, 2026-12-28: the MADR's S2 ("Declaration file per server (Recommended)") and S7 ("Per-peer 'required'
 flag (Recommended)") are ruled, and its rows are re-grounded on consumer-declared identity. Phases 1 to 4, the test

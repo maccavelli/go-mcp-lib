@@ -8,7 +8,9 @@ informed: "0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md (peer
 
 # Define a canonical, schema-based server identity and peer-endpoint object in go-mcp-lib
 
-*Release note, 2026-12-27: the go-sdk v1.9.1 bump ships first as `v0.3.0` and record 0029's releases become `v0.3.1` and `v0.3.2`, so this record's release moves to `v0.4.0`; the `v0.3.0` and `v0.2.3` numbers below (S28, Release state) are superseded.*
+*Release note, 2026-12-27: the go-sdk v1.9.1 bump ships first as `v0.3.0` and record 0029's releases become `v0.3.1` and `v0.3.2`, so this record's release moves to ~~`v0.4.0`~~ `v0.5.0`; the `v0.3.0` and `v0.2.3` numbers below (S28, Release state) are superseded.*
+
+*Release note, 2026-12-31: `0037-MADR-add-a-json-rpc-error-code-accessor.md` adds an exported accessor, released as `v0.4.0` under the owner's ruling on its row WC30 ("v0.4.0 per precedent (Recommended)": a new export is a minor bump, per `0032-MADR-move-the-go-sdk-pin-to-1-9-1.md` U21 and U31), so this record's release moves from `v0.4.0` to `v0.5.0`. `0029-PLAN-optimise-owned-validation-passes.md` keeps `v0.3.1`.*
 
 ## Amendment 2026-12-28: peers map shape and strict decoding
 
