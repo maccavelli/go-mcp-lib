@@ -2484,3 +2484,38 @@ green" is not met by the record for three rows:
 | R55 | the ledger legs and PL49 to PL52; `TestServerShutdownAfterCancelledCall` on the tree's pin | the one run of that test on a scratch clone at `e521376` (go-sdk `v1.8.0`) |
 
 So the last row stays unticked and this PLAN stays `in-progress`.
+
+### Completion evidence (2026-12-31)
+
+Records and read-only review at `02e6684`; no code changed and no test was run.
+
+**R29, reviewed: one finding.** The row reads: "no new or changed test is decided by elapsed time; product bounds
+(`shutdownLimit`) are pinned by the typed error and its `context.DeadlineExceeded` cause; every wait is bounded by
+`consumerDeadline(t)` or `hangGuard(t)`". Reviewed: the 28 new and 1 changed top-level tests of Phase 3 (`e2fbdeb`).
+
+| Test | Asserts elapsed time |
+| --- | --- |
+| `TestClientCloseEndsPendingPOST`, legs `legacy` and `modern` | **yes**, bubble time equal to the injected 2 min (`mcp/close_pending_test.go`) |
+| `TestClientCloseDrainBoundIsFiveSeconds` | **yes**, bubble time equal to 5 s (`mcp/close_pending_test.go`) |
+| `TestLegacySessionExpiryLetsInFlightFinish`, leg `close` | **yes**, bubble time equal to the injected 2 min (`testExpiryCloseDuringDrain`, `mcp/legacy_expiry_test.go`) |
+| `TestClientCloseBoundedOnBlockedPipe`, `TestClientCloseConcurrentIdempotent`, `TestClientCloseBoundedOnCommandPipe`, `TestClientCloseBoundedOnCommandPipeWindows`, `TestClientCloseIdleWaitsForCarrier`, `TestServerShutdownAfterAbortedCall` | no |
+| `TestServerShutdownAfterCancelledCall`, `TestServerShutdownCancelledStillRunning`, `TestServerPipelineStopsAfterCancel`, `TestAdmittedOperationOutlivesALaterExpiry`, `TestEveryClientOperationAdmitsOnce` | no |
+| `TestConsumerDeadlineMargin` (arithmetic over given times), `TestLegacySessionCarriesNoRequestMeta`, `TestEraLegacyRevisionInMetaRoutesModern`, `TestLargeResultsSlots`, `TestLargeResultsFollowFrame` (changed) | no |
+| `TestLegacy404StartsExpiry`, `TestClosedSessionEndsPendingPOST`, `TestExpiredLegacySessionSendsNothing`, `TestReplyKeyEndToEnd`, `TestReplyDuplicateInFlight` | no |
+| `TestReplyLedgerMarksWrittenOrClosed`, `TestLegacyBatchSSERepliesEndEntries`, `TestReplyAwait`, `TestReplyCancelEndsEntry`, `TestReplyKeyMatchesWireID` | no |
+
+No test asserts wall-clock elapsed time. The three tests marked "yes" assert time on the `testing/synctest` bubble's
+fake clock, beside the typed error and its causes. R29's words do not provide for that: "decided by elapsed time" and
+step text "No new test asserts elapsed time (MADR R29)" carry no exception for a fake clock, and the injected-seam and
+4 s plants (PL83, PL82) are caught by the elapsed check. The row's title ("Wall-clock deadlines in tests") and the
+MADR's decision driver ("no wall-clock deadline decides a test") name only the wall clock. Which governs is the
+owner's to rule, so R29 is not recorded green. Resolutions: (a) recommended, records only: amend R29 to say that
+elapsed time on a `synctest` bubble's clock is not wall-clock time and may be asserted; (b) remove the elapsed
+assertions, which loses the only check of the 5 s value on an uninjected `Close`, a code change needing its own
+approval; (c) leave R29 open and this PLAN `in-progress`.
+
+Noted, not part of the finding: `internal/transporthandle` bounds its waits with its own hang guards (`replyGuard`,
+`awaitClosed`), not the two helpers the row names, which are in other packages.
+
+**R54 and R55** were not examined: the review stopped at the R29 finding. Their missing evidence is as the table above
+states. The criteria row stays unticked and this PLAN stays `in-progress`.
