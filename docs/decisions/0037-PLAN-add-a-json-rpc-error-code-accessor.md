@@ -16,6 +16,16 @@ and the inventory test covers `mcp/` as well as `internal/transporthandle/` and 
 timed preflight, as Phase 4 was written. Conditional text that a ruling settles is struck below; new plants are PW14b,
 PW15, PW16 and PW17. This PLAN stays `proposed` until the owner approves it.*
 
+*Amendment, 2026-12-31 (record pass 3): the record review's gaps are recorded in the MADR with the owner's rulings
+("Strip on the way out (Recommended)", "Keep the peer's error as Cause (Recommended)", "(0,false) for absent or 0
+(Recommended)", and "Adopt, bring any doubt back" for the review's proposals). Rows WC4, WC15 to WC17, WC20, WC26 and
+WC29 are amended; WC38 and WC40 to WC43 are new and decided; WC39 is `open`, so the MADR is `proposed` and Phase 0
+waits for its ruling. Two production changes join the scope, both in Phase 2: the server strips a stand-in on the way
+out (WC38) and the era keeps a peer's refusal as its rejection's cause (WC17). New tests: `TestWireCodeDoc`; new legs
+in `TestWireCodeChain`, `TestWireCodeFromPeer`, `TestWireCodeServerSide` and `TestConsumerMagicToolsWireCode`. New
+plants: PW9b, PW9c, PW14c and PW18 to PW25; PW17 is re-planted on a copy of the schema; PW2 is re-run in Phase 2;
+PW8's expected failures grow.*
+
 ## Goal
 
 Add the accessor the MADR's state table decides (WC1 as ruled: `WireCode`) and WC2's nine named constants, each
@@ -34,7 +44,12 @@ In, by phase:
   and the new `internal/transporthandle/standin_inventory_test.go` (it parses `mcp/` and
   `internal/transporthandle/`).
 * Phase 2 (origin rows and the consumer leg): new `mcp/wire_code_peer_test.go`;
-  `internal/contracttest/consumers/magictools_test.go`; `tools/test-inventory.json`.
+  `internal/contracttest/consumers/magictools_test.go`; `tools/test-inventory.json`. Record pass 3, the two
+  production changes: `mcp/capabilities.go` (`wireError`) and `mcp/dispatch.go` (the bare pass-through) for WC38;
+  `internal/transporthandle/era.go` and `internal/transporthandle/policy.go` (a rejection that carries a cause) for
+  WC17, with their unit tests in `internal/transporthandle/` (a new `era_cause_test.go` or legs in
+  `policy_era_test.go`). Under WC39 (b) or (c), `internal/transporthandle/http_client.go` as the ruling says.
+* Phase 1, record pass 3: `mcp/wire_code.go`'s doc comment (WC43) and a new `mcp/wire_code_doc_test.go`.
 * Phase 3 (docs, API diff, changelog): `docs/architecture.md` (the error section), `CHANGELOG.md`.
 * Phase 4 (release): records only, plus the owner's tag and pushes.
 * Every phase: this pair's statuses and Execution Record, and their rows in `docs/README.md`.
@@ -44,8 +59,9 @@ In, by phase:
   `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md`, its PLAN,
   `0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md`, its PLAN, and their `docs/README.md` rows.
 
-Out: any change to an existing exported declaration or to what any chain holds; `go.mod` and `go.sum` of both
-modules; go-sdk; `.github/workflows/verify.yml`; generated files; magictools (MADR WC35).
+Out: any change to an existing exported declaration or to what any chain holds (record pass 3: except the failed
+`Connect` chain of WC17 and the server reply of WC38, both named above); `go.mod` and `go.sum` of both modules;
+go-sdk; `.github/workflows/verify.yml`; generated files; magictools (MADR WC35).
 
 ## Grounding Reference
 
@@ -69,13 +85,22 @@ The MADR's grounding tables hold every cited line at `0d57bb1` and go-sdk `v1.9.
 | HTTP 5xx and 4xx replies | `internal/transporthandle/http_client.go:477-505`, `:531-536` | 2 (read only) |
 | go-sdk client `call`, `withoutClosingErrors`; `ErrRejected`; 4xx check | go-sdk `mcp/transport.go:305-369`; `internal/jsonrpc2/wire.go:14-95`; `mcp/streamable.go:2825-2833` | 0, 2 (read only) |
 | Public-API registry and audit | `mcp/api_external_test.go:19-94` | 1 |
+| Record pass 3, at `fa4734e`: `wireError` and the bare pass-through (WC38) | `mcp/capabilities.go:145-159`; `mcp/dispatch.go:191-206` | 2 (changed) |
+| Record pass 3: the era's discover classification and its rejections (WC17) | `internal/transporthandle/era.go:323-418`, `:477-492`; `policy.go:155-169` | 2 (changed) |
+| Record pass 3: go-sdk `Connect`'s discover loop and fallback `initialize` | go-sdk `mcp/client.go:328-396` | 0, 2 (read only) |
+| Record pass 3: reply decoding (code, `id`) and its failure per carrier (WC4, WC39, WC42) | go-sdk `internal/jsonrpc2/wire.go:64-72`, `messages.go:188-236`, `conn.go:543-580`; `mcp/transport.go:790-880`; `mcp/streamable.go:2458-2464`, `:2728-2745`, `:2816-2848`, `:2900-2903`, `:3054-3062` | 0, 2 (read only) |
+| Record pass 3: library HTTP server rejections and their `id` (WC15, WC39) | `internal/transporthandle/era_http.go:60-176`; `http_server.go:127-176` | 2 (read only) |
+| Record pass 3: context precedence in go-sdk's `call` and `requestFailure` (WC40) | go-sdk `mcp/transport.go:305-346`, `internal/jsonrpc2/conn.go:434-447`; `mcp/fulfillment.go:147-170` | 2 (read only) |
+| Record pass 3: `CallTool`'s `-32020` retry (WC15) | go-sdk `mcp/client.go:1236-1299` | 2 (read only) |
+| Record pass 3: `Probe` paths (WC41, WC39) | `mcp/client.go:395-424`; `internal/transporthandle/probe.go:79-107`; `http_client.go:85-131` | 2 (read only) |
 | Receipt and evidence expiry | `tools/cicd-profile.json:653`, `:687` | 4 |
 | 0029 Phase 5's release steps | 0029 PLAN, Phase 5 steps 1-6 | 4 |
 
 ## Prerequisites
 
 * The MADR's open rows WC1, WC2, WC14, WC30 and WC31 are ruled and recorded in it, and the MADR is `accepted`
-  (done in record pass 2, 2026-12-31).
+  (done in record pass 2, 2026-12-31). Record pass 3: the MADR is `proposed` again; row WC39 is ruled and recorded
+  and the MADR `accepted` before Phase 0 ends.
 * This PLAN is approved and the owner says `proceed`, `execute the plan` or `do phase N`.
 * `v0.3.0` is tagged, pushed and resolves on the public proxy (0029 Phase 5), and `main` contains it.
 * `main` is protected: the agent stages by path; commits run `git commit --no-edit` only inside an `if` on the gate's
@@ -123,15 +148,30 @@ Each exits 0, one heavy job at a time:
    table (WC2, WC36); a code that differs stops the phase.
 3. Confirm, in a scratch test, that a peer's `-32021` refusal of `server/discover` and a modern-only server's `-32022`
    reach `Connect`'s returned chain (MADR WC17), and that a 4xx JSON-RPC body precedes `ErrRejected` in the chain
-   (WC16). A premise that fails stops the phase.
+   (WC16). A premise that fails stops the phase. Record pass 3: the discover premise failed at `fa4734e` and WC17's
+   production change answers it; this step now confirms instead that the era's rejection reaches `Connect`'s returned
+   chain (through go-sdk's `initialize` error or the session's recorded failure, `transportFailure`), so a cause the
+   era keeps will be seen. If it does not, the phase stops for an MADR amendment. It also confirms the legacy
+   `initialize` path of `connect-unsupported-version` at `fa4734e` with no change.
 4. ~~Confirm the open rows are ruled and the MADR amended (WC1, WC2, WC14, WC30, WC31); strike the steps below that a
    ruling removes, with a dated note.~~ Done in record pass 2 (2026-12-31): all five ruled, the MADR `accepted`, and
    the conditional steps settled below.
-5. Run `make check-records` and `make markdownlint`, exit 0.
+5. Record pass 3: re-read the sites of the MADR's "Record pass 3 grounding" table at `main` and record drift; run the
+   `jsonrpc.DecodeMessage` probe again in a scratch module (absent, `null`, `0`, fraction, exponent, string and
+   out-of-range code; `null` and absent `id`) and quote its output. A changed outcome stops the phase. Confirm that
+   row WC39 is ruled and recorded and the MADR `accepted`; strike the legs and steps below that its ruling removes,
+   with a dated note.
+6. Run `make check-records` and `make markdownlint`, exit 0.
 
-Exit criterion: drift recorded with no premise broken; the stand-in inventory matches the MADR; open rows ruled.
+Exit criterion: drift recorded with no premise broken; the stand-in inventory matches the MADR; open rows ruled (record
+pass 3: WC39 included).
 
-### Phase 1: the accessor, the named codes and its chain rows, red first (MADR WC1 to WC14, WC24 to WC26, WC36)
+### Phase 1: the accessor, the named codes and its chain rows, red first (MADR WC1 to WC14, WC24 to WC26, WC36, WC43)
+
+Record pass 3: step 1 also adds `TestWireCodeDoc` (WC43) and the two-part `zero-code` leg of WC4 (a chain holding only
+code `0`, `(0, false)`; a `0` node in front of `-32602`, `-32602`); step 2's walk treats code `0` as no code and goes
+on, as for a typed-nil node (WC4), and the doc comment carries WC43's two statements (kind first; a cyclic chain never
+terminates, as with `errors.As`); step 5 also runs PW14c, PW20 and PW24, and PW17 as re-planted.
 
 1. **Red.** Add the exported stub (WC1 as ruled) returning `(0, false)`, and `TestWireCodeNil`, `TestWireCodeAbsent`,
    `TestWireCodeChain` and `TestWireCodeConcurrent` (eight goroutines read one shared joined chain and compare with the
@@ -158,10 +198,45 @@ Exit criterion: drift recorded with no premise broken; the stand-in inventory ma
    scratch copy; record each failure.
 6. Run G1 to G10. Verify `git diff --name-only` names only this phase's Scope files. Stage by path.
 
-Exit criterion: no blocker; every decided row WC1 to WC14, WC24 to WC26 and WC36 has its test; every plant caught;
-G1 to G10 exit 0.
+Exit criterion: no blocker; every decided row WC1 to WC14, WC24 to WC26, WC36 and WC43 has its test; every plant
+caught; G1 to G10 exit 0.
 
-### Phase 2: origin rows and the consumer leg (MADR WC14 to WC22, WC26, WC29)
+### Phase 2: origin rows, the two production changes and the consumer leg (MADR WC14 to WC22, WC26, WC29, WC38 to WC42)
+
+Record pass 3 amends this phase; the steps below are read with these changes.
+
+* Step 1 also adds, red: the legs of MADR WC15 (`http-reject-header-mismatch`, `http-reject-unsupported-version`,
+  `http-reject-missing-meta`, `http-reject-modern-initialize`, `http-reject-invalid-request`,
+  `header-mismatch-no-retry`, `header-mismatch-retry`, `url-elicitation-required`), WC16 (`http-429-reply`,
+  `http-5xx-null-id`, `http-5xx-other-id`), WC17 (`connect-discover-refused`, `connect-header-mismatch`,
+  `connect-discover-unsupported-version`, `connect-unsupported-version`, `connect-local-rejection`, on `transport.IO`
+  and modern HTTP), WC4 (`code-absent`, `code-null`), WC26 (`peer-data-like-interruption`), WC40
+  (`cancelled-after-reply`), WC41 (`probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http`), WC42
+  (`code-fraction`, `code-exponent`, `code-string`, `code-oversized`, `code-fraction-http`), the WC39 legs its ruling
+  names, and WC38's `TestWireCodeServerSide` legs (`relayed-stand-in`, `relayed-rejected-by-transport`,
+  `relayed-stand-in-bare`, `relayed-peer-reply`). The HTTP rejection legs reach the library's server through a test
+  `http.RoundTripper` on the client's `http.Client` that removes or rewrites the header or body field each rejection
+  names; the retry legs use a fake modern HTTP peer whose `tools/list` changes, or keeps, the tool's `x-mcp-header`
+  annotations; the raw-frame legs write the reply bytes on a `transport.IO` pipe; WC40's leg adds a client sending
+  middleware in package `mcp`, as `admit_once_test.go:54` does. The red run is on the Phase 1 code, before either
+  production change: WC17's and WC38's legs print `FAIL`; record them.
+* Step 2 is replaced for WC17 and WC38, which are ruled production changes, not a premise gone wrong. **Green, WC17:**
+  the era decodes a peer's discover error object as a `*jsonrpc.Error` and keeps it as the `Cause` of each rejection
+  it derives from it (`era.go:341`, `:356`, `:370`, `:376`, `:377-380`, and `:393` when a peer's reply led there);
+  a local rejection keeps none; a unit test in `internal/transporthandle/` pins each derived rejection's cause and a
+  local one's absence. **Green, WC38:** `wireError` asks WC14's predicate whether the `*jsonrpc.Error` it would
+  forward is a stand-in and, if so, sends a fresh `-32603` with the typed error's public message and no data; the
+  pass-through at `dispatch.go:192-196` does the same for a bare stand-in. Any other test that needs a production
+  change still stops the phase and goes to the owner.
+* Step 3's consumer test also gets leg `cancelled-first` (WC29): the classifier checks the kind first.
+* Step 5 also runs PW2 again (against `TestWireCodeAbsent` leg `stream-cancelled` and `TestWireCodeStandIns` leg
+  `peer-own-32005`, which exist only from this phase), PW8 with its grown list, PW9b, PW9c, PW18, PW19, PW21, PW22,
+  PW23 and PW25.
+* Step 6 also runs `go test ./internal/transporthandle` and, because WC17 and WC38 change shared paths, the whole of
+  G2 and G3 rather than the changed packages alone; any existing test that fails stops the phase for the owner (MADR
+  Decision Drivers, record pass 3).
+* Exit criterion, amended: every decided row WC15 to WC22, WC29, WC38 and WC40 to WC42 has its test, and WC39's legs
+  as ruled.
 
 1. **Red.** Add `mcp/wire_code_peer_test.go`: `TestWireCodeFromPeer` (the carriers `InMemoryTransport`, `transport.IO`
    over pipes, modern HTTP and legacy HTTP, by the codes and operations of WC15, with the legs of WC16, WC17 and WC26),
@@ -171,8 +246,8 @@ G1 to G10 exit 0.
    body, a cut JSON body, an outbound message over the limit, an unanswered probe; leg `peer-own-32005`, a peer's
    reply carrying `-32005`, `(0, false)`; and the 4xx leg). Expected codes are written with WC2's constants. Run them against
    a scratch copy with the stub of Phase 1 step 1; record the `FAIL` lines.
-2. **Green** on the Phase 1 code; no production change is expected. A test that needs one stops the phase: that is a
-   premise the MADR got wrong, and it goes to the owner.
+2. **Green** on the Phase 1 code; no production change is expected (record pass 3: except WC17 and WC38, above). A
+   test that needs one stops the phase: that is a premise the MADR got wrong, and it goes to the owner.
 3. Add `TestConsumerMagicToolsWireCode` to `internal/contracttest/consumers/magictools_test.go`: a D38-shaped
    classifier over go-mcp-lib alone (no go-sdk import in the test's classifier) files a peer's `-32602` as a schema
    mismatch and a peer's `-32603` as not one (WC29). Red on plant PW12, then green.
@@ -180,18 +255,23 @@ G1 to G10 exit 0.
 5. Run plants PW7 to PW12 ~~(PW8 under WC14 (a) only)~~; record each failure.
 6. Run G1 to G10. Stage by path.
 
-Exit criterion: no blocker; every decided row WC15 to WC22 and WC29 has its test; every plant caught; G1 to G10 exit 0.
+Exit criterion: no blocker; every decided row WC15 to WC22 and WC29 (record pass 3: and WC38, WC40 to WC42, and
+WC39 as ruled) has its test; every plant caught; G1 to G10 exit 0.
 
 ### Phase 3: docs, API diff and `CHANGELOG.md` (MADR WC27, WC30, WC33)
 
 1. **Docs.** `docs/architecture.md`, where errors are described: the accessor, what it reports and what it skips.
+   Record pass 3: also that a server never sends a stand-in (WC38) and that a failed `Connect` keeps the peer's
+   refusal (WC17).
 2. **API diff.** In scratch clones of `v0.3.0` and the candidate, `go doc -all` for `codec`, `mcp`, `protocol` and
    `transport`; `git diff --no-index` shows exactly WC27's ~~hunks (one, under WC1 (a) and WC2 (a))~~ additions:
    `WireCode` and the nine constants with their doc comments, no removed or changed line; record the hunk count.
    Plant PX1: one extra exported function in a scratch copy shows one more added declaration.
 3. **`CHANGELOG.md`.** Under `## [Unreleased]`, then dated at the release step ~~for the version WC30 rules~~ as
    `## [0.4.0]` (WC30): link this MADR, state the added declarations (`WireCode` and the nine constants) and that no
-   declaration of `v0.3.0` changes, and add one `### Added` entry naming the rows. Read the section back in full.
+   declaration of `v0.3.0` changes, and add one `### Added` entry naming the rows. Record pass 3 (MADR WC33): also a
+   `### Changed` entry for WC17 (a failed `Connect` keeps the peer's refusal in its chain) and a `### Fixed` entry
+   for WC38 (a relayed stand-in is sent as a plain `-32603` with no data). Read the section back in full.
 4. ~~**Release label note.** Under WC30 (a) or (b), add the dated note to each record whose label moves.~~ Done in
    record pass 2 (Scope).
 5. Draft release notes to `<scratch>/v0.4.0-notes.txt` (uncommitted) for the owner.
@@ -233,14 +313,16 @@ resolved on the proxy.
 | Plant | Row | Broken input (scratch copy) | Expected failure |
 | :--- | :--- | :--- | :--- |
 | PW1 | WC5 | `nil` answered `(0, true)` | `TestWireCodeNil` `FAIL` |
-| PW2 | WC6 | `ok` always true | `TestWireCodeAbsent` `FAIL` on every leg |
+| PW2 | WC6 (record pass 3: and WC14, WC20) | `ok` always true | `TestWireCodeAbsent` `FAIL` on every leg. Record pass 3: re-run in Phase 2, where it must also fail `TestWireCodeAbsent` leg `stream-cancelled` and `TestWireCodeStandIns` leg `peer-own-32005`, which do not exist in Phase 1 |
 | PW3 | WC8, WC9, WC10 | Only a top-level type assertion, no walk | `TestWireCodeChain` legs `typed`, `join`, `nested-typed`, `resource-error`, `wrapf`, `wrapf-multi` `FAIL` |
 | PW4 | WC11 | The last code in the chain returned | `TestWireCodeChain` leg `first-of-two` `FAIL` |
 | PW5 | WC12 | The typed-nil check removed | `TestWireCodeChain` leg `typed-nil`: recovered panic reported as `FAIL` |
 | PW6 | WC13 | Walk by `Unwrap` only, `As` methods ignored | `TestWireCodeChain` leg `as-method` `FAIL` |
 | PW7 | WC16 | Any chain holding `-32005` answered `(0, false)` | `TestWireCodeFromPeer` leg `http-4xx-reply` `FAIL` |
-| PW8 | WC14 ~~(a)~~ | The stand-in skip removed | `TestWireCodeStandIns` `FAIL` on each stand-in leg and on leg `peer-own-32005` (reports `-32603` or `-32005`) |
+| PW8 | WC14 ~~(a)~~ (record pass 3: and WC16) | The stand-in skip removed | `TestWireCodeStandIns` `FAIL` on each stand-in leg and on leg `peer-own-32005` (reports `-32603` or `-32005`). Record pass 3: also `TestWireCodeFromPeer` legs `http-429-reply`, `http-5xx-null-id` and `http-5xx-other-id` `FAIL` (report `-32005`) |
 | PW9 | WC26 | The probe stand-in recognised by its message | `TestWireCodeFromPeer` leg `peer-message-like-probe-timeout` `FAIL` |
+| PW9b | WC26 (record pass 3) | The interruption stand-in recognised by its message ("response stream interrupted") | `TestWireCodeFromPeer` leg `peer-message-like-interruption` `FAIL` |
+| PW9c | WC26 (record pass 3) | The interruption stand-in recognised by the presence of its `interrupted` key, not the marker's value | `TestWireCodeFromPeer` leg `peer-data-like-interruption` `FAIL` |
 | PW10 | WC22 | FA35's mapping predicted (`ErrProtocol` answered `-32602`) | `TestWireCodeServerSide` leg `derived` `FAIL` |
 | PW11 | WC25 | An exported alias of go-sdk's `jsonrpc.Error` added to `mcp` | `TestOwnedPublicAPI` `FAIL` (unreviewed declaration, and the SDK audit) |
 | PW12 | WC29 | The accessor always `(0, false)` | `TestConsumerMagicToolsWireCode` `FAIL` |
@@ -249,11 +331,23 @@ resolved on the proxy.
 | PW14b | WC14 | A new unmarked map literal with a `"code"` key in a non-test file of `mcp/` | `TestWireCodeStandInInventory` `FAIL` naming the file and line |
 | PW15 | WC2 | `CodeMethodNotFound` set to `-32600` | `TestWireCodeConstants` legs `schema-value` and `sdk-value` `FAIL` naming the constant |
 | PW16 | WC2, WC25 | A tenth exported constant (`CodeServerError = -32000`) not in the registry | `TestOwnedPublicAPI` `FAIL unreviewed public declaration: CodeServerError` |
-| PW17 | WC36 | `CodeHeaderMismatch` removed from the test's constant table (the schema's `HeaderMismatchError` left unmatched) | `TestWireCodeConstants` leg `schema-complete` `FAIL` naming `HeaderMismatchError` |
+| PW14c | WC14 (record pass 3) | A new unmarked `rpcRejection` literal in a non-test file of `internal/transporthandle/` | `TestWireCodeStandInInventory` `FAIL` naming the file and line |
+| PW17 | WC36 | ~~`CodeHeaderMismatch` removed from the test's constant table (the schema's `HeaderMismatchError` left unmatched)~~ Record pass 3: in a scratch clone, a code-bearing error definition (`ExampleError`, whose `code` is a `const` of `-32099`) added to `schema/inputs/2026-07-28/schema.json`, the input a later revision changes | `TestWireCodeConstants` leg `schema-complete` `FAIL` naming ~~`HeaderMismatchError`~~ `ExampleError` |
+| PW18 | WC38 (record pass 3) | The stand-in strip removed from `wireError` and from the pass-through at `dispatch.go:192-196` | `TestWireCodeServerSide` legs `relayed-stand-in` and `relayed-stand-in-bare` `FAIL` (the mark in the client's data) and `relayed-rejected-by-transport` `FAIL` (`-32005`) |
+| PW19 | WC17 (record pass 3) | The era's rejections built without the peer's error (today's code) | `TestWireCodeFromPeer` legs `connect-discover-refused`, `connect-header-mismatch` and `connect-discover-unsupported-version` `FAIL` (`(0, false)`), and the era's unit test `FAIL` |
+| PW20 | WC4 (record pass 3) | `ok = true` for code `0` | `TestWireCodeChain` leg `zero-code` and `TestWireCodeFromPeer` legs `code-absent`, `code-null` `FAIL` |
+| PW21 | WC40 (record pass 3) | `WireCode` answers `(0, false)` for any chain that holds `ErrCancelled` | `TestWireCodeFromPeer` leg `cancelled-after-reply` `FAIL` |
+| PW22 | WC41 (record pass 3) | Both `Probe` paths drop the peer's error (`requestFailure` and `operationError` given a `nil` cause) | `TestWireCodeFromPeer` legs `probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http` `FAIL` |
+| PW23 | WC15 (record pass 3) | `WireCode` answers `(0, false)` for a code in JSON-RPC's implementation-defined range, `-32000` to `-32099` | `TestWireCodeFromPeer` legs `http-reject-header-mismatch`, `http-reject-unsupported-version`, `header-mismatch-no-retry`, `url-elicitation-required` and `connect-header-mismatch` `FAIL` |
+| PW23b | WC15 (record pass 3) | The fake peer of leg `header-mismatch-retry` keeps the tool's `x-mcp-header` annotations, so go-sdk does not retry | `TestWireCodeFromPeer` leg `header-mismatch-retry` `FAIL` (reports the first `-32020`, not the retry's code) |
+| PW24 | WC43 (record pass 3) | The kind-first and cyclic-chain statements removed from `WireCode`'s doc comment | `TestWireCodeDoc` `FAIL` naming each missing statement |
+| PW25 | WC42, WC26 (record pass 3) | When no `*jsonrpc.Error` is found, the walk reads a number out of each node's `Error()` text | `TestWireCodeFromPeer` legs `code-fraction`, `code-exponent`, `code-string`, `code-oversized` `FAIL` (a code read from go-sdk's decode error) |
 | PX1 | WC27 | One extra exported function | Phase 3 step 2: one more ~~hunk~~ added declaration |
 
 ~~Under WC14 (b) or (c), PW8 and PW14 are struck and the ruled option's plants are added when the row is ruled.~~
-WC14 is ruled (a) (record pass 2): PW8 and PW14 stand, and PW14b covers `mcp/` and the map-literal form.
+WC14 is ruled (a) (record pass 2): PW8 and PW14 stand, and PW14b covers `mcp/` and the map-literal form. Record pass
+3: PW14c covers the `rpcRejection` form; WC39's plants are added when it is ruled (under (a), the legs' fixtures
+given an `id` so that a code is reported, each leg then `FAIL`).
 
 ### Row-to-test map
 
@@ -262,11 +356,11 @@ WC14 is ruled (a) (record pass 2): PW8 and PW14 stand, and PW14b covers `mcp/` a
 | WC1, WC7 to WC13 | `TestWireCodeChain` | 1 |
 | WC2 ~~((b) or (c) only)~~ | `TestWireCodeConstants`; `TestOwnedPublicAPI` | 1 |
 | WC3, WC27 | Phase 3 API diff | 3 |
-| WC4 | `TestWireCodeChain` leg `zero-code` | 1 |
+| WC4 | `TestWireCodeChain` leg `zero-code`; record pass 3: `TestWireCodeFromPeer` legs `code-absent`, `code-null` (PW20) | 1, 2 |
 | WC5 | `TestWireCodeNil` | 1 |
 | WC6, WC20 | `TestWireCodeAbsent` | 1, 2 |
 | WC14 | `TestWireCodeStandIns`, `TestWireCodeStandInInventory` ~~(under (a))~~ | 1, 2 |
-| WC15, WC16, WC17, WC26 | `TestWireCodeFromPeer` | 2 |
+| WC15, WC16, WC17, WC26 | `TestWireCodeFromPeer` (record pass 3: WC17 also the era's unit test in `internal/transporthandle/`) | 2 |
 | WC18 | `TestWireCodeListenFailure` | 2 |
 | WC21, WC22 | `TestWireCodeServerSide` | 2 |
 | WC24 | `TestWireCodeConcurrent` (G10; Linux in Phase 4) | 1, 4 |
@@ -276,13 +370,20 @@ WC14 is ruled (a) (record pass 2): PW8 and PW14 stand, and PW14b covers `mcp/` a
 | WC30 to WC32, WC34 | Phase 4 steps | 4 |
 | WC33 | Phase 3 step 3 read-back | 3 |
 | WC36 | `TestWireCodeConstants` leg `schema-complete` | 1 |
+| WC38 | `TestWireCodeServerSide` legs `relayed-stand-in`, `relayed-rejected-by-transport`, `relayed-stand-in-bare`, `relayed-peer-reply` (PW18) | 2 |
+| WC39 | **open**: the legs its ruling names (`http-413-no-id`, `http-400-parse-error`, `probe-modern-http-refused` under (a)) | 2 |
+| WC40 | `TestWireCodeFromPeer` leg `cancelled-after-reply` (PW21); `TestConsumerMagicToolsWireCode` leg `cancelled-first` | 2 |
+| WC41 | `TestWireCodeFromPeer` legs `probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http` (PW22) | 2 |
+| WC42 | `TestWireCodeFromPeer` legs `code-fraction`, `code-exponent`, `code-string`, `code-oversized`, `code-fraction-http` (PW25) | 2 |
+| WC43 | `TestWireCodeDoc` (PW24) | 1 |
 | WC19, WC23, WC35, WC37 | out of scope (no test) | — |
 
 ## Verification
 
-* Phase 1: G1 to G10 exit 0; PW1 to PW6, PW13, ~~and (under WC14 (a)) PW14~~ PW14, PW14b and PW15 to PW17 caught;
-  every red step's `FAIL` lines recorded.
-* Phase 2: G1 to G10 exit 0; PW7 to PW12 caught; the consumer leg red on PW12, then green.
+* Phase 1: G1 to G10 exit 0; PW1 to PW6, PW13, ~~and (under WC14 (a)) PW14~~ PW14, PW14b and PW15 to PW17 caught
+  (record pass 3: and PW14c, PW20 and PW24, PW17 as re-planted); every red step's `FAIL` lines recorded.
+* Phase 2: G1 to G10 exit 0; PW7 to PW12 caught (record pass 3: and PW2 re-run, PW9b, PW9c, PW18, PW19, PW21 to
+  PW23b, PW25 and WC39's plants as ruled); the consumer leg red on PW12, then green.
 * Phase 3: PX1 caught; the API diff as WC27 says; `CHANGELOG.md` read back; G1 to G9 exit 0.
 * Phase 4: the Linux G10 leg, the three-leg preflight at C, `make vuln-evidence` and `make verify-receipt` exit 0;
   `verify` green on C; the proxy reads.
@@ -323,5 +424,25 @@ landed in `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema
 PLAN: conditional WC2, WC14, WC30 and WC31 text struck; plants PW14b and PW15 to PW17 added; the inventory test widened
 to `mcp/` and to map-literal and `rpcRejection` constructions (found in this pass at `rawresult.go:227`, `:248`,
 `era_http.go:79-162`, `http_server.go:140-159`). It stays `proposed`, waiting for the owner's approval.
-</content>
-</invoke>
+
+### Record pass 3 (2026-12-31, records only)
+
+A record review found eight gaps and five plant defects. The owner ruled gap 1 ("Strip on the way out
+(Recommended)"), gap 2 ("Keep the peer's error as Cause (Recommended)") and gap 6 ("(0,false) for absent or 0
+(Recommended)"), and adopted the review's proposals for gaps 3, 4, 5, 7 and 8 and its plant fixes ("Adopt, bring any
+doubt back"). Each cited line was re-read at `fa4734e` and go-sdk `v1.9.1`; go-sdk's `jsonrpc.DecodeMessage` was
+probed in a scratch module outside the tree (output quoted in the MADR's "Record pass 3 grounding" table). The MADR
+amends WC4, WC14 (tests), WC15 to WC17, WC20, WC26, WC29 and WC33, adds WC38 and WC40 to WC43 (decided) and WC39
+(`open`), and is `proposed`. What the code contradicted, brought back to the owner in WC39: an id-less 4xx body never
+puts a code in a chain, because go-sdk decodes a response only with a valid `id` (the review expected `-32600` for the
+library's `413`); a modern HTTP `Probe` drops a non-200 answer's body (part of gap 7). Also recorded, not opened: the
+expectation relayed with the gap 6 ruling was that a malformed code surfaces as `ErrProtocol`, but go-sdk's decode failure ends a `transport.IO`
+session or fails one HTTP call unclassified (WC42; `WireCode` is `(0, false)` either way, as ruled); and the review's
+citation for gap 4 (`transport.go:310-314`) is the success case, so WC40 records both windows. This PLAN: Scope, Out,
+Grounding Reference, Prerequisites, Phase 0 (steps 3 and 5), Phase 1, Phase 2 (the two production changes and the new
+legs), Phase 3 (docs and `CHANGELOG.md`), the plants (PW2, PW8 and PW17 amended; PW9b, PW9c, PW14c and PW18 to PW25
+added), the Row-to-test map and Verification. `0029-PLAN-optimise-owned-validation-passes.md` gains a dated release
+note (0030 and 0031 move to `v0.5.0`). It stays `proposed`, waiting for WC39's ruling and the owner's approval.
+
+Also removed in this pass: two stray lines (`</content>` and `</invoke>`, a tool-call artifact) that record pass 2 left
+at the end of this PLAN and of the MADR.

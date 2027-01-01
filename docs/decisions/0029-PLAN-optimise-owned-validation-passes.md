@@ -17,7 +17,14 @@ PLAN changes: the delta review's rulings (R50, R55) belong to the first PLAN.
 
 **Ruling 2026-12-27 (owner, verbatim: "include completing P 3-5, then ship it v0.3.0"; MADR R45).** The first PLAN's
 release is `v0.3.0`, which carries its Phases 3–5 with the go-sdk bump. This PLAN's release is `v0.3.1`, after
-`v0.3.0`; 0030 and 0031 stay `v0.4.0`.
+`v0.3.0`; 0030 and 0031 stay ~~`v0.4.0`~~ `v0.5.0`.
+
+**Release note 2026-12-31 (owner ruling recorded as row WC30 of
+[0037-MADR-add-a-json-rpc-error-code-accessor.md](0037-MADR-add-a-json-rpc-error-code-accessor.md): "v0.4.0 per
+precedent (Recommended)").** `v0.4.0` is the release of the JSON-RPC error code accessor;
+`0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` and
+`0031-MADR-call-peer-server-tools-directly-through-go-mcp-lib.md` move from `v0.4.0` to `v0.5.0`. This PLAN keeps
+`v0.3.1`.
 
 ## Goal
 
