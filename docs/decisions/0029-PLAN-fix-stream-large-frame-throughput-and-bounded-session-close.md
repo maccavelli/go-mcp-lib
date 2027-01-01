@@ -1,6 +1,6 @@
 ---
 status: in-progress
-date: 2026-12-30
+date: 2026-12-31
 associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md"
 ---
 
@@ -1037,7 +1037,8 @@ server shut down with calls in flight now delivers replies finished inside the 5
   passes under `-race` with `GOMAXPROCS=2` at `-timeout=1140s` on the native Linux host, this macOS machine and the
   native Windows host (at `53f965b`: "Phase 5, steps 1 and 2").
 * [x] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30; seven hunks at C, Phase 4 pass 2, 2026-12-31).
-* [ ] `make preflight` certifies C on all three OS roles; `verify` CI is green on C.
+* [x] `make preflight` certifies C on all three OS roles; `verify` CI is green on C (C is `0d57bb1`:
+  "Phase 5, steps 4–6 (2026-12-31): tag, push and proxy check").
 * [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
@@ -2412,3 +2413,34 @@ Owner ruling (2026-12-31), "Finish records, then timed preflight (Recommended)":
 `make vuln-evidence` run at the commit that adds this entry, which changes records only and is the candidate C to
 certify. They are timed so that the owner pushes within the hour, as the receipt is bound to one commit and expires
 after 3,600 s. Steps 3 and 4 are still open.
+
+### Phase 5, steps 4–6 (2026-12-31): tag, push and proxy check
+
+Run by the coordinator on this macOS machine; its logs are the evidence and stay in the coordinator's scratch area.
+C is `0d57bb1`. Its commit date, 2026-12-31, equals the `CHANGELOG.md` `[0.3.0]` date.
+
+* **Before the `main` push.** `make preflight` at `0d57bb1`: pass, 38 results. `make vuln-evidence`: pass (runtime
+  module 0 called of 3 known, generator module 0 of 0).
+* **Push of `main`.** `main` was pushed at `0d57bb1`, inside the receipt and evidence hour.
+* **CI.** The GitHub Actions `verify` run on `0d57bb1` was green on every job, the macOS native and race jobs
+  included.
+* **Owner's word for the tag.** Verbatim: "Tag and push v0.3.0 (Recommended)".
+* **Receipt check.** `make verify-receipt` first refused: the preflight receipt was 4,334 s old and the vulnerability
+  evidence 4,202 s, both over the 3,600 s limit. Owner ruling, verbatim: "Fresh preflight now, then push
+  (Recommended)". Second run at `0d57bb1`: `make preflight` pass, 38 results; `make vuln-evidence` pass;
+  `make verify-receipt` over the `main` and `v0.3.0` ref lines gave two `accept` lines, exit 0.
+* **Tag.** The annotated tag `v0.3.0` (message "go-mcp-lib v0.3.0", following the form of `v0.2.1`) was pushed.
+  `git ls-remote` shows `refs/tags/v0.3.0` peeling to `0d57bb1`.
+* **Proxy (step 6).** `go list -m github.com/maccavelli/go-mcp-lib@v0.3.0` through `proxy.golang.org` resolves, with
+  origin hash `0d57bb1` and no `Retracted` field; `@latest` is `v0.3.0`.
+
+**Deviations.**
+
+1. Step 4's `make verify-receipt` was not run before the `main` push. This was the coordinator's omission. The push
+   was inside the receipt hour.
+2. The first receipt and evidence had expired by the tag step, so `verify-receipt` refused. A second preflight and
+   vulnerability run, by the owner's ruling above, preceded the tag push.
+
+**Not done.** Step 7 (the comment on GitHub issue #2 and its closing) needs the owner's word and is open. Step 8
+(recording the downstream follow-ups) and step 9 are open. So the Completion Criteria row for the tag stays unticked
+(its issue #2 clause is not met), and this PLAN stays `in-progress`.
