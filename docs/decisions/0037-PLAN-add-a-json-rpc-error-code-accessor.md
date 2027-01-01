@@ -26,6 +26,12 @@ in `TestWireCodeChain`, `TestWireCodeFromPeer`, `TestWireCodeServerSide` and `Te
 plants: PW9b, PW9c, PW14c and PW18 to PW25; PW17 is re-planted on a copy of the schema; PW2 is re-run in Phase 2;
 PW8's expected failures grow.*
 
+*Amendment, 2026-12-31 (record pass 4): the owner ruled WC39, verbatim "(0,false), no change (Recommended)". The MADR is
+`accepted` with no open row, so the row that Phase 0 step 5 requires is ruled. Phase 2 gains the legs
+`http-413-no-id`, `http-400-parse-error` and `probe-modern-http-refused`, each `(0, false)`, and plants PW26 and PW27;
+`TestWireCodeDoc` requires one more statement. No production change is added. This PLAN stays `proposed` until the
+owner approves it.*
+
 ## Goal
 
 Add the accessor the MADR's state table decides (WC1 as ruled: `WireCode`) and WC2's nine named constants, each
@@ -48,7 +54,7 @@ In, by phase:
   production changes: `mcp/capabilities.go` (`wireError`) and `mcp/dispatch.go` (the bare pass-through) for WC38;
   `internal/transporthandle/era.go` and `internal/transporthandle/policy.go` (a rejection that carries a cause) for
   WC17, with their unit tests in `internal/transporthandle/` (a new `era_cause_test.go` or legs in
-  `policy_era_test.go`). Under WC39 (b) or (c), `internal/transporthandle/http_client.go` as the ruling says.
+  `policy_era_test.go`). ~~Under WC39 (b) or (c), `internal/transporthandle/http_client.go` as the ruling says.~~ (Record pass 4: WC39 changes no production file.)
 * Phase 1, record pass 3: `mcp/wire_code.go`'s doc comment (WC43) and a new `mcp/wire_code_doc_test.go`.
 * Phase 3 (docs, API diff, changelog): `docs/architecture.md` (the error section), `CHANGELOG.md`.
 * Phase 4 (release): records only, plus the owner's tag and pushes.
@@ -100,7 +106,7 @@ The MADR's grounding tables hold every cited line at `0d57bb1` and go-sdk `v1.9.
 
 * The MADR's open rows WC1, WC2, WC14, WC30 and WC31 are ruled and recorded in it, and the MADR is `accepted`
   (done in record pass 2, 2026-12-31). Record pass 3: the MADR is `proposed` again; row WC39 is ruled and recorded
-  and the MADR `accepted` before Phase 0 ends.
+  and the MADR `accepted` before Phase 0 ends. *Record pass 4 (2026-12-31): met.*
 * This PLAN is approved and the owner says `proceed`, `execute the plan` or `do phase N`.
 * `v0.3.0` is tagged, pushed and resolves on the public proxy (0029 Phase 5), and `main` contains it.
 * `main` is protected: the agent stages by path; commits run `git commit --no-edit` only inside an `if` on the gate's
@@ -161,10 +167,12 @@ Each exits 0, one heavy job at a time:
    out-of-range code; `null` and absent `id`) and quote its output. A changed outcome stops the phase. Confirm that
    row WC39 is ruled and recorded and the MADR `accepted`; strike the legs and steps below that its ruling removes,
    with a dated note.
+   *Record pass 4 (2026-12-31): met. WC39 is ruled "(0,false), no change (Recommended)" and the MADR is
+   `accepted`; no leg or step is removed. Phase 0 still confirms both at `main`.*
 6. Run `make check-records` and `make markdownlint`, exit 0.
 
 Exit criterion: drift recorded with no premise broken; the stand-in inventory matches the MADR; open rows ruled (record
-pass 3: WC39 included).
+pass 3: WC39 included; ruled in record pass 4).
 
 ### Phase 1: the accessor, the named codes and its chain rows, red first (MADR WC1 to WC14, WC24 to WC26, WC36, WC43)
 
@@ -212,8 +220,10 @@ Record pass 3 amends this phase; the steps below are read with these changes.
   `connect-discover-unsupported-version`, `connect-unsupported-version`, `connect-local-rejection`, on `transport.IO`
   and modern HTTP), WC4 (`code-absent`, `code-null`), WC26 (`peer-data-like-interruption`), WC40
   (`cancelled-after-reply`), WC41 (`probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http`), WC42
-  (`code-fraction`, `code-exponent`, `code-string`, `code-oversized`, `code-fraction-http`), the WC39 legs its ruling
-  names, and WC38's `TestWireCodeServerSide` legs (`relayed-stand-in`, `relayed-rejected-by-transport`,
+  (`code-fraction`, `code-exponent`, `code-string`, `code-oversized`, `code-fraction-http`), the WC39 legs ~~its ruling
+  names~~ (record pass 4: `http-413-no-id`, `http-400-parse-error`, `probe-modern-http-refused`, each `(0, false)`;
+  the first against the library's server with a small request limit, the second with the test `http.RoundTripper`
+  corrupting the request body, the third a `Probe` answered non-200 with a JSON-RPC error body), and WC38's `TestWireCodeServerSide` legs (`relayed-stand-in`, `relayed-rejected-by-transport`,
   `relayed-stand-in-bare`, `relayed-peer-reply`). The HTTP rejection legs reach the library's server through a test
   `http.RoundTripper` on the client's `http.Client` that removes or rewrites the header or body field each rejection
   names; the retry legs use a fake modern HTTP peer whose `tools/list` changes, or keeps, the tool's `x-mcp-header`
@@ -231,12 +241,12 @@ Record pass 3 amends this phase; the steps below are read with these changes.
 * Step 3's consumer test also gets leg `cancelled-first` (WC29): the classifier checks the kind first.
 * Step 5 also runs PW2 again (against `TestWireCodeAbsent` leg `stream-cancelled` and `TestWireCodeStandIns` leg
   `peer-own-32005`, which exist only from this phase), PW8 with its grown list, PW9b, PW9c, PW18, PW19, PW21, PW22,
-  PW23 and PW25.
+  PW23 and PW25. Record pass 4: and PW26 and PW27.
 * Step 6 also runs `go test ./internal/transporthandle` and, because WC17 and WC38 change shared paths, the whole of
   G2 and G3 rather than the changed packages alone; any existing test that fails stops the phase for the owner (MADR
   Decision Drivers, record pass 3).
 * Exit criterion, amended: every decided row WC15 to WC22, WC29, WC38 and WC40 to WC42 has its test, and WC39's legs
-  as ruled.
+  as ruled. (Record pass 4: WC39 is ruled; its three legs exist and PW26 and PW27 are caught.)
 
 1. **Red.** Add `mcp/wire_code_peer_test.go`: `TestWireCodeFromPeer` (the carriers `InMemoryTransport`, `transport.IO`
    over pipes, modern HTTP and legacy HTTP, by the codes and operations of WC15, with the legs of WC16, WC17 and WC26),
@@ -340,14 +350,16 @@ resolved on the proxy.
 | PW22 | WC41 (record pass 3) | Both `Probe` paths drop the peer's error (`requestFailure` and `operationError` given a `nil` cause) | `TestWireCodeFromPeer` legs `probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http` `FAIL` |
 | PW23 | WC15 (record pass 3) | `WireCode` answers `(0, false)` for a code in JSON-RPC's implementation-defined range, `-32000` to `-32099` | `TestWireCodeFromPeer` legs `http-reject-header-mismatch`, `http-reject-unsupported-version`, `header-mismatch-no-retry`, `url-elicitation-required` and `connect-header-mismatch` `FAIL` |
 | PW23b | WC15 (record pass 3) | The fake peer of leg `header-mismatch-retry` keeps the tool's `x-mcp-header` annotations, so go-sdk does not retry | `TestWireCodeFromPeer` leg `header-mismatch-retry` `FAIL` (reports the first `-32020`, not the retry's code) |
-| PW24 | WC43 (record pass 3) | The kind-first and cyclic-chain statements removed from `WireCode`'s doc comment | `TestWireCodeDoc` `FAIL` naming each missing statement |
+| PW24 | WC43 (record pass 3) | The kind-first and cyclic-chain statements (record pass 4: and the no-code HTTP rejection statement) removed from `WireCode`'s doc comment | `TestWireCodeDoc` `FAIL` naming each missing statement |
 | PW25 | WC42, WC26 (record pass 3) | When no `*jsonrpc.Error` is found, the walk reads a number out of each node's `Error()` text | `TestWireCodeFromPeer` legs `code-fraction`, `code-exponent`, `code-string`, `code-oversized` `FAIL` (a code read from go-sdk's decode error) |
+| PW26 | WC39 (record pass 4) | A test double `http.RoundTripper` adds the request's `id` to the id-less error body before go-sdk reads it | `TestWireCodeFromPeer` legs `http-413-no-id` and `http-400-parse-error` `FAIL` (a code is reported) |
+| PW27 | WC39 (record pass 4) | A test double turns the non-200 probe answer into a 200 with the same JSON-RPC error body (`httpDiscover` drops a non-200 body unread, so an added `id` alone changes nothing) | `TestWireCodeFromPeer` leg `probe-modern-http-refused` `FAIL` (a code is reported) |
 | PX1 | WC27 | One extra exported function | Phase 3 step 2: one more ~~hunk~~ added declaration |
 
 ~~Under WC14 (b) or (c), PW8 and PW14 are struck and the ruled option's plants are added when the row is ruled.~~
 WC14 is ruled (a) (record pass 2): PW8 and PW14 stand, and PW14b covers `mcp/` and the map-literal form. Record pass
-3: PW14c covers the `rpcRejection` form; WC39's plants are added when it is ruled (under (a), the legs' fixtures
-given an `id` so that a code is reported, each leg then `FAIL`).
+3: PW14c covers the `rpcRejection` form; ~~WC39's plants are added when it is ruled~~ (record pass 4: PW26 and PW27) (~~under (a), the legs' fixtures
+given an `id` so that a code is reported, each leg then `FAIL`~~).
 
 ### Row-to-test map
 
@@ -371,7 +383,7 @@ given an `id` so that a code is reported, each leg then `FAIL`).
 | WC33 | Phase 3 step 3 read-back | 3 |
 | WC36 | `TestWireCodeConstants` leg `schema-complete` | 1 |
 | WC38 | `TestWireCodeServerSide` legs `relayed-stand-in`, `relayed-rejected-by-transport`, `relayed-stand-in-bare`, `relayed-peer-reply` (PW18) | 2 |
-| WC39 | **open**: the legs its ruling names (`http-413-no-id`, `http-400-parse-error`, `probe-modern-http-refused` under (a)) | 2 |
+| WC39 | ~~**open**: the legs its ruling names~~ `TestWireCodeFromPeer` legs `http-413-no-id`, `http-400-parse-error`, `probe-modern-http-refused` (record pass 4; PW26, PW27) | 2 |
 | WC40 | `TestWireCodeFromPeer` leg `cancelled-after-reply` (PW21); `TestConsumerMagicToolsWireCode` leg `cancelled-first` | 2 |
 | WC41 | `TestWireCodeFromPeer` legs `probe-legacy-refused`, `probe-modern-refused`, `probe-modern-refused-http` (PW22) | 2 |
 | WC42 | `TestWireCodeFromPeer` legs `code-fraction`, `code-exponent`, `code-string`, `code-oversized`, `code-fraction-http` (PW25) | 2 |
@@ -383,7 +395,7 @@ given an `id` so that a code is reported, each leg then `FAIL`).
 * Phase 1: G1 to G10 exit 0; PW1 to PW6, PW13, ~~and (under WC14 (a)) PW14~~ PW14, PW14b and PW15 to PW17 caught
   (record pass 3: and PW14c, PW20 and PW24, PW17 as re-planted); every red step's `FAIL` lines recorded.
 * Phase 2: G1 to G10 exit 0; PW7 to PW12 caught (record pass 3: and PW2 re-run, PW9b, PW9c, PW18, PW19, PW21 to
-  PW23b, PW25 and WC39's plants as ruled); the consumer leg red on PW12, then green.
+  PW23b, PW25 and WC39's plants as ruled: PW26, PW27); the consumer leg red on PW12, then green.
 * Phase 3: PX1 caught; the API diff as WC27 says; `CHANGELOG.md` read back; G1 to G9 exit 0.
 * Phase 4: the Linux G10 leg, the three-leg preflight at C, `make vuln-evidence` and `make verify-receipt` exit 0;
   `verify` green on C; the proxy reads.
@@ -446,3 +458,10 @@ note (0030 and 0031 move to `v0.5.0`). It stays `proposed`, waiting for WC39's r
 
 Also removed in this pass: two stray lines (`</content>` and `</invoke>`, a tool-call artifact) that record pass 2 left
 at the end of this PLAN and of the MADR.
+
+### Record pass 4 (2026-12-31, records only)
+
+The owner ruled WC39 ("(0,false), no change (Recommended)"). The MADR amends WC39 (decided) and WC43 (a third doc statement) and is
+`accepted` with no open row. This PLAN: Scope, Prerequisites, Phase 0 step 5 and exit, Phase 2 legs and exit, plants
+PW24 (amended), PW26 and PW27, the Row-to-test map and Verification. No code changed and no phase ran. It stays
+`proposed`, waiting for the owner's approval.
