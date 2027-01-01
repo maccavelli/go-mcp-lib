@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: implemented
 date: 2026-12-31
 associated-madr: "0029-MADR-fix-stream-large-frame-throughput-and-bounded-session-close.md"
 ---
@@ -1029,7 +1029,8 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [x] R21–R25 and R30 ruled (2026-12-26) and this PLAN amended to them and to R31.
 * [x] The MADR's missing-case record review done, its cases ruled and the MADR `accepted` (2026-12-26, record pass 3).
 * [x] This PLAN approved by the owner (2026-12-27; see the Execution Record's "Owner approval" entry).
-* [ ] Every decided row has its named test or check green; R20 recorded out of scope.
+* [x] Every decided row has its named test or check green; R20 recorded out of scope
+  (R29, R54 and R55: "Completion evidence (2026-12-31)").
 * [x] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree
   (PL18: "Phase 1, pass 2"; Phase 2's: "Phase 2, pass 2"; Phase 3's: "Phase 3, pass 8", with PL21 in passes 6
   and 7; PL11: "Phase 4, pass 2").
@@ -1044,7 +1045,7 @@ server shut down with calls in flight now delivers replies finished inside the 5
   "Phase 5, steps 4–6 (2026-12-31): tag, push and proxy check").
 * [x] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed
   ("Phase 5, steps 4–6" and "Phase 5, steps 4 and 5 gaps, and steps 7–9").
-* [ ] This PLAN marked `implemented` and `docs/README.md` updated.
+* [x] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record
 
@@ -2534,3 +2535,15 @@ MADR's row; whether that tree builds has not been tried; (b) amend R55's check t
 `cancel-then-late-reply` alone; (c) leave it open.
 
 The criteria row stays unticked and this PLAN stays `in-progress`: R55's other-pin run is the one item missing.
+
+**R55, closed the same day: green.** Resolution (a) was ruled first, verbatim: "Run on main with go-sdk v1.8.0
+(Recommended)". On a throwaway clone of `main` at `02e6684`, `go get github.com/modelcontextprotocol/go-sdk@v1.8.0`
+downgraded the pin and `go build ./...` exited 1 with `mcp/operations.go:166:64: undefined: sdk.HasParams`, an API
+used since `e2fbdeb`. The test was not run and no shim was added. `v0.3.0`'s `go.mod` requires go-sdk `v1.9.1`, so no
+consumer can build it against `v1.8.0`. The owner then ruled, verbatim: "Amend R55: no subject (Recommended)" (MADR
+R55 as amended). The other-pin run in step 8 and in the Row-to-test map is dropped. R55 rests on its ledger legs,
+PL49 to PL52, `TestServerShutdownAfterCancelledCall` on the tree's pin and the `v1.8.0` wire leg
+`cancel-then-late-reply`, run at `32134fb` on go-sdk `v1.9.1`:
+`go test -count=1 -run '^TestReplyCancelEndsEntry$/^cancel-then-late-reply$' -v ./internal/transporthandle`, PASS.
+
+Every Completion Criteria row is now met. This PLAN is `implemented`.
