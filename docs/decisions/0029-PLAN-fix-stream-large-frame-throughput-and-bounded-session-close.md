@@ -249,7 +249,8 @@ Every checking command writes full output to `<scratch>` and captures `$?` befor
 scratch clone or scratch copy (never dirtying the working tree) and must be observed failing with a `FAIL` line, race
 report, or non-zero exit before the phase passes; the Execution Record quotes the failure. Every new test prints one
 `FAIL` line per failing case and continues to the next case. Every new top-level test is added to
-`tools/test-inventory.json` in the same phase. No new test asserts elapsed time (MADR R29): waits are bounded by
+`tools/test-inventory.json` in the same phase. No new test asserts elapsed time (MADR R29; *amended 2026-12-31:*
+wall-clock time, a `synctest` bubble's time may be asserted): waits are bounded by
 `consumerDeadline(t)` or `hangGuard(t)`, and product bounds are pinned by the typed error and its cause.
 
 ### Gates (every code phase)
@@ -2489,7 +2490,7 @@ So the last row stays unticked and this PLAN stays `in-progress`.
 
 Records and read-only review at `02e6684`; no code changed and no test was run.
 
-**R29, reviewed: one finding.** The row reads: "no new or changed test is decided by elapsed time; product bounds
+**R29, reviewed: green (ruling below).** The row read: "no new or changed test is decided by elapsed time; product bounds
 (`shutdownLimit`) are pinned by the typed error and its `context.DeadlineExceeded` cause; every wait is bounded by
 `consumerDeadline(t)` or `hangGuard(t)`". Reviewed: the 28 new and 1 changed top-level tests of Phase 3 (`e2fbdeb`).
 
@@ -2505,17 +2506,31 @@ Records and read-only review at `02e6684`; no code changed and no test was run.
 | `TestReplyLedgerMarksWrittenOrClosed`, `TestLegacyBatchSSERepliesEndEntries`, `TestReplyAwait`, `TestReplyCancelEndsEntry`, `TestReplyKeyMatchesWireID` | no |
 
 No test asserts wall-clock elapsed time. The three tests marked "yes" assert time on the `testing/synctest` bubble's
-fake clock, beside the typed error and its causes. R29's words do not provide for that: "decided by elapsed time" and
-step text "No new test asserts elapsed time (MADR R29)" carry no exception for a fake clock, and the injected-seam and
-4 s plants (PL83, PL82) are caught by the elapsed check. The row's title ("Wall-clock deadlines in tests") and the
-MADR's decision driver ("no wall-clock deadline decides a test") name only the wall clock. Which governs is the
-owner's to rule, so R29 is not recorded green. Resolutions: (a) recommended, records only: amend R29 to say that
-elapsed time on a `synctest` bubble's clock is not wall-clock time and may be asserted; (b) remove the elapsed
-assertions, which loses the only check of the 5 s value on an uninjected `Close`, a code change needing its own
-approval; (c) leave R29 open and this PLAN `in-progress`.
+fake clock, beside the typed error and its causes. The row's words had no exception for a fake clock, so this was first
+recorded as a finding. The owner ruled the same day, verbatim: "Amend R29: bubble time is allowed (Recommended)" (MADR
+R29 as amended). The three tests stay, and R29 is green.
 
-Noted, not part of the finding: `internal/transporthandle` bounds its waits with its own hang guards (`replyGuard`,
-`awaitClosed`), not the two helpers the row names, which are in other packages.
+Noted: `internal/transporthandle` bounds its waits with its own hang guards (`replyGuard`, `awaitClosed`), derived
+from `t.Deadline()`, not the two helpers the row names, which are in other packages.
 
-**R54 and R55** were not examined: the review stopped at the R29 finding. Their missing evidence is as the table above
-states. The criteria row stays unticked and this PLAN stays `in-progress`.
+**R54, the four remaining premises: all hold.** Read at `02e6684`; `git diff --name-only 0d57bb1 02e6684` names only
+files under `docs/`, so the lines are the same at `0d57bb1`. go-sdk lines are `v1.9.1` in the module cache.
+
+| Premise | Evidence |
+| --- | --- |
+| A duplicate in-flight ID gets no reply; an ID is freed before its reply is written | `internal/jsonrpc2/conn.go:612-614` clears the duplicate's ID, and `processResult` writes only for a call (`:733`); `:747-749` deletes the ID, `:750` writes |
+| go-sdk's read goroutine starts inside `s.sdk.Connect`, after the mark | `mcp/server.go:341` (`TrackReplies`), `:345` (`s.sdk.Connect`); go-sdk `mcp/server.go:1570`, `mcp/transport.go:202` (`t.Connect`, whose `ioConn` goroutine starts at `:604`), `:224` (`NewConnection`), `internal/jsonrpc2/conn.go:259` (`go c.readIncoming`) |
+| Every admitted call on a stream is answered, if at all, through `frameWriter.write` | go-sdk `conn.go:750` to `ioConn.Write` (`mcp/transport.go:882`) to the `IOTransport` writer, which is the `frameWriter` (`internal/transporthandle/io.go:48`, `:52-54`; `command.go:76`); `stream.go:530` is its only carrier write, the oversize replacement (`:518`) takes it too, and `:542` marks. No other path in the package answers a stream call |
+| The operation's session ID is the request's `Mcp-Session-Id` on a legacy exchange and empty on a modern one | go-sdk `mcp/server.go:1857-1862` to `mcp/streamable.go:978`; an existing session is looked up by the header (`:668-672`), a new one takes `GetSessionID` (`:694-696`); the stateless path uses `""` (`:457`). Here: `internal/transporthandle/http_server.go:102-104` (modern is stateless), `:249` (publish), `mcp/subscriptions.go:535` (`c.sdk.ID()`). The `initialize` exchange has no request header and publishes nothing; its ledger is the connection's own |
+
+**R55: not green.** Run as the step states, on a separate scratch clone at `e521376`:
+`GOWORK=off go test -run '^TestServerShutdownAfterCancelledCall$' ./mcp` printed
+`ok github.com/maccavelli/go-mcp-lib/mcp 0.702s [no tests to run]`, exit 0. The test is not in that tree:
+`git ls-tree e521376` lists neither `mcp/shutdown_cancelled_test.go` (where it is now) nor `mcp/close_bound_test.go`
+(where step 8 placed it), and R55's code came later. So the expected result ("passes because the reply is written and
+its mark is dropped") cannot be observed at that commit. Nothing was ported or re-pinned. Resolutions for the owner:
+(a) recommended: one run on a scratch clone of `main` with the go-sdk pin set back to `v1.8.0`, the "other pin" of the
+MADR's row; whether that tree builds has not been tried; (b) amend R55's check to rest on the `v1.8.0` wire leg
+`cancel-then-late-reply` alone; (c) leave it open.
+
+The criteria row stays unticked and this PLAN stays `in-progress`: R55's other-pin run is the one item missing.
