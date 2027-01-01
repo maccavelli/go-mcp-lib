@@ -1029,7 +1029,9 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [x] The MADR's missing-case record review done, its cases ruled and the MADR `accepted` (2026-12-26, record pass 3).
 * [x] This PLAN approved by the owner (2026-12-27; see the Execution Record's "Owner approval" entry).
 * [ ] Every decided row has its named test or check green; R20 recorded out of scope.
-* [ ] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree.
+* [x] Every plant of the phases that ran observed failing on a scratch copy without dirtying the working tree
+  (PL18: "Phase 1, pass 2"; Phase 2's: "Phase 2, pass 2"; Phase 3's: "Phase 3, pass 8", with PL21 in passes 6
+  and 7; PL11: "Phase 4, pass 2").
 * [x] 10-run before-fix and after-fix benchmark medians recorded in the Execution Record under the noise rule.
 * [x] G10 repeat-race passed on this macOS machine and the native Linux host for all new lifecycle tests (Linux at
   `53f965b`: "Phase 5, steps 1 and 2"; this macOS machine: "Phase 3, pass 6", "pass 7" and "pass 8").
@@ -1039,7 +1041,8 @@ server shut down with calls in flight now delivers replies finished inside the 5
 * [x] `go doc -all` diff against `v0.2.1` ~~is empty across all exported packages~~ is as Phase 4 step 2 says (amended 2026-12-30; seven hunks at C, Phase 4 pass 2, 2026-12-31).
 * [x] `make preflight` certifies C on all three OS roles; `verify` CI is green on C (C is `0d57bb1`:
   "Phase 5, steps 4–6 (2026-12-31): tag, push and proxy check").
-* [ ] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed.
+* [x] ~~`v0.2.2`~~ ~~`v0.3.1`~~ `v0.3.0` annotated tag pushed on origin, peeled to C, and verified on `proxy.golang.org`; issue #2 closed
+  ("Phase 5, steps 4–6" and "Phase 5, steps 4 and 5 gaps, and steps 7–9").
 * [ ] This PLAN marked `implemented` and `docs/README.md` updated.
 
 ## Execution Record
@@ -2444,3 +2447,40 @@ C is `0d57bb1`. Its commit date, 2026-12-31, equals the `CHANGELOG.md` `[0.3.0]`
 **Not done.** Step 7 (the comment on GitHub issue #2 and its closing) needs the owner's word and is open. Step 8
 (recording the downstream follow-ups) and step 9 are open. So the Completion Criteria row for the tag stays unticked
 (its issue #2 clause is not met), and this PLAN stays `in-progress`.
+
+### Phase 5, steps 4 and 5 gaps, and steps 7–9 (2026-12-31)
+
+**Step 4, the disclosure guard.** The global pre-push disclosure guard runs as the pre-push hook on every push. The
+`main` push and the tag push both succeeded, so it passed both times; the tag push carried no new commits. The manual
+`make verify-receipt` before the `main` push stays the recorded omission (deviation 1 above).
+
+**Step 5, the owner's word for the `main` push,** verbatim: "Proceed with op we need items 1-3". Items 1 to 3 were
+the preflight, `make vuln-evidence` and the push of `main`.
+
+**Step 7, issue #2.** Done on the owner's word, verbatim: "Yes". A comment was posted to issue #2
+(<https://github.com/maccavelli/go-mcp-lib/issues/2#issuecomment-8272201565>) with the diagnosis, the `v0.3.0` changes
+(R2, R17, R18, R23–R25, R30, R31, part 1), the R22 qualification table on the three hosts and the follow-up pointer to
+[0029-PLAN-optimise-owned-validation-passes.md](0029-PLAN-optimise-owned-validation-passes.md) for `v0.3.1`. The issue
+was closed as completed.
+
+**Step 8, downstream follow-ups.** Each is the consumer's own change; none is made here.
+
+* `mcp-server-duckduckgo`, at `v0.2.1`, adopts `v0.3.0`.
+* The `mcp-server-magictools` fleet module, at `v0.2.0`, adopts `v0.3.0`.
+* Each notes R2's `ClientSession.Close()` behaviour change: a close that meets a slow in-flight call, or a
+  `transport.Command` child that stops reading, now returns `ErrCancelled` after 5 s and stops the child; an idle close
+  still waits for the child's stop sequence, as in `v0.2.1`.
+* `v0.3.1` follows with no behaviour change.
+* `mcp-server-magictools` record 0053 (S4) now builds on `v0.3.0`.
+
+**Step 9, not marked `implemented`.** The Completion Criteria were checked against the entries of this Execution
+Record. The plant row and the tag row are met and are ticked. The row "Every decided row has its named test or check
+green" is not met by the record for three rows:
+
+| Row | What the record holds | Evidence missing |
+| --- | --- | --- |
+| R29 | "no new test asserts elapsed time" for Phase 2 (passes 1 and 2) | the review of Phase 3's new tests against that rule, including the `synctest` legs of pass 8 that assert elapsed bubble time |
+| R54 | Phase 3 pass 2's re-ground: four items, with file and line | file and line for the other premises of Phase 3's re-ground list (the duplicate and freed ID, the read goroutine's start in `Server.Connect`, every admitted call answered through the writer, the HTTP session ID) |
+| R55 | the ledger legs and PL49 to PL52; `TestServerShutdownAfterCancelledCall` on the tree's pin | the one run of that test on a scratch clone at `e521376` (go-sdk `v1.8.0`) |
+
+So the last row stays unticked and this PLAN stays `in-progress`.
